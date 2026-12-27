@@ -78,6 +78,14 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 
 **Many more features are on the way.**
 
+## Platforms
+
+| Platform | Status |
+|---|---|
+| **Windows 10 and 11** (64-bit) | Available now |
+| **Linux** | Being looked into; no download yet |
+| **Android** | Planned for the future |
+
 ## Install
 
 You need **64-bit Windows 10 or 11**, 20 GB of free space, your own copy of the UK release (`BCES01400`) as a disc image or folder.
