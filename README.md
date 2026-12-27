@@ -72,7 +72,6 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 | **Replays** | Watch your match again as a film, or in 3D from any vehicle or a free camera, and share it |
 | **Photo mode** | Stop the match and fly the camera (`F5`) |
 | **Picture** | 1440p and 4K, wide screens, HDR, HD textures made from your own copy, DLSS, FSR and XeSS |
-| **More cars** | Crazy 8, Yellow Jacket, Twister and Dragula, from [Calypso](https://github.com/TheEvilMF/Calypso)'s pack, which you add yourself |
 | **Saves** | Back up, swap and edit saves, unlock everything |
 | **Mods and cheats** | Your own files, numbers and textures; cheats for you only, never online |
 | **Settings in the game** | `F1` opens them during a match |
