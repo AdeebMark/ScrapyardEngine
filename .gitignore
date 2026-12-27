@@ -1,0 +1,10 @@
+# This repository holds the page and the releases only. Never a game file, a key or the private working notes.
+*
+!*/
+!/README.md
+!/LICENSE
+!/LICENSE-SCRAPYARD.md
+!/.gitignore
+!/.github/ISSUE_TEMPLATE/*.yml
+!/docs/images/readme/*.webp
+!/docs/licenses/*.txt

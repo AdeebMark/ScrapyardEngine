@@ -1,0 +1,10 @@
+name: Suggest a feature
+description: Something you would like to see in Scrapyard Engine
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+    validations:
+      required: true

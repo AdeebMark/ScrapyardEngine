@@ -1,0 +1,36 @@
+name: Report a problem
+description: Something does not work, looks wrong or sounds wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what came instead? Pictures help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of Scrapyard Engine
+      description: At the bottom right of the launcher.
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: pc
+    attributes:
+      label: Your PC
+      placeholder: Windows 11, processor, graphics card
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: "In the launcher: Game files > Report a problem. Drag the zip file here. Everybody can read what you put here."
+  - type: checkboxes
+    id: own
+    attributes:
+      label: Before you send it
+      options:
+        - label: There are no game files, keys or links to them in this report.
+          required: true
