@@ -131,7 +131,8 @@ static void swap_in(const Release& r, const std::string& raw)
 /* ---- for the pages ----------------------------------------------------------------------------------------------------------- */
 void update_recover() { std::error_code ec; if (fs::exists(dir() / L"journal.txt", ec)) try { put_back(); } catch (const std::exception&) {} }      /* the power went during an update */
 /* off: no address yet; source: a copy made with git, which git pull updates */
-std::string update_mode() { std::error_code ec; return s_url.empty() || s_key.empty() ? "off" : fs::exists(root() / L".git", ec) ? "source" : "on"; }
+std::string update_mode() { std::error_code ec; wchar_t v[4]; if (GetEnvironmentVariableW(L"RECOMPLAUNCHER", v, 4) == 1 && v[0] == L'1') return "off";      /* another launcher brings the updates */
+    return s_url.empty() || s_key.empty() ? "off" : fs::exists(root() / L".git", ec) ? "source" : "on"; }
 std::string update_check()
 {
     std::lock_guard l(s_one); if (update_mode() == "off") return "null";

@@ -7,7 +7,7 @@ What must not go out stops it: parts of the game, keys, the private notes (CLAUD
 alone (.github) stay; everything else there that is not in the list any more is taken away."""
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_release import LEAVE_OUT, git, wrong
+from make_release import LEAVE_OUT, git, runtime_files, wrong
 PRIVATE = re.compile(rb'-----BEGIN [A-Z ]*PRIVATE KEY-----\s+[A-Za-z0-9+/]{20}|gh[pousr]_[A-Za-z0-9]{20}|github_pat_\w{20}|[A-Za-z0-9._%+-]+@(?!users\.noreply|example\.)[A-Za-z0-9-]+\.(?:net|com|org)\b')
 KEEP = re.compile(r'^\.github/')
 def main():
@@ -17,9 +17,10 @@ def main():
     if git('status', '--porcelain', '--untracked-files=no').strip(): raise SystemExit('There are changes that are not committed.')
     files = {n: subprocess.run(['git', 'show', 'HEAD:' + n], cwd=os.path.join(os.path.dirname(__file__), '..'), capture_output=True, check=True).stdout
              for n in git('ls-files', '-z').split('\0') if n and not LEAVE_OUT.match(n)}
-    bad = ['%s: %s' % (n, w) for n, d in files.items() if (w := wrong(n, d))]
+    more = runtime_files(); bad = ['%s: %s' % (n, w) for n, d in files.items() if (w := wrong(n, d))] + ['%s: %s' % (n, w) for n, d in more.items() if (w := wrong(n[len('ps3recomp/'):], d))]
     bad += ['%s: %s' % (n, m.group()[:60]) for n, d in files.items() if b'\0' not in d[:4096] for m in PRIVATE.finditer(d)]
     if bad: raise SystemExit('Nothing copied. These must not go out:\n  ' + '\n  '.join(bad))
+    files.update(more)      # ps3recomp with our changes; its authors' addresses in it are public already
     for n in run('ls-files', '-z').split('\0'):
         if n and n not in files and not KEEP.match(n): os.remove(at(n)); print('gone:', n)
     for n, d in files.items():

@@ -24035,7 +24035,7 @@ index 623f285b..7effb29b 100644
 +    }
 +}
 diff --git a/runtime/spu/spu_coherency.c b/runtime/spu/spu_coherency.c
-index 2d3d93a4..f7aaf98b 100644
+index 2d3d93a4..5ae32c71 100644
 --- a/runtime/spu/spu_coherency.c
 +++ b/runtime/spu/spu_coherency.c
 @@ -32,43 +32,75 @@ extern "C" {
@@ -24160,6 +24160,27 @@ index 2d3d93a4..f7aaf98b 100644
  #endif
  
  /* ===========================================================================
+@@ -134,6 +167,8 @@ void spu_lockline_unlock(void) { if (pthread_mutex_unlock(&g_lockline)) abort();
+ 
+ static unsigned char s_coh_bitmap[SPU_COH_BITMAP_SZ];
+ 
++/* The same pointer in a DLL that holds the lifted code, when there is one. */
++const unsigned char** g_spu_coh_mirror;
+ /* g_spu_coh_bits (spu_coh_bitmap.h) stays NULL until the first GETLLAR
+  * anywhere. That keeps the PPU fast path off the bitmap entirely for a title
+  * that runs no SPU code, and keeps every existing test that stores through
+@@ -252,8 +287,10 @@ void spu_coh_reserve(spu_context* ctx, uint32_t ea)
+     const unsigned char bit = (unsigned char)(1u << (line & 7));
+     if (!(s_coh_bitmap[line >> 3] & bit))
+         s_coh_bitmap[line >> 3] |= bit;
+-    if (!g_spu_coh_bits)
++    if (!g_spu_coh_bits) {
+         g_spu_coh_bits = s_coh_bitmap;
++        if (g_spu_coh_mirror) *g_spu_coh_mirror = s_coh_bitmap;
++    }
+ 
+     if (!ctx) return;
+     spu_coh_live_begin(ctx, ea);   /* counted before the caller reads the line */
 diff --git a/runtime/spu/spu_coherency.h b/runtime/spu/spu_coherency.h
 index 55a2cbe0..8fda5b64 100644
 --- a/runtime/spu/spu_coherency.h
@@ -24175,7 +24196,7 @@ index 55a2cbe0..8fda5b64 100644
  void spu_lockline_unlock(void);
  
 diff --git a/runtime/spu/spu_context.h b/runtime/spu/spu_context.h
-index 859aa6bd..e8eec1a4 100644
+index 859aa6bd..048f7b97 100644
 --- a/runtime/spu/spu_context.h
 +++ b/runtime/spu/spu_context.h
 @@ -197,6 +197,10 @@ typedef struct spu_context {
@@ -24211,6 +24232,28 @@ index 859aa6bd..e8eec1a4 100644
  }
  
  /* ---------------------------------------------------------------------------
+@@ -903,7 +911,11 @@ static inline int spu_channel_has_data(const spu_channel* ch)
+ 
+ /* Indirect-branch dispatcher (spu_channels.c): resolves ctx->pc to a lifted
+  * function in the active image and runs it. Referenced by SPU_RET/SPU_DRAIN. */
+-void spu_indirect_branch(spu_context* ctx);
++/* The lifted code may live in a DLL of its own: what it takes the address of, or indexes, comes through its import slots then. */
++#ifndef SPU_FROM_ENGINE
++#  define SPU_FROM_ENGINE
++#endif
++SPU_FROM_ENGINE void spu_indirect_branch(spu_context* ctx);
+ 
+ /* Pending cross-function transfer target; NULL when none. Thread-local: each
+  * spu_context is pinned to one host thread for its lifetime. */
+@@ -1058,7 +1070,7 @@ static inline void spu_pchist_tick(const spu_context* ctx)
+  * drain step (SPU_LOCKSTEP, SPU_STEPTRACE, SPURS_PM_FLOW, ...) turn it off
+  * too (spu_drain.c). */
+ extern volatile int g_spu_direct;                /* spu_drain.c: -1 unread, 0 off, 1 on */
+-extern uint8_t g_spu_stack_reset_hint[1024];     /* spu_channels.c, by (entry >> 2) & 1023 */
++extern SPU_FROM_ENGINE uint8_t g_spu_stack_reset_hint[1024];     /* spu_channels.c, by (entry >> 2) & 1023 */
+ void spu_direct_init(void);
+ #if defined(__clang__) && defined(__has_attribute)
+ #  if __has_attribute(musttail)
 diff --git a/runtime/spu/spu_dma.h b/runtime/spu/spu_dma.h
 index b68b18e8..23b4b028 100644
 --- a/runtime/spu/spu_dma.h

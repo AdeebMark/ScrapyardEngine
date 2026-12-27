@@ -5,7 +5,7 @@ for running it. x.s[n] = word n of a quadword; sel(mask, a, b) = mask ? a : b. P
 another form: never commit the output."""
 import os, re, struct, subprocess, sys
 RAW = sys.argv[1]; LO = int(sys.argv[2], 16) if len(sys.argv) > 2 else 0; HI = int(sys.argv[3], 16) if len(sys.argv) > 3 else 1 << 30
-DIS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'ps3recomp', 'tools', 'spu_disasm.py')
+_UP = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'); DIS = os.path.join(_UP, *([] if os.path.isdir(os.path.join(_UP, 'ps3recomp', 'tools')) else ['..']), 'ps3recomp', 'tools', 'spu_disasm.py')
 D = open(RAW, 'rb').read(); I = []
 for l in subprocess.run([sys.executable, DIS, RAW], capture_output=True, text=True).stdout.split('\n'):
     m = re.match(r'([0-9A-F]{8}):\s+([0-9A-F]{8})\s+(\S+)\s*(.*)', l)

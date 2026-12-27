@@ -11,7 +11,7 @@ Game-derived output: never commit it.
 """
 import glob, os, re, subprocess, sys
 
-LIFTER = '../ps3recomp/tools/spu_lifter.py'
+LIFTER = next((p for p in ('ps3recomp/tools/spu_lifter.py',) if os.path.exists(p)), '../ps3recomp/tools/spu_lifter.py')      # inside in a download
 
 
 def entries(path):

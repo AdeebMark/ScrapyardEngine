@@ -672,7 +672,7 @@ std::string check_eboot(const fs::path& p)
 }
 
 /* ---- long jobs ------------------------------------------------------------------------------------------------------------------ */
-struct Job { std::string what, name, text, tail; int step = 0, steps = 0; uint64_t done = 0, all = 0; bool on = false, ok = false, stopped = false; HANDLE group = nullptr; };
+struct Job { std::string what, name, text, tail, wrong; int step = 0, steps = 0; uint64_t done = 0, all = 0; bool on = false, ok = false, stopped = false; HANDLE group = nullptr; };
 static Job s_job; static std::mutex s_job_lock; static std::atomic<bool> s_job_news;
 static bool job_on() { std::lock_guard l(s_job_lock); return s_job.on; }
 static bool job_alone() { std::lock_guard l(s_job_lock); return s_job.on && s_job.what != "hd"; }      /* the HD textures are made beside a running game */
@@ -691,6 +691,7 @@ static void job_line(const std::string& l)               /* what tm_prepare (src
     else if (sscanf(l.c_str(), "@part %llu %llu", &a, &b) == 2) { j.done = a; j.all = b; }
     else if (sscanf(l.c_str(), "prepare %31s %llu %llu", w, &a, &b) == 3) { j.name = w; j.done = a; j.all = b; }
     else if (!l.compare(0, 8, "@failed ")) j.text = l.substr(8);
+    else if (!l.compare(0, 7, "@wrong ")) j.wrong = l.substr(7);
     else if (l != "@done" && l.compare(0, 9, "prepared ")) j.tail += l + "\n";
     if (j.tail.size() > 6000) j.tail.erase(0, j.tail.find('\n', j.tail.size() - 5000) + 1);
     s_job_news = true;
@@ -732,6 +733,7 @@ static std::wstring in_quotes(const std::wstring& a)        /* no argument here 
 { return L"\"" + a + L"\""; }
 static fs::path python()
 {
+    { std::error_code none; const fs::path own = s_root / L"kit" / L"python" / L"python.exe"; if (fs::exists(own, none)) return own; }      /* a download brings its own */
     std::vector<fs::path> v; std::error_code ec;
     for (const wchar_t* root : { L"LOCALAPPDATA", L"ProgramFiles" }) if (auto e = env(root)) {
         std::vector<fs::path> d; const fs::path base = fs::path(wide(*e)) / (root[0] == L'L' ? L"Programs\\Python" : L"");
@@ -780,6 +782,7 @@ void job_start(const std::string& what, const std::vector<std::string>& o)
         for (size_t i = 0; i < o.size() && i < 3 && what == "setup"; i++) if (!o[i].empty()) {
             std::wstring p = wide(o[i]); if (p.find(L'"') != std::wstring::npos || !fs::exists(p, ec)) throw Error("This does not exist: " + o[i]);
             if (p.back() == L'\\') p += L"."; cmd += names[i] + in_quotes(p); }
+        for (size_t i = 3; i < o.size() && what == "setup"; i++) if (o[i] == "dlss" || o[i] == "fsr" || o[i] == "xess") cmd += L" --" + wide(o[i]);
         if (what != "setup") cmd += L" --build-only"; if (what == "dlss" || what == "fsr" || what == "xess") cmd += L" --" + wide(what); }
     else if (what == "tools") {      /* everything that is missing, one after the other */
         const fs::path py = python(); if (!fs::exists(setup_script())) throw Error("The setup script is not here.");
@@ -810,6 +813,40 @@ void job_start(const std::string& what, const std::vector<std::string>& o)
         std::lock_guard l(s_job_lock); s_job.on = false; s_job.ok = !c && !s_job.stopped; if (!bad.empty()) s_job.text = bad;
         if (!s_job.ok && !s_job.stopped && s_job.text.empty()) s_job.text = "It ended with error " + std::to_string(c) + ".";
         s_job.group = nullptr; if (group) CloseHandle(group); s_job_news = true; }).detach();
+}
+/* ---- without a window: another launcher sets the game up or starts it (recomplauncher.json) --------------------------------- */
+static std::string built_from()                          /* what a finished set-up was made with; the same again: nothing to do */
+{
+    std::error_code ec; std::string s = SCRAPYARD_VERSION; s += " " + std::to_string(fs::file_size(s_here / L"game_code.dll", ec)); if (ec) return {};
+    const auto kit = slurp(s_root / L"kit" / L"engine.txt"); return s + " " + (kit ? sha256(*kit) : "") + "\n";
+}
+/* Prints "progress <0 to 1> <what>" and, when it fails, the reason last. Everything the steps say is in meta\setup.log too. */
+int prepare(const std::string& source, const std::string& eboot, const std::vector<std::string>& more, const std::function<void(const std::string&)>& say)
+{
+    const fs::path mark = s_root / L"meta" / L"prepared.txt"; std::error_code ec;
+    auto got = [&](const std::string& n) { return n != "dlss" || fs::exists(s_root / L"sdk" / L"dlss" / L"bin" / L"nvngx_dlss.dll", ec); };
+    if (const auto was = slurp(mark); was && !was->empty() && *was == built_from() && fs::exists(game_exe(), ec) && fs::exists(game_elf(), ec) && std::all_of(more.begin(), more.end(), got)) { say("progress 1 Already built"); return 0; }
+    fs::remove(mark, ec);
+    std::vector<std::string> o = { source, fs::exists(game_elf(), ec) && !fs::exists(wide(eboot), ec) ? "" : eboot, "" }; o.insert(o.end(), more.begin(), more.end());
+    try { job_start("setup", o); } catch (const std::exception& e) { say(e.what()); return 1; }
+    static const struct { const char* step; int share; const char* text; } k[] = { { "Get the upscaler", 3, "Getting the upscaler" }, { "Game files", 15, "Copying the game's files" }, { "Game program", 1, "Checking the game's program" }, { "Runtime source", 1, "Getting ready" },
+        { "Translate the game code", 12, "Translating the game's code" }, { "Translate the SPU programs", 12, "Translating the sound and physics programs" }, { "Build the runtime", 1, "Getting ready" }, { "Build the game", 48, "Building the game" }, { "Prepare the shaders", 7, "Preparing the shaders" } };
+    std::string last;
+    for (;;) {
+        const bool on = job_on(); Job j; { std::lock_guard l(s_job_lock); j = s_job; }
+        int before = 0, share = 0; const char* text = "Starting"; for (auto& x : k) { if (j.name == x.step) { share = x.share; text = x.text; break; } before += x.share; } if (!share) before = 0;
+        char b[200]; snprintf(b, sizeof b, "progress %.3f %s", (before + share * (j.all ? std::min(1.0, (double)j.done / (double)j.all) : 0.0)) / 100.0, text);
+        if (last != b) say(last = b);
+        if (!on) {
+            if (j.ok) { write_whole(mark, built_from()); say("progress 1 Ready"); return 0; }
+            const size_t from = j.tail.size() > 1500 ? j.tail.find('\n', j.tail.size() - 1500) + 1 : 0; say(j.tail.substr(from));
+            if (!j.wrong.empty()) say("wrong-input " + j.wrong); say(j.text.empty() ? "The set-up was stopped." : j.text); return 1; }
+        Sleep(250); }
+}
+int play_and_wait(const std::function<void(const std::string&)>& say)
+{
+    try { start(L""); } catch (const std::exception& e) { say(e.what()); return 1; }
+    unsigned long code = 0; for (;;) { while (running(&code)) Sleep(300); int i = 0; while (i < 10 && !running()) { Sleep(300); i++; } if (i == 10) return (int)code; }      /* "restart" in the game's menu starts a new copy */
 }
 void job_stop() { std::lock_guard l(s_job_lock); if (s_job.on && s_job.group) { s_job.stopped = true; TerminateJobObject(s_job.group, 1); } }
 

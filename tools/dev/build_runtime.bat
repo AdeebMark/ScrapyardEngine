@@ -25,7 +25,9 @@ set FSR=%FSR:\=/%
 set XESS=
 if exist "%~dp0..\..\sdk\xess\include\xess\xess_d3d12.h" set XESS=%~dp0..\..\sdk\xess
 set XESS=%XESS:\=/%
-cd /d "%~dp0..\..\..\ps3recomp" || exit /b 1
+set RT=%~dp0..\..\..\ps3recomp
+if exist "%~dp0..\..\ps3recomp\tools" set RT=%~dp0..\..\ps3recomp
+cd /d "%RT%" || exit /b 1
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2 -ffp-contract=off%PGO_FLAGS%" "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2 -ffp-contract=off%PGO_FLAGS%" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl "-DDLSS_SDK=%DLSS%" "-DFSR_SDK=%FSR%" "-DXESS_SDK=%XESS%" %* || exit /b 1
 rem TM_JOBS=<n>: at most n compilers at a time (little memory).
 set J=

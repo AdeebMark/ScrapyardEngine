@@ -26,7 +26,11 @@ project(twistedmetal CXX C)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_C_STANDARD 17)
 
-set(PS3RECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../ps3recomp" CACHE PATH "ps3recomp repo root")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ps3recomp/tools")      # a download and the public repository have it inside
+    set(PS3RECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ps3recomp" CACHE PATH "ps3recomp repo root")
+else()
+    set(PS3RECOMP_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../ps3recomp" CACHE PATH "ps3recomp repo root")
+endif()
 if(WIN32)
     set(PS3RECOMP_RUNTIME_LIB "${PS3RECOMP_DIR}/build/ps3recomp_runtime.lib"
         CACHE FILEPATH "prebuilt runtime library")
@@ -185,7 +189,9 @@ extern void spu_begin_image(int image_id);
         message(STATUS "twistedmetal: ${TM_JOB_COUNT} lifted SPU job(s) and ${TM_PM_COUNT} policy module(s) registered for ${TM_TITLE}")
     endif()
 
-    add_executable(twistedmetal
+    # The engine without the game code, which is a DLL made on the player's PC (src/code_link.h, tools/make_kit.py).
+    option(TM_ENGINE_ONLY "The engine alone, for the download" OFF)
+    set(TM_ENGINE_SOURCES
         "${CMAKE_CURRENT_SOURCE_DIR}/src/boot_main.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/hle_extra.cpp"     # imports the runtime lacks
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_inflate.cpp"    # host DEFLATE for the SPU decompressor
@@ -231,10 +237,27 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/vdec_hle.cpp"      # the cellVdec*Ex entry points the title actually calls
         $<$<BOOL:${TM_RATE_PROBE}>:${CMAKE_CURRENT_SOURCE_DIR}/src/rate_probe.cpp>   # measuring only, tools/dev/rate_probe.py
         ${TM_SCAFFOLD_SOURCES}
-        ${GEN_SOURCES}
-        ${SPU_SOURCES}
-        ${RECOMP_SOURCES}
     )
+    if(TM_ENGINE_ONLY)
+        list(FILTER GEN_SOURCES EXCLUDE REGEX "/tm_spu_jobs\\.c$")
+        set(RECOMP_SOURCES "")
+        set(SPU_SOURCES "")
+        add_library(engine_objects OBJECT ${TM_ENGINE_SOURCES} ${GEN_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/src/code_link.cpp")
+        tm_configure_target(engine_objects "${TM_RECOMP_DIR}")
+        target_compile_definitions(engine_objects PRIVATE TM_ENGINE_ONLY=1 TM_TITLE_${TM_TITLE}=1 TM_US_ADDRESS_HOOKS=1)
+        target_compile_options(engine_objects PRIVATE "-Dfunction_table=(*tm_code_functions)" "-Dfunction_table_count=(*tm_code_function_count)")
+        find_program(TM_NM llvm-nm REQUIRED)
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/engine_objects.txt" CONTENT "$<JOIN:$<TARGET_OBJECTS:engine_objects>,\n>\n${PS3RECOMP_RUNTIME_LIB}\n")
+        add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/engine_link.c"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/kit_link.py" engine "${CMAKE_CURRENT_BINARY_DIR}/engine_link.c" "${CMAKE_CURRENT_BINARY_DIR}/engine_objects.txt" "${TM_NM}"
+            DEPENDS engine_objects $<TARGET_OBJECTS:engine_objects> "${PS3RECOMP_RUNTIME_LIB}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/kit_link.py" VERBATIM)
+        set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/engine_link.c" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        add_executable(twistedmetal $<TARGET_OBJECTS:engine_objects> "${CMAKE_CURRENT_BINARY_DIR}/engine_link.c")
+        set_target_properties(twistedmetal PROPERTIES LINKER_LANGUAGE CXX)
+    else()
+        add_executable(twistedmetal ${TM_ENGINE_SOURCES} ${GEN_SOURCES} ${SPU_SOURCES} ${RECOMP_SOURCES})
+    endif()
     tm_configure_target(twistedmetal "${TM_RECOMP_DIR}")
     # The list of pipelines the game asks for (hashes and render states, nothing of the game: tools/shader_list.py).
     set(TM_SHADER_LIST "${CMAKE_CURRENT_SOURCE_DIR}/data/shaders.spl")
@@ -246,7 +269,7 @@ extern void spu_begin_image(int image_id);
     # The exe's icon, made here from the player's own files (game art: it stays in
     # the build directory). No files or no Python: no icon.
     option(TM_EXE_ICON "Give the exe an icon from the game files in input/" ON)
-    if(WIN32 AND TM_EXE_ICON)
+    if(WIN32 AND TM_EXE_ICON AND NOT TM_ENGINE_ONLY)
         find_package(Python3 COMPONENTS Interpreter QUIET)
         set(TM_ICON_DIR "${CMAKE_CURRENT_BINARY_DIR}/exe_icon")
         set(TM_ICON_RESULT "Python not found")
@@ -361,4 +384,7 @@ endif()
 
 if(TM_BUILD_GAME AND TM_REGION STREQUAL "UK")
     target_compile_definitions(twistedmetal PRIVATE TM_REGION_UK=1)
+    if(TM_ENGINE_ONLY)
+        target_compile_definitions(engine_objects PRIVATE TM_REGION_UK=1)
+    endif()
 endif()

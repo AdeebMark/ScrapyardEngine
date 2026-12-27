@@ -1,0 +1,38 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Scrapyard Engine",
+  "repo": "AdeebMark/ScrapyardEngine",
+  "inputs": [
+    { "id": "game", "label": "Twisted Metal, UK release BCES01400 (.iso or folder)", "help": "Your own copy: the disc image, or the folder with PS3_GAME in it.", "role": "game",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }], "check": { "ids": ["BCES01400"] } },
+    { "id": "eboot", "label": "Its decrypted EBOOT.elf", "help": "In RPCS3: Utilities > Decrypt PS3 Binaries, with EBOOT.BIN of your copy. Not needed when your folder has it.", "role": "other", "optional": true,
+      "formats": [{ "type": "file", "extensions": ["elf"] }] }
+  ],
+  "prepare": {
+    "program": ["engine/build/ScrapyardEngine.exe"],
+    "args": ["--prepare", "--game={input:game}", "--eboot={input:eboot}"],
+    "label": "The game, built from your copy",
+    "done": ["{install}/engine/build/game_code.dll", "{install}/engine/build/twistedmetal.exe"],
+    "keeps_copy": true,
+    "options": [
+      { "id": "dlss", "label": "NVIDIA DLSS", "note": "Downloads NVIDIA's DLSS files from NVIDIA.", "gpu": "nvidia", "os": ["windows"], "args": ["--dlss", "--accept-nvidia-license"],
+        "license": { "name": "NVIDIA RTX SDKs license", "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt" } }
+    ]
+  },
+  "start": { "program": ["engine/build/ScrapyardEngine.exe"], "args": ["--play"], "opens": "game" },
+  "folders": { "game": [{ "path": "{install}/engine/input" }], "logs": [{ "path": "{install}/engine/meta" }], "mods": [{ "path": "{install}/engine/build/mods" }] },
+  "saves": ["{install}/engine/gamedata/dev_hdd0/home/00000001/savedata", "{install}/engine/build/settings.ini"],
+  "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{install}/engine/build/settings.ini" }] }],
+  "settings": [
+    { "id": "resolution", "label": "Resolution", "help": "What the game draws at.", "group": "Picture", "defaults": { "RSX_RENDER_SCALE": "1" },
+      "choices": [{ "label": "720p", "set": { "RSX_RENDER_SCALE": "1" } }, { "label": "1440p", "set": { "RSX_RENDER_SCALE": "2" } }, { "label": "4K", "set": { "RSX_RENDER_SCALE": "3" } }] },
+    { "id": "borderless", "label": "Borderless full screen", "help": "F11 switches it in the game.", "group": "Picture", "defaults": { "PS3_BORDERLESS": "0" },
+      "choices": [{ "label": "Off", "set": { "PS3_BORDERLESS": "0" } }, { "label": "On", "set": { "PS3_BORDERLESS": "1" } }] },
+    { "id": "frame_limit", "label": "Frame limit", "group": "Picture", "defaults": { "TM_FPS": "0" },
+      "choices": [{ "label": "No limit", "set": { "TM_FPS": "0" } }, { "label": "30", "set": { "TM_FPS": "30" } }, { "label": "60", "set": { "TM_FPS": "60" } }, { "label": "120", "set": { "TM_FPS": "120" } }] },
+    { "id": "intro", "label": "Skip the first screens", "group": "Game", "defaults": { "TM_SKIP_INTRO": "1" },
+      "choices": [{ "label": "On", "set": { "TM_SKIP_INTRO": "1" } }, { "label": "Off", "set": { "TM_SKIP_INTRO": "0" } }] }
+  ],
+  "system": { "windows": { "version": "10", "graphics": { "d3d12": "12_0" }, "minimum": { "storage": "20 GB", "cpu_features": ["avx2"] } } }
+}

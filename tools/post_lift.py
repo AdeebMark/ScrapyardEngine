@@ -312,7 +312,8 @@ def memory_helpers(h):
     """The guest load/store helpers in ppu_recomp.h, brought up to the ones the
     current lifter writes (they are the same for every lift)."""
     first, last = '/* Inline guest-load fast paths', '/* Syscall handler */'
-    lifter = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'ps3recomp', 'tools', 'ppu_lifter.py')
+    up = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'); inside = os.path.join(up, 'ps3recomp', 'tools', 'ppu_lifter.py')      # a download has the runtime inside
+    lifter = inside if os.path.exists(inside) else os.path.join(up, '..', 'ps3recomp', 'tools', 'ppu_lifter.py')
     if first not in h or last not in h or not os.path.exists(lifter):
         return h
     for node in ast.walk(ast.parse(open(lifter, encoding='utf-8').read())):

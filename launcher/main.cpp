@@ -224,8 +224,23 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcW(h, m, w, l);
 }
 
+/* --prepare --game=<image or folder> [--eboot=<EBOOT.elf>] [--dlss --accept-nvidia-license] [--fsr] [--xess]: sets the game up;  --play: starts it and
+ * waits for its end. Both without a window and without a question; what they say goes to whoever started this program. */
+static int without_window(int& code)
+{
+    int n = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n); bool prepare = false, play = false, agreed = false; std::string game, eboot; std::vector<std::string> more;
+    for (int i = 1; a && i < n; i++) { const std::wstring v = a[i];
+        if (v == L"--prepare") prepare = true; else if (v == L"--play") play = true; else if (!v.compare(0, 7, L"--game=")) game = utf8(v.substr(7)); else if (!v.compare(0, 8, L"--eboot=")) eboot = utf8(v.substr(8));
+        else if (v == L"--accept-nvidia-license") agreed = true; else if (v == L"--dlss" || v == L"--fsr" || v == L"--xess") more.push_back(utf8(v.substr(2))); }
+    LocalFree(a); if (!prepare && !play) return 0;
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE); auto say = [&](const std::string& s) { DWORD w; const std::string l = s + "\n"; if (out && out != INVALID_HANDLE_VALUE) WriteFile(out, l.data(), (DWORD)l.size(), &w, nullptr); };
+    backend::init(); if (!agreed && std::erase(more, "dlss")) say("DLSS was left out: NVIDIA's licence was not accepted.");
+    code = prepare ? backend::prepare(game, eboot, more, say) : backend::play_and_wait(say); return 1;
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int)
 {
+    if (int code = 0; without_window(code)) ExitProcess((UINT)code);
     if (!wcsncmp(line, L"/after ", 7)) if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, wcstoul(line + 7, nullptr, 10))) { WaitForSingleObject(old, 15000); CloseHandle(old); }
     std::string join; if (!wcsncmp(line, L"/join ", 6)) { std::wstring l = line + 6; std::erase(l, L'"'); join = l.size() < 200 ? backend::invited(utf8(l)) : ""; }
     CreateMutexW(nullptr, TRUE, L"ScrapyardEngineLauncher");
@@ -248,6 +263,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int)
     ShowWindow(s_wnd, SW_SHOWNORMAL); UpdateWindow(s_wnd);
 
     PWSTR ad = nullptr; std::wstring data; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &ad))) data = std::wstring(ad) + L"\\ScrapyardEngine\\launcher"; CoTaskMemFree(ad);
+    { wchar_t d[MAX_PATH * 2]; const DWORD n = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", d, MAX_PATH * 2); if (n && n < MAX_PATH * 2) data = std::wstring(d) + L"\\cache\\window"; }      /* it wants everything in the game's folder */
     const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, data.c_str(), nullptr, Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([](HRESULT r, ICoreWebView2Environment* e) -> HRESULT {
         if (FAILED(r) || !e) { say(L"The window's web view did not start."); PostQuitMessage(1); return S_OK; }
         s_env = e; return e->CreateCoreWebView2Controller(s_wnd, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(on_view).Get()); }).Get());

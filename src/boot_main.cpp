@@ -1394,6 +1394,9 @@ int main(int argc, char** argv)
     tm_cheats_init(); tm_camera_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_game_menu_init();
     tm_arena_init();         /* a design of the Arena Designer: how the map looks, the numbers of the match */
 
+#ifdef TM_ENGINE_ONLY
+    { bool tm_code_load(void); if (!tm_code_load()) return 3; }   /* the translated game code: code_link.cpp */
+#endif
     fprintf(stderr,"[boot-dbg] before ppu_recomp_register\n"); fflush(stderr);
     ppu_recomp_register();   /* lifted function table -> address map */
 #if defined(_WIN32) && defined(TM_TITLE_BCES01400)

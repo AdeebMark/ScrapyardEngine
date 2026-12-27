@@ -3,6 +3,7 @@
  * Every function answers with JSON text; a failure is an Error, its text is shown to the player. */
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -53,6 +54,8 @@ std::string without_names(std::string text, const std::string& folder, const std
 std::string verify();
 std::string check_copy(const std::filesystem::path& p);  /* an ISO or a folder the player picked */
 std::string play();
+int         prepare(const std::string& source, const std::string& eboot, const std::vector<std::string>& more, const std::function<void(const std::string&)>& say);     /* the whole set-up without a window; 0 = done */
+int         play_and_wait(const std::function<void(const std::string&)>& say);     /* the game's exit code once it is over */
 bool        running(unsigned long* exit_code = nullptr); /* the game; exit_code: of the one we started, once it is over */
 std::filesystem::path place(const std::string& what);    /* a folder or file to show in Explorer */
 /* One long job at a time, in a program of its own: "shaders" (all of them made ahead), "setup" (from the player's files to

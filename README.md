@@ -89,12 +89,12 @@ and its decrypted `EBOOT.elf`.
 | File | For |
 |---|---|
 | **`ScrapyardEngine-Setup.exe`** | The installer: choose a folder, and it makes a shortcut on the desktop |
-| **`ScrapyardEngine-Portable.zip`** | No installation: unpack it and start `Start Scrapyard Engine.cmd` |
+| **`ScrapyardEngine-<version>-windows-x64.zip`** | No installation: unpack it and start `Start Scrapyard Engine.cmd` |
 
 Use a short folder path in English letters, outside OneDrive, for example `D:\ScrapyardEngine`.
 
-**2. Set the game up:** in the launcher open **Game files**, choose your copy, let **Install all** get the free programs it needs, and press **Start**.
-The game is built on your PC, which takes a while; it can be stopped and goes on later.
+**2. Set the game up:** in the launcher open **Game files**, choose your copy and press **Start**. The game is built on your PC, which takes a while;
+it can be stopped and goes on later. Everything it needs is in the download: no other programs, no administrator rights.
 
 **3. Press Play.** The launcher tells you when there is a new version.
 
@@ -163,11 +163,15 @@ in `bug-tracker` on [Discord](https://discord.gg/f2k4etQpSM). Ideas are welcome 
   moved to the addresses of the UK release. The four new cars (`src/newcars`, `tools/newcars_setup.py`): the code and
   their names and pictures in the menus are Calypso's, moved to the UK release; the cars' files are not part of this repository.
 - **NVIDIA**: [DLSS](https://github.com/NVIDIA/DLSS), under NVIDIA's own licence. Not part
-  of this repository: `tools/get_dlss.py` fetches it from NVIDIA onto your PC.
+  of this repository. The ready-built engine in the download holds the small part of NVIDIA's SDK that starts it (© NVIDIA Corporation, licence in
+  `engine/kit/licenses`); DLSS itself is fetched from NVIDIA onto your PC by `tools/get_dlss.py`, only when you ask for it.
   The Reflex structures are those of NVIDIA's NVAPI headers (MIT).
 - **AMD** [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (FSR) and **Intel** [XeSS](https://github.com/intel/xess),
   under their makers' licences: fetched onto your PC by the same tool, not part of this repository. The code that uses them is Calypso's (MIT).
 - **Real-ESRGAN** (BSD): makes the HD textures; also fetched on your PC only.
+- **[LLVM](https://llvm.org)** (clang and lld, Apache 2.0 with LLVM exceptions), **[Python](https://www.python.org)** (PSF licence) with
+  [PyCryptodome](https://www.pycryptodome.org) (BSD / public domain), and Microsoft's C++ runtime: in the download, to build the game on your PC. That a compiler alone
+  is enough for that we learned from Calypso.
 - **AMD**: [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT).
 
 Scrapyard Engine is now developed independently of the original project.

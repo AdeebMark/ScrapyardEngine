@@ -17,12 +17,24 @@ skipped). `--source` is the disc image or an extracted folder; `EBOOT.elf` is th
 launcher's **Game files** page runs the same script: build it first (section 7), it needs no game files.
 The rest of this page is the same thing by hand.
 
-## What you need
+## With a download: nothing else
+
+A download has a folder `kit`: the engine ready built (nothing of the game in it), clang with its linker, and Python. The
+launcher, or `kit\python\python.exe tools\setup_game.py --source ... --eboot ...`, translates the game code, compiles it to
+`build\game_code.dll` and puts the engine beside it. No Visual Studio, no CMake, no administrator. How the two fit together:
+`src/code_link.h`. Another launcher can do it without a window: `ScrapyardEngine.exe --prepare --game=<image or folder> --eboot=<EBOOT.elf>`,
+then `--play` (`recomplauncher.json`).
+
+Making the kit (for a release, on a PC with the tools below): `tools\dev\build_runtime.bat` and `tools\dev\build_engine.bat` with
+`TM_PGO=OFF` (a recording describes the game's code and must not go out), then `python tools\make_kit.py`, `tools\dev\build_launcher.bat`
+and `python tools\make_release.py <version>`.
+
+## What you need to build everything yourself
 
 Python 3.12 with `pycryptodome` and `capstone`,
 CMake, Ninja, LLVM clang-cl, the VS 2022 Build Tools (MSVC + Windows SDK),
 7-Zip, and [ps3recomp](https://github.com/sp00nznet/ps3recomp) checked out next
-to this repo at `..\ps3recomp`.
+to this repo at `..\ps3recomp` (the public repository has it inside, with our changes: then skip section 1).
 
 ## 1. ps3recomp
 

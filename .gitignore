@@ -119,3 +119,7 @@ gamedata/
 
 # NVIDIA DLSS SDK (tools/get_dlss.py): never committed
 /sdk/
+
+# The kit of a download (tools/make_kit.py) and the engine it is made from
+/kit/
+/build_engine/

@@ -125,6 +125,10 @@ def ensure_tool(at):
     src, exe = os.path.join(HERE, 'hd_make.cpp'), os.path.join(at, 'hd_make.exe')
     if os.path.exists(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(os.path.join(HERE, f)) for f in ('hd_make.cpp', 'recipe3.h', 'bc7_enc.h')):
         return exe
+    ready = os.path.join(ROOT, 'kit', 'hd_make.exe')      # a download brings it built
+    if os.path.exists(ready):
+        shutil.copyfile(ready, exe)
+        return exe
     vs, clang = visual_studio(), first(PF + r'\LLVM\bin\clang-cl.exe')
     if not vs or not clang:
         raise Stop(7, 'Visual Studio Build Tools and LLVM are needed', 'See the Game files page.')

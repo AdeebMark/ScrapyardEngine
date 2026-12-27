@@ -23,7 +23,9 @@ import argparse, ctypes, glob, hashlib, json, os, re, shutil, subprocess, sys, t
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-RUNTIME = os.path.abspath(os.path.join(ROOT, '..', 'ps3recomp'))
+# a download brings the runtime's source inside and, in kit\\, the engine ready built with a compiler for the game code (tools/make_kit.py)
+KIT = os.path.isfile(os.path.join(ROOT, 'kit', 'engine.txt')); INSIDE = os.path.isdir(os.path.join(ROOT, 'ps3recomp', 'tools'))
+RUNTIME = os.path.join(ROOT, 'ps3recomp') if INSIDE else os.path.abspath(os.path.join(ROOT, '..', 'ps3recomp'))
 P = os.path.join(RUNTIME, 'tools')
 RUNTIME_URL, RUNTIME_COMMIT = 'https://github.com/sp00nznet/ps3recomp.git', 'e85647a3'
 PATCH = os.path.join(ROOT, 'docs', 'ps3recomp-uk-menu.patch')
@@ -31,7 +33,9 @@ STAMPS = os.path.join('meta', 'setup.json')
 PY = sys.executable
 NO_WINDOW = 0x08000000
 
-class Failed(Exception): pass
+class Failed(Exception):
+    """Why it stopped; wrong: 'game' or 'eboot' when it is that file of the player's that has to be another one."""
+    def __init__(self, why, wrong=None): super().__init__(why); self.wrong = wrong
 def say(*a): print(*a, flush=True)
 def part(done, of): say('@part %d %d' % (done, of))
 
@@ -54,6 +58,7 @@ def packages():
     except ImportError: return None
 def tools():
     """What the steps need: (name, where it was found or None, how to get it)."""
+    if KIT: return [('Everything needed', os.path.join(ROOT, 'kit'), '')]
     return [
         ('Python packages', packages(), '"%s" -m pip install pycryptodome capstone' % PY),
         ('Git', git(), 'winget install Git.Git'),
@@ -128,7 +133,7 @@ def step_files(a):
     os.makedirs('input', exist_ok=True); open(r'input\.unfinished', 'w').close()
     if os.path.isdir(a.source):
         src = a.source if os.path.basename(os.path.normpath(a.source)).upper() != 'PS3_GAME' else os.path.dirname(os.path.normpath(a.source))
-        if disc_id(src) != 'BCES01400': raise Failed('This folder does not hold the UK release (BCES01400); found: %s' % disc_id(src))
+        if disc_id(src) != 'BCES01400': raise Failed('This folder does not hold the UK release (BCES01400); found: %s' % disc_id(src), 'game')
         files = [os.path.join(d, f) for d, _, fs in os.walk(os.path.join(src, 'PS3_GAME')) for f in fs]
         size = [os.path.getsize(f) for f in files]; done = 0; shown = 0
         for f, n in zip(files, size):
@@ -136,9 +141,12 @@ def step_files(a):
             if not (os.path.exists(to) and os.path.getsize(to) == n): shutil.copyfile(f, to)
             done += n
             if done - shown > 100 << 20: shown = done; part(done >> 20, sum(size) >> 20)
+    elif KIT or not seven_zip():
+        import iso_read
+        try: say('%d files' % iso_read.extract(a.source, 'input', part))
+        except iso_read.NotADisc as e: raise Failed('This image could not be read: %s.' % e, 'game')
+        if disc_id('input') != 'BCES01400': raise Failed('This image does not hold the UK release (BCES01400); found: %s' % disc_id('input'), 'game')
     else:
-        def show(line):
-            for m in re.findall(r'(\d+)%', line): part(int(m), 100)
         # 7-Zip shows its percentage with backspaces, not lines: read it in small pieces.
         p = subprocess.Popen([seven_zip(), 'x', '-y', '-bsp1', '-bso0', '-oinput', a.source, 'PS3_GAME'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         text = ''; tail = ''; at = -1
@@ -150,7 +158,7 @@ def step_files(a):
         # "Headers Error" is normal for this disc image, so the files are judged and not the exit code.
         if r: say('7-Zip: ' + ' '.join(re.sub(r'\x08+|\s+', ' ', tail).split()[-40:]))
         if disc_id('input') != 'BCES01400': raise Failed('This image does not hold the UK release (BCES01400); found: %s' % disc_id('input'))
-        if len(glob.glob(r'input\PS3_GAME\USRDIR\**\*.psarc', recursive=True)) < 100: raise Failed('The disc image could not be read completely.')
+        if len(glob.glob(r'input\PS3_GAME\USRDIR\**\*.psarc', recursive=True)) < 100: raise Failed('The disc image could not be read completely.', 'game')
     os.remove(r'input\.unfinished')
 def step_eboot(a):
     to = r'input\EBOOT.elf'; want = table()['elf_sha1']
@@ -171,12 +179,13 @@ def step_eboot(a):
                 if f.read(4) == b'\x7fELF': src = src_self; shutil.copyfile(src, to + '.tmp')
     if not src:
         with open(src_self, 'rb') as f: head = f.read(4)
-        if head != b'SCE\0': raise Failed('%s is not a PS3 program file.' % src_self)
-        if not a.keys: raise Failed('The EBOOT is encrypted: choose a decrypted EBOOT.elf, or a key file.')
+        if head != b'SCE\0': raise Failed('%s is not a PS3 program file.' % src_self, 'eboot')
+        if not a.keys: raise Failed('The EBOOT is encrypted: choose a decrypted EBOOT.elf, or a key file.', 'eboot')
         own('decrypt_self.py', src_self, '-o', to + '.tmp', '--keys', a.keys)
-    if sha1(to + '.tmp') != want: os.remove(to + '.tmp'); raise Failed('This EBOOT is not the one of the UK release v01.01 (BCES01400).')
+    if sha1(to + '.tmp') != want: os.remove(to + '.tmp'); raise Failed('This EBOOT is not the one of the UK release v01.01 (BCES01400).', 'eboot')
     os.replace(to + '.tmp', to)
 def step_runtime(a):
+    if INSIDE: return say('The runtime is part of this copy.')
     g = git()
     def q(*c, inp=None): return subprocess.run([g, '-C', RUNTIME, *c], capture_output=True, text=True, creationflags=NO_WINDOW)
     if not os.path.isdir(os.path.join(RUNTIME, '.git')):
@@ -249,11 +258,16 @@ def build(bat, a):
         elif re.search(r'\berror(:| [A-Z]+\d)|^FAILED:', line): say(line[:400])
     env = dict(os.environ, TM_JOBS=str(a.jobs)); env['PATH'] = os.path.dirname(PY) + os.pathsep + env['PATH']
     run([os.environ.get('ComSpec', 'cmd.exe'), '/d', '/c', os.path.join('tools', 'dev', bat)], show=show, env=env, title=bat)
-def step_build_runtime(a): build('build_runtime.bat', a)
+def step_build_runtime(a):
+    if KIT: return say('Built already: it is in the engine.')
+    build('build_runtime.bat', a)
 def step_build_game(a):
     # an update may hook more of the translated functions; writes nothing when they are in place
     if os.path.exists(r'src\recomp\ppu_recomp.h'): own('post_lift.py', '--region', 'uk')
-    build('build_game.bat', a)
+    if not KIT: return build('build_game.bat', a)
+    import player_build
+    try: player_build.build(part, say, a.jobs); player_build.engine(say)
+    except player_build.Stopped as e: raise Failed(str(e))
 def step_shaders(a):
     exe = r'build\twistedmetal.exe'; phases = {'programs': 0, 'text': 1, 'shaders': 1, 'pipelines': 2}
     def show(line):
@@ -311,7 +325,9 @@ def main():
                 stamps[name] = k
                 with open(STAMPS, 'w') as s: json.dump(stamps, s)
             say('%s: %.0f s' % (name, time.time() - t))
-    except (Failed, OSError) as e: say('@failed %s' % e); return 1
+    except (Failed, OSError) as e:
+        if getattr(e, 'wrong', None): say('@wrong %s %s' % (e.wrong, e))
+        say('@failed %s' % e); return 1
     if not os.path.exists(r'build\twistedmetal.exe'): say('@failed The build made no build\\twistedmetal.exe'); return 1
     say('@done'); return 0
 if __name__ == '__main__': sys.exit(main())
