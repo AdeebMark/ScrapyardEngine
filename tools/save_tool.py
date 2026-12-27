@@ -5,7 +5,7 @@ save_tool.py keep NAME                  copy the save in use to a kept one
 save_tool.py use NAME                   play with a kept save (the one in use is backed up first)
 save_tool.py import FOLDER NAME         take a BCES01400-FIXED- folder from elsewhere (checked first)
 save_tool.py story SLOT EVENT           story slot 1-10: EVENT 0-17 events finished, 18 or "all" = the whole story open
-save_tool.py unlock                     every vehicle, weapon and paint pack, written into the save in use (Axel: TM_DLC=1)
+save_tool.py unlock                     every vehicle, weapon and paint pack, written into the save in use (Axel: not with TM_DLC=0)
 save_tool.py undo                       back to the backup made before the last change
 Option: --root DIR (default: gamedata, or PS3_GAMEDATA_ROOT). Never while the game runs.
 
@@ -108,7 +108,7 @@ def main():
         if all(v & ITEMS == ITEMS for v in have): print('everything is unlocked already'); return
         backup(); struct.pack_into('<2Q', b, o, *(v | ITEMS for v in have))
         tmp = os.path.join(live, 'SYS-DATA.new'); open(tmp, 'wb').write(b); os.replace(tmp, os.path.join(live, 'SYS-DATA'))
-        print('unlocked: every vehicle, weapon and paint pack. Axel needs TM_DLC=1 in settings.ini')
+        print('unlocked: every vehicle, weapon and paint pack. Axel is there unless settings.ini has TM_DLC=0')
     elif a.command == 'undo':
         last = sorted(os.listdir(backups))[-1:] if os.path.isdir(backups) else []
         if not last: fail('no backup')

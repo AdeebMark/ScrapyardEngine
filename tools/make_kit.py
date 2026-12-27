@@ -56,7 +56,7 @@ def main():
             if (n.startswith('Crypto/') and 'SelfTest' not in n and not n.endswith('.pyi')) or 'LICENSE' in n: z.extract(n, os.path.join(d, 'Lib', 'site-packages'))
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'hd')); import setup_hd
     have = sorted(glob.glob(os.path.join(setup_hd.visual_studio(), 'VC', 'Redist', 'MSVC', '14.*', 'x64', 'Microsoft.VC*.CRT'))); d = fresh('redist')      # Microsoft lets these be passed on beside a program
-    for n in ('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'): shutil.copyfile(os.path.join(have[-1], n), os.path.join(d, n))
+    for n in ('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'): shutil.copyfile(os.path.join(have[-1], n), os.path.join(d, n))
     at = os.path.join(ROOT, 'build_engine', 'hd'); os.makedirs(at, exist_ok=True); old = os.path.join(KIT, 'hd_make.exe')
     if os.path.exists(old): os.remove(old)
     shutil.copyfile(setup_hd.ensure_tool(at), old)

@@ -85,8 +85,7 @@
 | `LD_SHOW_AT_FLIP` | on | A finished frame is shown when the game flips. `0` = as before (at high rates frames were shown in pairs, which made the 1% low poor). |
 | `TM_HD` | off | `1` = the HD textures in `hd\pack`, made on this PC by `tools\hd\setup_hd.py` or the launcher (Graphics). `F7` switches while playing. |
 | `TM_UNLOCK_ALL` | off | `1` = every vehicle, sidearm and special weapon can be chosen (European version only). Nothing of it goes into the save: without it the locks are back. |
-| `TM_DLC` | off | `1` = the extra content that is locked on the disc: the vehicle Axel and the eight extra paint packs (European version only). `F8` switches while playing and keeps the choice in `settings.ini`; open the vehicle page again to see it. Nothing of it goes into the save. |
-| `TM_NEWCARS` | `1` | The four new cars (Crazy 8, Yellow Jacket, Twister, Dragula; European version only) are there when `build\newcars` is: `python -I tools\newcars_setup.py <newcars.pack>` makes it from a pack of your own and your disc. `0` = without them. |
+| `TM_DLC` | on | The extra content that is locked on the disc: the vehicle Axel and the eight extra paint packs (European version only), and what is added later. `0` = locked. Also in the settings menu (`F1`) and the launcher; open the vehicle page again to see a change. Nothing of it goes into the save. |
 | `TM_HIGH_PERF` | off | `1` = Windows gives the game the fast graphics card, and the NVIDIA driver keeps that card at full speed for it. `2` = also the Windows power plan High performance while the game runs. `0` puts back what was there before (kept in `high_perf.ini` beside the exe). No administrator rights needed. |
 | `TM_SKIP_INTRO` | `1` | Skips the legal screens at boot. |
 | `SPURS_IDLE_PROBE` / `PS3RECOMP_SPURS_STORE_WAKE` | `0` / `1` | The sound mix starts when the game asks for it. |
@@ -143,6 +142,7 @@
 | `PAD_KEYBOARD_LAYOUT` | `twin` | Keyboard layout listed in the README. `old` = arrows as D-pad and left stick together, `Z` `X` `A` `S` buttons. |
 | `TM_KEY_PROMPTS` | auto | Button prompts on screen: auto follows the device used last. `kb` = always keyboard keys, `pad` = always controller buttons, `off` = the game untouched, `flip` = swap every 5 s (for testing). |
 | `TM_MENU_MOUSE` | on | The mouse in the menus and the pause menu while the keyboard is the device in use: point to select, left click confirms (or changes a value, on its arrows, or sets a slider), right click goes back, wheel steps up and down. On most option pages the button names along the bottom can be clicked too, and so can those of messages and of the story's result screens. `0` = off, `log` = print the menu layout. |
+| (text fields) | always | Where the game says KEYBOARD (name of a room, chat) a panel opens: type, `Enter` = OK, `Esc` = cancel, `Ctrl+V` pastes; its keys can be clicked, or chosen with a controller. No switch. |
 | `TM_RANK_MSG` | off | `1` = show the messages about the ranking server after a story match. The server no longer exists, so they only say that it failed. |
 | `TM_PAD_STYLE` | `auto` | Names of the controller buttons on screen: `auto` = by the controller connected at the start, `ps` = cross, circle, L1, R2 ..., `xbox` = A, B, X, Y, LB, RT .... Only the picture changes, not what a button does. |
 | `TM_HAVOK_TRACK_FIX` | on | Sends each physics collision pair to the processor that has code for it. Turning it off brings the freezes back. |

@@ -10,7 +10,7 @@ out = ['/* Made by tools/dev/make_hud_font.py. Oswald, Copyright 2016 The Oswald
 for weight in (500, 700):
     f = TTFont('launcher/ui/oswald%d.woff2' % weight)
     o = subset.Options(); o.hinting = False; o.layout_features = ['kern']; o.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
-    s = subset.Subsetter(o); s.populate(text='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,%-:/'); s.subset(f)
+    s = subset.Subsetter(o); s.populate(text=''.join(map(chr, [*range(0x20, 0x7F), *range(0xA1, 0x100)])))      # all that can be typed (text_entry.cpp); s.subset(f)
     f.flavor = None; b = io.BytesIO(); f.save(b); b = b.getvalue()
     out += ['static const unsigned char k_oswald%d[%d] = {' % (weight, len(b))]
     out += [','.join(map(str, b[i:i + 40])) + ',' for i in range(0, len(b), 40)] + ['};']

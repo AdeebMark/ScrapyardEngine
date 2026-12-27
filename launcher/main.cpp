@@ -141,7 +141,6 @@ static std::string run(const std::vector<std::string>& a)
     if (c == "verify") return backend::verify();
     if (c == "choose") { const fs::path p = given(1) ? fs::path(wide(arg(1))) : pick(arg(0) != "iso", arg(0) == "iso" ? L"Choose your disc image" : L"Choose the folder that contains PS3_GAME"); return p.empty() ? "null" : backend::check_copy(p); }
     if (c == "choose_eboot") { const fs::path p = given(0) ? fs::path(wide(arg(0))) : pick(false, L"Choose the decrypted EBOOT.elf", L"Game program (*.elf)", L"*.elf"); return p.empty() ? "null" : backend::check_eboot(p); }
-    if (c == "choose_pack") { const fs::path p = given(0) ? fs::path(wide(arg(0))) : pick(false, L"Choose the pack of the new cars", L"New cars (newcars.pack)", L"*.pack"); return p.empty() ? "null" : jstr(utf8(p.wstring())); }
     if (c == "tools") return backend::tools();
     if (c == "install") { backend::install(arg(0)); return "true"; }
     if (c == "shaders_ready") return backend::shaders_ready();
@@ -224,14 +223,14 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcW(h, m, w, l);
 }
 
-/* --prepare --game=<image or folder> [--eboot=<EBOOT.elf>] [--dlss --accept-nvidia-license] [--fsr] [--xess]: sets the game up;  --play: starts it and
+/* --prepare --game=<image or folder> [--rpcs3] [--eboot=<EBOOT.elf>] [--dlss --accept-nvidia-license] [--fsr] [--xess]: sets the game up;  --play: starts it and
  * waits for its end. Both without a window and without a question; what they say goes to whoever started this program. */
 static int without_window(int& code)
 {
     int n = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n); bool prepare = false, play = false, agreed = false; std::string game, eboot; std::vector<std::string> more;
     for (int i = 1; a && i < n; i++) { const std::wstring v = a[i];
         if (v == L"--prepare") prepare = true; else if (v == L"--play") play = true; else if (!v.compare(0, 7, L"--game=")) game = utf8(v.substr(7)); else if (!v.compare(0, 8, L"--eboot=")) eboot = utf8(v.substr(8));
-        else if (v == L"--accept-nvidia-license") agreed = true; else if (v == L"--dlss" || v == L"--fsr" || v == L"--xess") more.push_back(utf8(v.substr(2))); }
+        else if (v == L"--accept-nvidia-license") agreed = true; else if (v == L"--rpcs3" || v == L"--dlss" || v == L"--fsr" || v == L"--xess") more.push_back(utf8(v.substr(2))); }
     LocalFree(a); if (!prepare && !play) return 0;
     const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE); auto say = [&](const std::string& s) { DWORD w; const std::string l = s + "\n"; if (out && out != INVALID_HANDLE_VALUE) WriteFile(out, l.data(), (DWORD)l.size(), &w, nullptr); };
     backend::init(); if (!agreed && std::erase(more, "dlss")) say("DLSS was left out: NVIDIA's licence was not accepted.");

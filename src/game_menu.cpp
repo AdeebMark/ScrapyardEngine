@@ -120,7 +120,7 @@ void make_pages()
         { "HDR", "Brighter fire, lamps and sun on an HDR screen. Switch HDR on in Windows first (Windows key + Alt + B).", "TM_HDR", "auto", { { "off", "OFF" }, { "auto", "WHEN WINDOWS SHOWS HDR" } }, hdr, [] { return hdr_can; } },
         { "HDR BRIGHTNESS", "How bright white is: menus, letters and the picture as a whole.", "TM_HDR_WHITE", "200", { { "100", "100 NITS" }, { "150", "150 NITS" }, { "200", "200 NITS (STANDARD)" }, { "250", "250 NITS" }, { "300", "300 NITS" }, { "400", "400 NITS" } }, hdr, [] { return hdr_can; } },
         { "HDR HIGHLIGHTS", "How far fire, lamps and sun go beyond white.", "TM_HDR_HIGHLIGHTS", "100", percent({ 0, 50, 75, 100, 125, 150, 200 }), hdr, [] { return hdr_can; } } } });
-    Item dlc{ "EXTRA CONTENT (DLC)", "The vehicle Axel and the extra paint packs of the disc. Also F8.", "TM_DLC", "0", SWITCH, [](const std::string& v) { tm_dlc_set(v == "1"); } }; dlc.read = [] { return yes(tm_dlc_get()); };
+    Item dlc{ "EXTRA CONTENT (DLC)", "Axel, the extra paint packs and what later versions add. Best before vehicle select.", "TM_DLC", "1", SWITCH, [](const std::string& v) { tm_dlc_set(v == "1"); } }; dlc.read = [] { return yes(tm_dlc_get()); };
     Item photo{ "PHOTO MODE", "In a match with one player's view: it stands still and the camera flies. Also F5.", "", "", { { "", "START" } }, [](const std::string&) {} }; photo.action = true;
     Item editor{ "MAP EDITOR", "In a challenge match: take things, pick-ups and start places and put them elsewhere. Also F12.", "", "", { { "", "START" } }, [](const std::string&) {} }; editor.action = true;
     s_pages.push_back({ "GAME", {
@@ -286,7 +286,6 @@ int on_key(int k)
     const struct { int key, what; } keys[] = { { VK_UP, UP }, { 'W', UP }, { VK_DOWN, DOWN }, { 'S', DOWN }, { VK_LEFT, LESS }, { 'A', LESS }, { VK_RIGHT, MORE }, { 'D', MORE }, { VK_RETURN, OK }, { VK_SPACE, OK }, { VK_ESCAPE, BACK }, { VK_BACK, BACK }, { 'Q', TAB_LEFT }, { VK_PRIOR, TAB_LEFT }, { 'E', TAB_RIGHT }, { VK_NEXT, TAB_RIGHT }, { VK_TAB, TAB_RIGHT } };
     for (const auto& e : keys) if (e.key == k) tell(e.what);
     if (k == VK_F9 || k == VK_F11 || k == VK_F7) { tell(REDRAW); return 0; }
-    if (k == VK_F8) { const int r = s_key_next ? s_key_next(k) : 0; tell(REDRAW); return r; }
     return 1;
 }
 void on_pad(uint32_t port, uint16_t* b)      /* the title sees a controller nobody touches while the menu is there, and until all is let go */

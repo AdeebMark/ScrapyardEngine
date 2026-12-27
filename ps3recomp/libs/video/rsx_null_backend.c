@@ -95,6 +95,7 @@ static HWND s_menu_hwnd;
 void rsx_null_ask_borderless(int on) { if (s_menu_hwnd) PostMessageA(s_menu_hwnd, NULL_ASK_BORDERLESS, on != 0, 0); }      /* from any thread */
 int  rsx_null_borderless(void) { return s_borderless; }
 int (*g_rsx_window_key_hook)(int key);   /* the title: a key pressed once; 1 = used */
+int (*g_rsx_window_type_hook)(unsigned key, unsigned scan, int again);   /* before it, for typing: repeats as well (again = 1) */
 
 static void null_mouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
@@ -178,6 +179,7 @@ static LRESULT CALLBACK null_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         break;
 
     case WM_KEYDOWN:
+        if (g_rsx_window_type_hook && g_rsx_window_type_hook((unsigned)wp, (unsigned)(lp >> 16 & 0x1FF), (lp & (1 << 30)) != 0)) return 0;
         if (!(lp & (1 << 30)) && g_rsx_window_key_hook && g_rsx_window_key_hook((int)wp)) return 0;
         if (wp == VK_F11 && !(lp & (1 << 30))) null_set_borderless(hwnd, !s_borderless);
         if (wp == VK_F7 && !(lp & (1 << 30))) {

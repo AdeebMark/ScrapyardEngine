@@ -16,3 +16,9 @@ std::vector<uint8_t> replay_page_draw(const ReplayPage& p, int w, int h);
 /* The photo mode's bar (camera.cpp); on = false: only the note, as a message. */
 struct PhotoPanel { bool on = true, keys = true, xbox = false; std::string note; bool operator==(const PhotoPanel&) const = default; };
 PerfPicture photo_panel_draw(const PhotoPanel& p, int screen_w, int screen_h);
+/* The keyboard for a line of text (text_entry.cpp): four rows of keys, and CANCEL, SHIFT, SPACE, DELETE, OK under them. */
+constexpr int ENTRY_WIDE = 10, ENTRY_LAST = 5;
+constexpr const wchar_t* ENTRY_KEYS[2][4] = { { L"1234567890", L"qwertyuiop", L"asdfghjkl'", L"zxcvbnm,.?" }, { L"!@#$%&*()-", L"QWERTYUIOP", L"ASDFGHJKL\"", L"ZXCVBNM_:+" } };
+struct EntryView { std::wstring title, text; size_t cursor = 0, limit = 0; int row = -1, col = 0 /* the key chosen with a controller or the mouse, row -1: none */; bool shift = false, keys = true, xbox = false, blink = true; bool operator==(const EntryView&) const = default; };
+struct EntryHit { int row, col, x0, y0, x1, y1; };      /* pixels of the picture */
+PerfPicture entry_draw(const EntryView& v, int screen_w, int screen_h, std::vector<EntryHit>* hits);

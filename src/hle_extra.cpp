@@ -1734,6 +1734,10 @@ static void sceNp2Init_hook(ppu_context* ctx)
 
 /* cellL10n's two conversions of a string (source, its length, destination, its length; both lengths in units, in and out): the
  * names of players and games are typed in UTF-16 and sent in UTF-8. Up to the end of the string or of the room. */
+/* The PS3's functions convert as many characters as they are told to, the zeros behind a text included. The title
+ * counts on it: its chat hands the two lengths of the first conversion straight to the second one, and a length that
+ * ended with the text left no room for the closing zero (boxes behind every message). What lies behind the first zero
+ * is not read: zeros are written for it. */
 static void ucs2_to_utf8(ppu_context* ctx)
 {
     const uint32_t s = (uint32_t)ctx->gpr[3], sn = (uint32_t)ctx->gpr[4], d = (uint32_t)ctx->gpr[5], dn = (uint32_t)ctx->gpr[6];
@@ -1745,7 +1749,8 @@ static void ucs2_to_utf8(ppu_context* ctx)
             else if (n == 2) { vm_write8(d + o, (uint8_t)(0xC0 | c >> 6)); vm_write8(d + o + 1, (uint8_t)(0x80 | (c & 63))); }
             else { vm_write8(d + o, (uint8_t)(0xE0 | c >> 12)); vm_write8(d + o + 1, (uint8_t)(0x80 | (c >> 6 & 63))); vm_write8(d + o + 2, (uint8_t)(0x80 | (c & 63))); } }
         o += n; }
-    if (d && o < room) vm_write8(d + o, 0);
+    if (!r && i < have) { for (; i < have && o < room; i++, o++) if (d) vm_write8(d + o, 0); i = have; }
+    else if (d && o < room) vm_write8(d + o, 0);
     if (sn) vm_write32(sn, i); if (dn) vm_write32(dn, o); ctx->gpr[3] = r;
 }
 static void utf8_to_ucs2(ppu_context* ctx)
@@ -1758,7 +1763,8 @@ static void utf8_to_ucs2(ppu_context* ctx)
         if (o >= room) { r = 3; break; }
         uint32_t c = n == 1 ? b : b & (n == 2 ? 31u : 15u); for (uint32_t k = 1; k < n; k++) c = c << 6 | (vm_read8(s + i + k) & 63u);
         if (d) vm_write16(d + 2 * o, (uint16_t)c); o++; i += n; }
-    if (d && o < room) vm_write16(d + 2 * o, 0);
+    if (!r && i < have) { for (; i < have && o < room; i++, o++) if (d) vm_write16(d + 2 * o, 0); i = have; }
+    else if (d && o < room) vm_write16(d + 2 * o, 0);
     if (sn) vm_write32(sn, i); if (dn) vm_write32(dn, o); ctx->gpr[3] = r;
 }
 /* (The two above are from Calypso, MIT.) */

@@ -8,21 +8,22 @@ on your machine from your own copy and stays out of git (`.gitignore`).
 ## All of it in one go
 
 ```
-python tools\setup_game.py --source "D:\your copy.iso" --eboot "D:\EBOOT.elf"
+python tools\setup_game.py --source "D:\your copy.iso"
 ```
 
 does every step below, prepares the shaders, and can be stopped and started again (a finished step is
-skipped). `--source` is the disc image or an extracted folder; `EBOOT.elf` is the decrypted game program
-(RPCS3: Utilities > Decrypt PS3 Binaries). `--check` lists the programs it needs and how to get them. The
+skipped). `--source` is the disc image or an extracted folder; only when the
+game program in it is still encrypted, add `--rpcs3` (fetches RPCS3 from its makers, lets it decrypt the program and deletes it again) or
+`--eboot "D:\EBOOT.elf"`, the decrypted one (RPCS3: Utilities > Decrypt PS3 Binaries). `--check` lists the programs it needs and how to get them. The
 launcher's **Game files** page runs the same script: build it first (section 7), it needs no game files.
 The rest of this page is the same thing by hand.
 
 ## With a download: nothing else
 
 A download has a folder `kit`: the engine ready built (nothing of the game in it), clang with its linker, and Python. The
-launcher, or `kit\python\python.exe tools\setup_game.py --source ... --eboot ...`, translates the game code, compiles it to
+launcher, or `kit\python\python.exe tools\setup_game.py --source ...`, translates the game code, compiles it to
 `build\game_code.dll` and puts the engine beside it. No Visual Studio, no CMake, no administrator. How the two fit together:
-`src/code_link.h`. Another launcher can do it without a window: `ScrapyardEngine.exe --prepare --game=<image or folder> --eboot=<EBOOT.elf>`,
+`src/code_link.h`. Another launcher can do it without a window: `ScrapyardEngine.exe --prepare --game=<image or folder> [--rpcs3] [--eboot=<EBOOT.elf>]`,
 then `--play` (`recomplauncher.json`).
 
 Making the kit (for a release, on a PC with the tools below): `tools\dev\build_runtime.bat` and `tools\dev\build_engine.bat` with

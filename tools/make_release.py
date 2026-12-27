@@ -28,7 +28,9 @@ PORTABLE = {     # beside the folder engine in the portable zip
 2. Start "Start Scrapyard Engine.cmd".
 3. Open the page Game files, choose your own copy of the game and press Start.
 
-BRING YOUR OWN GAME: no game files are in here. You need the UK release (BCES01400) and its decrypted EBOOT.elf.
+BRING YOUR OWN GAME: no game files are in here. You need the UK release (BCES01400).
+Only if the game program in your copy is still encrypted, the launcher offers to download RPCS3 from its makers and decrypt it with that
+(it needs Microsoft's Visual C++ runtime, which most PCs have; the launcher says so if yours does not).
 Everything stays in this folder: the game, your saves and your settings. Nothing is installed, and no administrator is needed.
 Only the launcher's web view cache is kept by Windows in its usual place.
 The licences are in engine\\LICENSE, engine\\LICENSE-SCRAPYARD.md engine\\docs\\licenses, engine\\kit\\licenses and engine\\ps3recomp\\LICENSE.
@@ -58,7 +60,7 @@ def kit_files(a_version=None):
     for d, _, fs in os.walk(k):
         for f in fs:
             if '__pycache__' not in d: r[os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, '/')] = open(os.path.join(d, f), 'rb').read()
-    need = ['kit/twistedmetal.exe', 'kit/engine.txt', 'kit/hd_make.exe', 'kit/redist/msvcp140.dll', 'kit/redist/vcruntime140.dll', 'kit/redist/vcruntime140_1.dll', 'kit/clang/clang-cl.exe', 'kit/clang/lld-link.exe', 'kit/clang/include/immintrin.h', 'kit/python/python.exe', 'kit/python/Lib/site-packages/Crypto/Cipher/AES.py', 'kit/licenses/LLVM.txt', 'kit/licenses/Python.txt']
+    need = ['kit/twistedmetal.exe', 'kit/engine.txt', 'kit/hd_make.exe', 'kit/redist/msvcp140.dll', 'kit/redist/msvcp140_1.dll', 'kit/redist/msvcp140_2.dll', 'kit/redist/vcruntime140.dll', 'kit/redist/vcruntime140_1.dll', 'kit/clang/clang-cl.exe', 'kit/clang/lld-link.exe', 'kit/clang/include/immintrin.h', 'kit/python/python.exe', 'kit/python/Lib/site-packages/Crypto/Cipher/AES.py', 'kit/licenses/LLVM.txt', 'kit/licenses/Python.txt']
     if any(n not in r for n in need): raise SystemExit('The kit is not complete: ' + ', '.join(n for n in need if n not in r) + '. python tools/make_kit.py')
     if a_version and a_version.encode() not in r['kit/twistedmetal.exe']: raise SystemExit('The engine in the kit is not version %s: build it again.' % a_version)
     for n in ('kit/twistedmetal.exe', 'kit/hd_make.exe'):       # our own programs: no folder of this PC in them

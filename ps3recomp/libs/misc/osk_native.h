@@ -12,6 +12,8 @@
  *   PS3RECOMP_NATIVE_OSK_HEADLESS  POSIX without a toolkit dialog; a dialog is
  *                                  confirmed only through the control mailbox
  *                                  (osk_headless.c).
+ * On Windows it is always built: the executable draws the dialog and sets
+ * g_osk_open_hook and g_osk_close_hook (osk_window.c).
  * PS3RECOMP_DISABLE_NATIVE_OSK forces the legacy stub. PS3RECOMP_TEST_NATIVE_OSK
  * builds the lifecycle for a test that supplies its own host.
  */
@@ -19,7 +21,7 @@
 #define PS3RECOMP_OSK_NATIVE_H
 #include <stdint.h>
 
-#if (!defined(_WIN32) && !defined(__APPLE__) && defined(PS3RECOMP_NATIVE_OSK_HEADLESS) && \
+#if (defined(_WIN32) && !defined(PS3RECOMP_DISABLE_NATIVE_OSK)) || (!defined(_WIN32) && !defined(__APPLE__) && defined(PS3RECOMP_NATIVE_OSK_HEADLESS) && \
      !defined(PS3RECOMP_DISABLE_NATIVE_OSK)) || defined(PS3RECOMP_TEST_NATIVE_OSK)
 #define PS3RECOMP_NATIVE_OSK 1
 #endif
@@ -41,6 +43,10 @@ void osk_native_open(const OskNativeRequest* request);   /* any thread */
 void osk_native_close(uint64_t token);                   /* any thread */
 /* Press the host's own OK for an open generation (control mailbox). */
 void osk_native_confirm(uint64_t token);
+#ifdef _WIN32
+extern void (*g_osk_open_hook)(const OskNativeRequest* request);
+extern void (*g_osk_close_hook)(uint64_t token);
+#endif
 
 /* ---- implemented by osk_native.c, called by the host ---------------------- */
 int  osk_native_is_pending(uint64_t token);   /* loaded, not yet shown */

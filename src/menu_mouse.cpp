@@ -143,6 +143,22 @@ void report(const char* s)
     s_pages.swap(pages);
 }
 
+/* Rows that lie on one another: the room's settings hold those of every kind of match, each at the place it would have, and the title shows
+ * only some. The movie calls them all visible; the title's own widgets know better. s_sel: the object behind the focus of each page (Selector:
+ * its widgets at +0x1C, their number at +0x20, the chosen one at +0x30). */
+std::unordered_map<std::string, uint32_t> s_sel;
+bool hidden(uint32_t w);
+Page shown(const std::string& name, const Page& p)
+{
+    Page q = p;
+    const auto it = s_sel.find(name);
+    const uint32_t sel = it == s_sel.end() ? 0 : it->second, list = sel ? rd32(sel + 0x1C) : 0;
+    const auto at = [&](int i) { const uint32_t w = i >= 0 && i < vm_base[sel + 0x20] ? rd32(list + 4 * i) : 0; return w >= 0x10000 && w < 0x50000000u ? w : 0; };
+    if (list < 0x10000 || list >= 0x50000000u || (int8_t)vm_base[sel + 0x30] != p.focus || !at(p.focus) || hidden(at(p.focus))) return q;   /* not this page's any more */
+    q.items.erase(std::remove_if(q.items.begin(), q.items.end(), [&](const Item& i) { return i.kind == MOVIE && at(i.index) && hidden(at(i.index)); }), q.items.end());
+    return q;
+}
+
 const Item* by_index(const Page& p, int index)
 {
     for (const Item& i : p.items) if (i.index == index) return &i;
@@ -207,7 +223,8 @@ uint16_t movie_legend(void)
         { "StoryMainMenu",   482, 592, 630, 766, 936, 1010 },   /* select, objective */
         { "mpMenu",          504, 612,   0,   0, 872,  944 },
         { "_lanLobby",       412, 522,   0,   0, 874,  944 },   /* refresh: below */
-        { "_gameRoom",       394, 504,   0,   0,   0,    0 },
+        { "_gameRoom",       394, 504, 978, 1116,  0,    0 },   /* select; keyboard (CHAT) */
+        { "_pane_unrankedSettings", 394, 580, 0, 0, 734, 824 },   /* apply settings; cancel; advanced: below */
         { "_pane_roomSettings", 394, 718, 0, 0, 734,  824 },   /* keyboard, or apply settings and create room; cancel */
     };
     if (s_my < 620 || s_my >= 710) return 0;
@@ -218,6 +235,8 @@ uint16_t movie_legend(void)
         return s_mx >= 350 && s_mx < 544 ? START : s_mx >= 550 && s_mx < 816 ? CROSS
              : s_mx >= 836 && s_mx < 906 ? CIRCLE : 0;
     }
+    if (s_active == "_gameRoom" && s_mx >= 978 && s_pages["_gameRoom"].focus != 5) return 0;
+    if (s_active == "_pane_unrankedSettings" && s_mx >= 864 && s_mx < 984) return TRIANGLE;
     if (s_active == "_lanLobby" && s_mx >= 714 && s_mx < 824) return TRIANGLE;
     for (const auto& a : all)
         if (s_active == a.page)
@@ -283,7 +302,8 @@ uint16_t poll(uint16_t held)
     if (button) { button = 0; next = now + 60; }
 
     const auto it = s_pages.find(s_active);
-    const Page* p = it == s_pages.end() ? nullptr : &it->second;
+    const Page now_shown = it == s_pages.end() ? Page() : shown(s_active, it->second);
+    const Page* p = it == s_pages.end() ? nullptr : &now_shown;
     if (s_open && p && p->tabs.empty()) {        /* its tab is up: go there and open it */
         s_open = 0;
         s_click = s_moved = true;
@@ -317,9 +337,13 @@ uint16_t poll(uint16_t held)
             if (lost) { s_blocked = target; target = -1; s_click = false; }
             else {
                 button = toward(*a, *b, tries == 1);
-                const int near_ = button == DOWN ? target - 1 : button == UP ? target + 1 : p->focus;
-                const Item* n = by_index(*p, near_);
-                if (b->kind == MOVIE && from == -1 && near_ != p->focus && n && n->x0 == b->x0 && (near_ < target) == (n->y0 < b->y0)) {
+                const Item* n = nullptr;            /* the row before it on the way, in the same column; numbers may be left out */
+                if (button == DOWN || button == UP)
+                    for (const Item& i : p->items)
+                        if (i.x0 == b->x0 && (button == DOWN ? i.index < target && i.y0 < b->y0 - 8 : i.index > target && i.y0 > b->y0 + 8)
+                            && (!n || (button == DOWN ? i.index > n->index : i.index < n->index))) n = &i;
+                const int near_ = n ? n->index : p->focus;
+                if (b->kind == MOVIE && from == -1 && near_ != p->focus) {
                     if (s_jump != near_) { s_jump = near_; s_jump_ms = now; return button = 0; }
                     if (now - s_jump_ms < 250) return button = 0;   /* the title's next update does it */
                     s_jump = -1;                                    /* this menu cannot: step there */
@@ -384,6 +408,7 @@ void mouse(unsigned msg, int x, int y, int w, int h, int wheel)
     }
     if (s_active.empty() || GetTickCount64() - s_active_ms >= 500) return;
     const auto it = s_pages.find(s_active);
+    const Page now_shown = msg != WM_LBUTTONDOWN || it == s_pages.end() ? Page() : shown(s_active, it->second);
     switch (msg) {
     case WM_LBUTTONDOWN:
         s_slider = 0;
@@ -396,11 +421,11 @@ void mouse(unsigned msg, int x, int y, int w, int h, int wheel)
             if (s_legend.size() == 1 && s_legend[0].button && s_queue.size() < 4) s_queue.push_back(s_legend[0].button);
             break;
         }
-        if (it != s_pages.end() && !under(it->second)) {
+        if (it != s_pages.end() && !under(now_shown)) {
             const uint16_t b = movie_legend();
             if (b) { if (s_queue.size() < 4) s_queue.push_back(b); break; }
         }
-        if (it == s_pages.end() || it->second.items.empty() || under(it->second) || s_blocked >= 0 || !it->second.tabs.empty() || !it->second.more.empty()) { s_click = true; s_moved = true; }
+        if (it == s_pages.end() || it->second.items.empty() || under(now_shown) || s_blocked >= 0 || !it->second.tabs.empty() || !it->second.more.empty()) { s_click = true; s_moved = true; }
         break;
     case WM_RBUTTONDOWN:
         if (s_queue.size() < 4) s_queue.push_back(CIRCLE);
@@ -683,14 +708,16 @@ void func_005CD270(ppu_context* ctx)
         char name[33] = {};
         memcpy(name, vm_base + menu + 0x5D, 32);
         int jump = -1;
+        const uint32_t own = selector(ctx, focus);
         {
             std::lock_guard<std::mutex> g(s_lock);
+            s_sel[name] = own;
             const auto it = s_pages.find(name);
             if (s_jump >= 0 && s_active == name) jump = s_jump;
             else if (focus == s_unseen && GetTickCount64() - s_unseen_ms < 200) return;
             else if (it != s_pages.end()) { it->second.focus = focus; if (s_active == name) s_unseen = -1; }
         }
-        const uint32_t sel = jump >= 0 ? selector(ctx, focus) : 0;
+        const uint32_t sel = jump >= 0 ? own : 0;
         if (sel && jump < vm_base[sel + 0x20]) {
             set_index(ctx, sel, jump);
             std::lock_guard<std::mutex> g(s_lock);

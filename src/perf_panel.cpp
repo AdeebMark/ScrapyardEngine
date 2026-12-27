@@ -69,24 +69,25 @@ HFONT font(int px, bool bold)
 }
 
 /* Text by its baseline. right: x is its right end. Colour by height within the capital letters (0 top, 1 bottom). */
-template <class C> int text(Canvas& cv, const std::string& s, int x, int base, int px, bool bold, bool right, C colour)
+template <class C> int text(Canvas& cv, const std::wstring& s, int x, int base, int px, bool bold, bool right, C colour)
 {
     static std::mutex one; std::lock_guard<std::mutex> l(one);      /* the performance display and the replay's panel are drawn by different threads */
     static HDC dc = CreateCompatibleDC(nullptr);
     SelectObject(dc, font(px, bold));
-    SIZE z; GetTextExtentPoint32A(dc, s.c_str(), (int)s.size(), &z); TEXTMETRICA m; GetTextMetricsA(dc, &m);
+    SIZE z; GetTextExtentPoint32W(dc, s.c_str(), (int)s.size(), &z); TEXTMETRICA m; GetTextMetricsA(dc, &m);
     if (z.cx <= 0 || z.cy <= 0) return 0;
     BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof bi.bmiHeader; bi.bmiHeader.biWidth = z.cx + 2; bi.bmiHeader.biHeight = -z.cy; bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
     uint32_t* bits = nullptr; HBITMAP b = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void**)&bits, nullptr, 0);
     if (!b) return 0;
     HGDIOBJ old = SelectObject(dc, b); memset(bits, 0, (size_t)(z.cx + 2) * z.cy * 4);
-    SetTextColor(dc, 0xFFFFFF); SetBkMode(dc, TRANSPARENT); TextOutA(dc, 0, 0, s.c_str(), (int)s.size()); GdiFlush();
+    SetTextColor(dc, 0xFFFFFF); SetBkMode(dc, TRANSPARENT); TextOutW(dc, 0, 0, s.c_str(), (int)s.size()); GdiFlush();
     const int x0 = right ? x - z.cx : x, y0 = base - m.tmAscent; const float cap = px * .81f;
     for (int j = 0; j < z.cy; j++) for (int i = 0; i < z.cx + 2; i++)
         if (const uint32_t v = bits[(size_t)j * (z.cx + 2) + i] & 255) cv.put(x0 + i, y0 + j, colour(std::clamp((y0 + j - (base - cap)) / cap, 0.f, 1.f)), v / 255.f);
     SelectObject(dc, old); DeleteObject(b);
     return z.cx;
 }
+template <class C> int text(Canvas& cv, const std::string& s, int x, int base, int px, bool bold, bool right, C colour) { return text(cv, std::wstring(s.begin(), s.end()), x, base, px, bold, right, colour); }      /* our own words: plain letters */
 int text(Canvas& cv, const std::string& s, int x, int base, int px, bool bold, bool right, Rgb c) { return text(cv, s, x, base, px, bold, right, [c](float) { return c; }); }
 
 std::string num(const char* f, double v) { char b[32]; snprintf(b, sizeof b, f, v); return b; }
@@ -308,6 +309,43 @@ PerfPicture menu_draw(const MenuView& v, int screen_w, int screen_h, std::vector
       key("UP DOWN", "UP DOWN", "UP DOWN", "CHOOSE"); key("LEFT RIGHT", "LEFT RIGHT", "LEFT RIGHT", "CHANGE"); key("Q E", "L1 R1", "LB RB", "PAGE"); key("ENTER", "CROSS", "A", "OK"); key("ESC", "CIRCLE", "B", "BACK"); key("F1", "L3 + R3", "LS + RS", "THIS MENU"); }
     PerfPicture o; o.w = cv.w; o.h = cv.h; o.rgba.resize(cv.px.size());
     for (size_t i = 0; i < cv.px.size(); i++) o.rgba[i] = (uint8_t)(std::clamp(cv.px[i], 0.f, 1.f) * 255 + .5f);
+    return o;
+}
+
+/* The keyboard for a line of text (text_entry.cpp). */
+PerfPicture entry_draw(const EntryView& v, int screen_w, int screen_h, std::vector<EntryHit>* hits)
+{
+    const float k = std::max(.5f, std::min(screen_w / 1280.f, screen_h / 720.f)); auto S = [k](float x) { return (int)std::lround(x * k); };
+    Canvas cv(S(680), S(372)); const float line = std::max(1.f, k), cut = 10 * k; const Rgb DARK = hex(0x140a04); if (hits) hits->clear();
+    for (int y = 0; y < cv.h; y++) for (int x = 0; x < cv.w; x++) {
+        const float out = cut_box(x + .5f, y + .5f, 0, 0, (float)cv.w, (float)cv.h, cut), in = cut_box(x + .5f, y + .5f, line, line, cv.w - line, cv.h - line, cut);
+        cv.put(x, y, EDGE, out); cv.put(x, y, mix(hex(0x24282c), hex(0x101214), std::min(1.f, 1.3f * y / cv.h)), in); if (x < 4 * k) cv.put(x, y, fire((float)y / cv.h), out); }
+    const auto box = [&](int x0, int y0, int x1, int y1, float c, auto colour, float a) { for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) cv.put(x, y, colour((float)(y - y0) / (y1 - y0)), a * cut_box(x + .5f, y + .5f, (float)x0, (float)y0, (float)x1, (float)y1, c)); };
+    const auto wide = [](const std::wstring& s, int px, bool bold) { Canvas probe(1, 1); return text(probe, s, 0, 0, px, bold, false, [](float) { return WHITE; }); };
+    const int left = S(24), right = cv.w - S(24);
+    std::wstring head = v.title; while (head.size() > 1 && wide(head, S(20), true) > right - left - S(80)) head.pop_back();
+    text(cv, head, left, S(37), S(20), true, false, [](float t) { return fire(t); });
+    text(cv, std::to_string(v.text.size()) + " / " + std::to_string(v.limit), right, S(36), S(14), false, true, v.text.size() >= v.limit ? FIRE1 : SOFT);
+    {   /* the line itself; a long one is moved so that the cursor stays in sight */
+        const int y0 = S(50), y1 = S(90), x0 = left + S(12), room = right - left - S(26), px = S(22); box(left, y0, right, y1, 5 * k, [](float) { return EDGE; }, 1); box(left + 1, y0 + 1, right - 1, y1 - 1, 5 * k, [](float) { return hex(0x0b0d0f); }, 1);
+        size_t from = 0; while (from < v.cursor && wide(v.text.substr(from, v.cursor - from), px, false) > room) from++;
+        std::wstring part = v.text.substr(from); while (!part.empty() && wide(part, px, false) > room) part.pop_back();
+        text(cv, part, x0, S(78), px, false, false, [](float) { return WHITE; });
+        if (v.blink) { const int x = x0 + wide(v.text.substr(from, v.cursor - from), px, false); for (int y = y0 + S(8); y < y1 - S(8); y++) for (int i = 0; i < std::max(2, S(2)); i++) cv.put(x + i, y, FIRE0, 1); }
+    }
+    const auto key = [&](int row, int col, int x0, int x1, const std::wstring& s, bool lit) {
+        const int y0 = S(102.f + 44 * row), y1 = y0 + S(39), px = S(row == 4 ? 15 : 19); const bool on = row == v.row && col == v.col;
+        box(x0, y0, x1, y1, 5 * k, [&](float t) { return on ? fire(t) : lit ? mix(hex(0x7a5a3a), hex(0x54391f), t) : mix(hex(0x434950), hex(0x2a2f34), t); }, 1);
+        text(cv, s, (x0 + x1 - wide(s, px, true)) / 2, y0 + S(row == 4 ? 25 : 26), px, true, false, [on, &DARK](float) { return on ? DARK : WHITE; }); if (hits) hits->push_back({ row, col, x0, y0, x1, y1 }); };
+    const int gap = S(5);
+    for (int r = 0; r < 4; r++) for (int c = 0; c < ENTRY_WIDE; c++) { const int all = right - left + gap; key(r, c, left + all * c / ENTRY_WIDE, left + all * (c + 1) / ENTRY_WIDE - gap, std::wstring(1, ENTRY_KEYS[v.shift][r][c]), false); }
+    { const wchar_t* names[ENTRY_LAST] = { L"CANCEL", L"SHIFT", L"SPACE", L"DELETE", L"OK" }; const float at[ENTRY_LAST + 1] = { 0, .18f, .34f, .66f, .82f, 1 }; const int all = right - left + gap;
+      for (int c = 0; c < ENTRY_LAST; c++) key(4, c, left + (int)(all * at[c]), left + (int)(all * at[c + 1]) - gap, names[c], c == 1 && v.shift); }
+    { int x = left; const int base = S(352); const auto word = [&](const char* a, const char* what) { const std::string s = a; const std::wstring n(s.begin(), s.end()); const int w = wide(n, S(12), true) + S(12);
+        box(x, base - S(14), x + w, base + S(4), 3 * k, [](float t) { return mix(hex(0x5b636b), hex(0x32383e), t); }, 1); text(cv, s, x + S(6), base, S(12), true, false, WHITE); x += w + S(6); x += text(cv, what, x, base, S(13), false, false, SOFT) + S(16); };
+      if (v.keys) { word("ENTER", "OK"); word("ESC", "CANCEL"); word("CTRL V", "PASTE"); }
+      else { word(v.xbox ? "A" : "CROSS", "TYPE"); word(v.xbox ? "X" : "SQUARE", "DELETE"); word(v.xbox ? "Y" : "TRIANGLE", "SPACE"); word(v.xbox ? "LB" : "L1", "SHIFT"); word("START", "OK"); word(v.xbox ? "B" : "CIRCLE", "CANCEL"); } }
+    PerfPicture o; o.w = cv.w; o.h = cv.h; o.rgba.resize(cv.px.size()); for (size_t i = 0; i < cv.px.size(); i++) o.rgba[i] = (uint8_t)(std::clamp(cv.px[i], 0.f, 1.f) * 255 + .5f);
     return o;
 }
 

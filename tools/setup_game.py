@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """Everything from your own copy of the game to a playable build, in one go (the launcher runs this too).
 
-    python tools/setup_game.py --source "D:\\Twisted Metal (UK).iso" --eboot "D:\\EBOOT.elf"
+    python tools/setup_game.py --source "D:\\Twisted Metal (UK).iso" --rpcs3
     python tools/setup_game.py --check          only list the programs it needs, as JSON
     python tools/setup_game.py --install NAME   get one of them (winget or pip)
     python tools/setup_game.py --install-all    get all that are missing
 
 --source  the disc image, or a folder with PS3_GAME in it. Not needed when input\\PS3_GAME is there.
---eboot   the decrypted EBOOT.elf (RPCS3: Utilities > Decrypt PS3 Binaries). Not needed when input\\EBOOT.elf
-          is there, or with --keys <scetool key file>. No keys come with this project.
+--rpcs3   only for a copy whose program (EBOOT.BIN) is still encrypted: fetches RPCS3 from its makers' releases, lets it
+          decrypt the program, and deletes it again. Without need of it nothing is fetched.
+--eboot   the same by hand: the decrypted EBOOT.elf (RPCS3: Utilities > Decrypt PS3 Binaries), or --keys <scetool key
+          file>. No keys come with this project.
 --redo    do every step again, also those that are done.
 --build-only  after an update that needs no new translation: only build, and prepare the shaders.
 --dlss --fsr --xess     fetch the files of NVIDIA, AMD or Intel for that upscaler first (tools/get_dlss.py).
@@ -19,7 +21,7 @@ All that comes out is made from your files, on this PC, and stays out of git.
 Progress on stdout, for the launcher: "@step <n> <all> <name>", "@part <done> <all>", "@done", "@failed <why>".
 How to do the steps by hand, and what they do: docs/building.md. That the SPU programs can be cut straight out of the
 EBOOT was learned from Calypso (https://github.com/TheEvilMF/Calypso, MIT)."""
-import argparse, ctypes, glob, hashlib, json, os, re, shutil, subprocess, sys, time
+import argparse, ctypes, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, time, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -160,6 +162,56 @@ def step_files(a):
         if disc_id('input') != 'BCES01400': raise Failed('This image does not hold the UK release (BCES01400); found: %s' % disc_id('input'))
         if len(glob.glob(r'input\PS3_GAME\USRDIR\**\*.psarc', recursive=True)) < 100: raise Failed('The disc image could not be read completely.', 'game')
     os.remove(r'input\.unfinished')
+def unsigned_elf(path, want):
+    """The ELF inside a SELF that is only packed, not encrypted (key revision 0x8000, as in many decrypted copies); None: encrypted."""
+    with open(path, 'rb') as f: d = f.read()
+    if d[:4] != b'SCE\0' or struct.unpack_from('>H', d, 8)[0] != 0x8000: return None
+    whole = d[struct.unpack_from('>Q', d, 16)[0]:]                  # most tools put the file behind the header as it is
+    if hashlib.sha1(whole).hexdigest() == want: return whole
+    head, phdr, shdr, parts = struct.unpack_from('>4Q', d, 0x30); eh = d[head:head + 0x40]; phoff, shoff = struct.unpack_from('>QQ', eh, 0x20)
+    phsize, phnum, shsize, shnum = struct.unpack_from('>4H', eh, 0x36); out = bytearray()
+    def put(at, b): out.extend(bytes(max(0, at + len(b) - len(out)))); out[at:at + len(b)] = b
+    put(0, eh); put(phoff, d[phdr:phdr + phnum * phsize])
+    for i in range(phnum):
+        at, size, packed = struct.unpack_from('>QQI', d, parts + i * 0x20); b = d[at:at + size]
+        if size: put(struct.unpack_from('>Q', d, phdr + i * phsize + 8)[0], zlib.decompress(b) if packed == 2 else b)
+    if shoff and shnum: put(shoff, d[shdr:shdr + shnum * shsize])
+    return bytes(out)
+# RPCS3 (GPL-2.0) and the small unpacker of 7-Zip (LGPL): one fixed release each, from their makers' own pages, never passed on with this project
+FETCH = {'rpcs3.7z': ('https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z', 36659823,
+                      '86704603ad1889da591bed5cfa05b57631681e931db2b3482f176e7be6fde79d'),
+         '7zr.exe': ('https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe', 600064, 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc')}
+def by_rpcs3(path, to):
+    """Lets RPCS3 decrypt the program at `path` into `to`. It needs no window and no firmware for that; everything of it is deleted afterwards."""
+    d = os.path.join(ROOT, 'meta', 'rpcs3'); by_hand = ' Choose the decrypted EBOOT.elf yourself, or use a decrypted copy.'
+    # RPCS3 wants Microsoft's C++ runtime installed in Windows: with a copy beside it, it stops with "incorrectly installed module"
+    system = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
+    if any(not os.path.isfile(os.path.join(system, n)) for n in ('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')):
+        raise Failed('The game program in this copy is encrypted, and RPCS3, which decrypts it, needs the Microsoft Visual C++ runtime. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe and start again.' + by_hand.replace(' Choose', ' Or choose'), 'eboot')
+    shutil.rmtree(d, ignore_errors=True); os.makedirs(d); done = 0; of = sum(x[1] for x in FETCH.values())
+    try:
+        say('The game program in this copy is encrypted. Getting RPCS3 from its makers to decrypt it ...')
+        for name, (url, _, want) in FETCH.items():
+            h = hashlib.sha256()
+            try:
+                with urllib.request.urlopen(url, timeout=60) as r, open(os.path.join(d, name), 'wb') as f:
+                    while b := r.read(1 << 18): f.write(b); h.update(b); done += len(b); part(done, of)
+            except OSError as e: raise Failed('RPCS3 could not be downloaded (%s).' % e + by_hand, 'eboot')
+            if h.hexdigest() != want: raise Failed('The download of %s is not the file expected.' % name + by_hand, 'eboot')
+        ctypes.windll.kernel32.SetErrorMode(1)                  # a library it misses: an error code, not a message box
+        app = os.path.join(d, 'app'); exe = os.path.join(app, 'rpcs3.exe'); shutil.copyfile(path, os.path.join(d, 'EBOOT.BIN'))
+        def quiet(*c):
+            p = subprocess.Popen(c, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, cwd=d, creationflags=NO_WINDOW)
+            try: return p.communicate(timeout=120)[0].decode('utf-8', 'replace').strip()[-600:]
+            except subprocess.TimeoutExpired:
+                subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True, creationflags=NO_WINDOW); return 'no end after 2 minutes'
+        said = quiet(os.path.join(d, '7zr.exe'), 'x', '-y', '-oapp', 'rpcs3.7z')
+        if os.path.isfile(exe):
+            said = quiet(exe, '--allow-any-location', '--decrypt', 'EBOOT.BIN')        # by its name: letters of another script in the path get lost on the way
+        out = os.path.join(d, 'EBOOT.elf')
+        if not os.path.isfile(out): say(said); raise Failed('RPCS3 could not decrypt the game program.' + by_hand, 'eboot')
+        shutil.copyfile(out, to); say('RPCS3 has decrypted the game program.')
+    finally: shutil.rmtree(d, ignore_errors=True)
 def step_eboot(a):
     to = r'input\EBOOT.elf'; want = table()['elf_sha1']
     if os.path.exists(to) and not a.eboot:
@@ -180,8 +232,13 @@ def step_eboot(a):
     if not src:
         with open(src_self, 'rb') as f: head = f.read(4)
         if head != b'SCE\0': raise Failed('%s is not a PS3 program file.' % src_self, 'eboot')
-        if not a.keys: raise Failed('The EBOOT is encrypted: choose a decrypted EBOOT.elf, or a key file.', 'eboot')
-        own('decrypt_self.py', src_self, '-o', to + '.tmp', '--keys', a.keys)
+        try: elf = unsigned_elf(src_self, want)
+        except (struct.error, zlib.error): raise Failed('%s is damaged.' % src_self, 'eboot')
+        if elf:
+            with open(to + '.tmp', 'wb') as f: f.write(elf)
+        elif a.keys: own('decrypt_self.py', src_self, '-o', to + '.tmp', '--keys', a.keys)
+        elif a.rpcs3: by_rpcs3(src_self, to + '.tmp')
+        else: raise Failed("The game program (EBOOT.BIN) in this copy is encrypted. Choose its decrypted EBOOT.elf too, or use a decrypted copy.", 'eboot')
     if sha1(to + '.tmp') != want: os.remove(to + '.tmp'); raise Failed('This EBOOT is not the one of the UK release v01.01 (BCES01400).', 'eboot')
     os.replace(to + '.tmp', to)
 def step_runtime(a):
@@ -281,7 +338,7 @@ def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--source'); ap.add_argument('--eboot'); ap.add_argument('--keys'); ap.add_argument('--jobs', type=int, default=0)
-    ap.add_argument('--build-only', action='store_true'); [ap.add_argument('--' + n, action='store_true') for n in ('dlss', 'fsr', 'xess')]; ap.add_argument('--redo', action='store_true'); ap.add_argument('--check', action='store_true'); ap.add_argument('--install', metavar='NAME'); ap.add_argument('--install-all', action='store_true')
+    ap.add_argument('--build-only', action='store_true'); ap.add_argument('--rpcs3', action='store_true'); [ap.add_argument('--' + n, action='store_true') for n in ('dlss', 'fsr', 'xess')]; ap.add_argument('--redo', action='store_true'); ap.add_argument('--check', action='store_true'); ap.add_argument('--install', metavar='NAME'); ap.add_argument('--install-all', action='store_true')
     a = ap.parse_args(); os.chdir(ROOT); os.environ['PYTHONHASHSEED'] = '0'     # the same translation every time
     if a.check:
         print(json.dumps([dict(name=n, found=f, get=g) for n, f, g in tools()])); return 0

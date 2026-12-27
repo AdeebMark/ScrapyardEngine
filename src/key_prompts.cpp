@@ -1396,7 +1396,7 @@ extern "C" uint32_t tm_key_prompt_text(uint32_t ea)
     return alt;
 }
 
-static bool tm_newcars_wanted(void) { const char* e = getenv("TM_NEWCARS"); return !e || *e != '0'; }
+static bool tm_newcars_wanted(void) { const char* e = getenv("TM_NEWCARS"); return e && *e == '1'; }
 /* From main(), before the title starts. */
 extern "C" void tm_key_prompts_init(void)
 {

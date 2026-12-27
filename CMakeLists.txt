@@ -225,6 +225,7 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/newcars_draw.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/perf_panel.cpp"    # the performance display (F10)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/game_menu.cpp"     # the settings menu in the game (F1)
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/text_entry.cpp"    # the console's keyboard: names, chat
         "${CMAKE_CURRENT_SOURCE_DIR}/src/settings_file.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_fix.cpp"      # the 60 mode with the pace of 30
         "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_calypso.cpp"  # more places of the same kind, after Calypso and Simon SAR

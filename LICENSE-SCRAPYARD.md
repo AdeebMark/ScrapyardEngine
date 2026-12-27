@@ -23,6 +23,7 @@ Wherever permission is given, this notice and the name Scrapyard Engine stay wit
 - **The crosshair of the player's own:** `src/crosshair*`
 - **The online part:** `server/*` but not `server/room-server.patch` (a change of Calypso's server, under its licence), `src/online_go.cpp`, `src/online_people.cpp`, `docs/online.md`
 - **Building without other programs:** `src/code_link.*`, `src/code_inc/*`, `tools/kit_link.py`, `tools/player_build.py`, `tools/make_kit.py`, `tools/iso_read.py`
+- **The keyboard for the game's text fields:** `src/text_entry.cpp`
 - **The HUD options:** `src/hud.cpp`, `src/hud.h`, `src/hud_parts.h`
 - **Driving the game through its pages for tests:** `tools/dev/drive_steps.py`
 - Any other file that says so in its first lines.

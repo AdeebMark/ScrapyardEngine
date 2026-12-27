@@ -214,7 +214,7 @@ const pages = {
         const how = h('select', { id: 'story', 'aria-label': t.progress[0] }, t.heroes.map((n, c) => h('optgroup', { label: n }, Array.from({ length: c === 2 ? 7 : 6 }, (_, i) => h('option', { value: c * 6 + i }, `${c * 6 + i}${t.events} (${pct(c * 6 + i)})`))))); how.value = slots[0].events;
         edit.push(row(t.progress, slots.length > 1 ? which : null, how, btn(t.apply, () => change(t.done, 'save_story', which.value, how.value)), btn(t.whole, () => change(t.done, 'save_story', which.value, 18))));
       }
-      if (live && !live.error) edit.push(row(t.forever, d.unlocked && is_on('TM_DLC', false) ? h('span', { className: 'good' }, t.is_open) : btn(t.forever_button, async () => { if (await dialog(t.forever[0], t.forever_ask, t.forever_button)) { const now = await act('save_unlock'); if (now) { await set('TM_DLC', 1); draw(now); toast(t.done); } } })));
+      if (live && !live.error) edit.push(row(t.forever, d.unlocked && is_on('TM_DLC', true) ? h('span', { className: 'good' }, t.is_open) : btn(t.forever_button, async () => { if (await dialog(t.forever[0], t.forever_ask, t.forever_button)) { const now = await act('save_unlock'); if (now) { await set('TM_DLC', 1); draw(now); toast(t.done); } } })));
       edit.push(toggle(t.unlock, 'TM_UNLOCK_ALL', false));
       const when = d.last && d.last.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5:$6');
       edit.push(row([t.undo[0], when ? t.undo[1] + when : t.no_undo], h('button', { className: 'btn', disabled: !when, onclick: async () => { if (await dialog(t.undo_button, t.undo_ask, t.undo_button)) change(t.undone, 'save_undo'); } }, t.undo_button)));
@@ -248,21 +248,24 @@ const pages = {
     const setup = h('section', { className: 'card' });
     async function look() { tool_list = null; draw_setup(); tool_list = await act('tools') ?? []; draw_setup(); }
     function draw_setup() {
-      const missing = (tool_list || []).filter(x => !x.found), source = S.files || S.has_disc || chosen.source, program = S.files || (chosen.eboot && chosen.eboot.state === 'ok') || (chosen.source && chosen.source.eboot === 'plain');
-      const go_on = tool_list && tool_list.length && !missing.length && source && program && !job_on();
+      const missing = (tool_list || []).filter(x => !x.found), source = S.files || S.has_disc || chosen.source, copy = chosen.source || S.disc, kind = copy ? copy.eboot : '';
+      // EBOOT.elf is optional; it is missed only when the copy's own program is encrypted, or the build could not use it
+      const asks = !S.files && source && (kind === 'self' || kind === 'missing' || (S.job && S.job.wrong === 'eboot' && chosen.tried === chosen.source)), program = !!chosen.eboot && chosen.eboot.state === 'ok', auto = kind === 'self' && !(chosen.auto && S.job && S.job.wrong === 'eboot');      // auto: RPCS3 can do it
+      const go_on = tool_list && tool_list.length && !missing.length && source && (S.files || kind !== 'disc') && !job_on();
       const pick_program = async () => { const c = await act('choose_eboot'); if (c) { chosen.eboot = c; draw_setup(); } };
       setup.replaceChildren(h('h2', {}, t.setup), h('div', { className: 'soft' }, t.setup_sub),
         row(t.source, h('span', { className: source ? 'good path' : 'soft' }, chosen.source ? chosen.source.path.split(/[\\/]/).filter(Boolean).pop() : source ? t.source_there : ''), btn(t.choose_iso, () => choose('iso')), btn(t.choose_folder, () => choose('folder'))),
-        row(t.eboot_row, h('span', { className: program ? 'good' : chosen.eboot ? 'bad' : 'soft' }, chosen.eboot ? t.eboot_state[chosen.eboot.state] : program ? t.eboot_there : ''), btn(t.choose_eboot, pick_program)),
+        S.files ? null : row(t.eboot_row, h('span', { className: program ? 'good' : chosen.eboot ? 'bad' : asks ? 'warn' : 'soft' }, chosen.eboot ? t.eboot_state[chosen.eboot.state] : asks ? auto ? t.eboot_auto : t.eboot_asks : t.eboot_not), btn(t.choose_eboot, pick_program)),
         row(t.tools, h('span', { className: !tool_list ? 'soft' : missing.length ? 'warn' : 'good' }, !tool_list ? t.looking : missing.length ? '' : t.all_there), tool_list ? btn(t.look, look) : null, missing.length ? h('button', { className: 'btn hot', disabled: job_on(), onclick: async () => { if (await dialog(t.install_all, t.install_ask + '\n\n' + missing.map(x => x.name).join('\n'), t.install_all)) start_job('tools'); } }, t.install_all) : null),
         ...missing.map(x => row([x.name, x.get], btn(t.install, () => act('install', x.name)))),
-        h('div', { className: 'row' }, h('div', { className: 'what' }), h('button', { className: 'btn hot', disabled: !go_on, onclick: () => start_job('setup', chosen.source ? chosen.source.path : '', chosen.eboot && chosen.eboot.state === 'ok' ? chosen.eboot.path : '') }, t.begin)));
+        h('div', { className: 'row' }, h('div', { className: 'what' }), h('button', { className: 'btn hot', disabled: !go_on, onclick: async () => { const rpcs3 = asks && !program && auto; if (rpcs3) { if (!await dialog(t.auto_dialog[0], t.auto_dialog[1], t.auto_dialog[2])) return; } else if (asks && !program) { if (await dialog(t.eboot_dialog[0], t.eboot_dialog[1], t.choose_eboot)) pick_program(); return; }
+          chosen.tried = chosen.source; chosen.auto = rpcs3; start_job('setup', chosen.source ? chosen.source.path : '', program ? chosen.eboot.path : '', '', rpcs3 ? 'rpcs3' : ''); } }, t.begin)));
     }
     if (!S.installed) { draw_setup(); if (!tool_list && S.can_rebuild) look(); }
-    return [head(T.pages.game, t.sub), job_card('setup', 'build', 'tools', 'cars'), S.installed || !S.can_rebuild ? null : setup,
+    return [head(T.pages.game, t.sub), job_card('setup', 'build', 'tools'), S.installed || !S.can_rebuild ? null : setup,
       card(t.installed, row([S.files ? t.state[0] : t.missing, S.root], S.installed ? h('span', { className: 'good' }, T.play.ready) : null, btn(t.open, () => act('open', 'game'))), S.files ? row(t.verify, said, verify) : null, S.can_rebuild && S.installed ? row(t.rebuild, h('button', { className: 'btn', disabled: job_on() || !!S.running, onclick: async () => { if (await dialog(t.rebuild[0], t.rebuild[1], t.rebuild_button)) start_job('build'); } }, t.rebuild_button)) : null, row(t.log, btn(t.log_button, () => act('open', 'log'))), row(t.report, btn(t.report_open, () => act('open', 'reports')), btn(t.report_button, make_report))),
       update_card(),
-      S.installed ? card(t.extra, toggle(t.dlc, 'TM_DLC', false), S.newcars ? toggle(t.cars, 'TM_NEWCARS', true) : null, row(S.newcars ? t.cars_again : t.cars, h('button', { className: 'btn', disabled: job_on() || !!S.running, onclick: async () => { const p = await act('choose_pack'); if (p) start_job('cars', p); } }, t.cars_button))) : null,
+      S.installed ? card(t.extra, toggle(t.dlc, 'TM_DLC', true)) : null,
       !S.installed && S.can_rebuild ? null : h('div', {}, h('h2', {}, t.check), h('div', { className: 'soft' }, t.check_sub)),
       !S.installed && S.can_rebuild ? null : h('div', { className: 'two pick' }, h('div', { className: 'card' }, h('h2', {}, t.iso), h('div', { className: 'soft' }, t.iso_sub), btn(t.choose_iso, () => choose('iso'), true)), h('div', { className: 'card' }, h('h2', {}, t.folder), h('div', { className: 'soft' }, t.folder_sub), btn(t.choose_folder, () => choose('folder')))),
       found];

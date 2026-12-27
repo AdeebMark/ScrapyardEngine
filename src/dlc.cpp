@@ -1,4 +1,5 @@
-/* The game's extra content (DLC): TM_DLC=1, F8 while playing.
+/* The game's extra content (DLC): on unless TM_DLC=0; the settings menu in the game (F1) and the launcher switch it.
+ * One switch for all of it: whatever is added later asks tm_dlc_get() too.
  *
  * The disc holds it all, locked: the vehicle Axel (item 21) and the extra paint packs (items 50..57,
  * cars/skpacks/). The title opened Axel with a small key file from the PlayStation Store, AXEL.EDAT
@@ -14,18 +15,13 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
 
-extern "C" int (*g_rsx_window_key_hook)(int key);                 /* rsx_null_backend.c */
-extern "C" void rsx_live_draw_notice(const char* text, unsigned ms);   /* rsx_live_draw.c */
 void func_001826D8_lifted(ppu_context* ctx);
 void func_001827A8_lifted(ppu_context* ctx);
 void func_00182A1C_lifted(ppu_context* ctx);
 bool tm_newcars_locked(ppu_context* ctx);                         /* src/newcars */
 
-static std::atomic<int> s_on{ 0 };
+static std::atomic<int> s_on{ 1 };
 static bool pack(uint32_t item) { return item >= 50 && item <= 57; }
 
 void func_00182A1C(ppu_context* ctx)
@@ -56,17 +52,10 @@ extern "C" void tm_dlc_set(int on)
     fprintf(stderr, "[dlc] %s\n", on ? "on" : "off");
 }
 
-static int on_key(int key)
-{
-    if (key != VK_F8) return 0;
-    const int on = !s_on; tm_dlc_set(on);
-    rsx_live_draw_notice(on ? "DLC ON" : "DLC OFF", 2500);
-    return 1;
-}
 extern "C" void tm_dlc_init(void)
 {
-    const char* e = getenv("TM_DLC"); s_on = e && *e == '1'; g_rsx_window_key_hook = on_key;
-    if (s_on) fprintf(stderr, "[dlc] on: Axel and the extra paint packs\n");
+    const char* e = getenv("TM_DLC"); s_on = !(e && *e == '0');
+    fprintf(stderr, "[dlc] %s\n", s_on ? "on: Axel and the extra paint packs" : "off");
 }
 #else
 extern "C" void tm_dlc_init(void) {}

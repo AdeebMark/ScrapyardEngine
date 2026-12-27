@@ -4659,6 +4659,109 @@ index 00000000..d37d91b9
 +    puts("test_pad_ps: ok");
 +    return 0;
 +}
+diff --git a/libs/misc/osk_native.c b/libs/misc/osk_native.c
+index 2178c226..4811db35 100644
+--- a/libs/misc/osk_native.c
++++ b/libs/misc/osk_native.c
+@@ -17,9 +17,11 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#ifndef _WIN32
+ #include <fcntl.h>
+ #include <sys/stat.h>
+ #include <unistd.h>
++#endif
+ 
+ extern uint32_t ppu_vm_size;   /* zero denotes the whole 32-bit mapping */
+ 
+@@ -57,8 +59,11 @@ static void unlock(void) { atomic_flag_clear_explicit(&s_lock, memory_order_rele
+  * open generation, at most once. Commands present before the dialog opened are
+  * discarded. Writers publish atomically (tools/native_osk_confirm.py).
+  * -----------------------------------------------------------------------*/
+-static int  s_control_initialized;
+ static char s_control_path[4096];
++#ifdef _WIN32
++static uint64_t control_poll(void) { return 0; }
++#else
++static int  s_control_initialized;
+ 
+ static void control_init(void)   /* caller holds the lock */
+ {
+@@ -107,6 +112,7 @@ static uint64_t control_poll(void)   /* caller holds the lock */
+     }
+     return 0;
+ }
++#endif
+ 
+ /* ---------------------------------------------------------------------------
+  * Guest input
+diff --git a/libs/misc/osk_native.h b/libs/misc/osk_native.h
+index c7a4ef4c..8a14e0af 100644
+--- a/libs/misc/osk_native.h
++++ b/libs/misc/osk_native.h
+@@ -12,6 +12,8 @@
+  *   PS3RECOMP_NATIVE_OSK_HEADLESS  POSIX without a toolkit dialog; a dialog is
+  *                                  confirmed only through the control mailbox
+  *                                  (osk_headless.c).
++ * On Windows it is always built: the executable draws the dialog and sets
++ * g_osk_open_hook and g_osk_close_hook (osk_window.c).
+  * PS3RECOMP_DISABLE_NATIVE_OSK forces the legacy stub. PS3RECOMP_TEST_NATIVE_OSK
+  * builds the lifecycle for a test that supplies its own host.
+  */
+@@ -19,7 +21,7 @@
+ #define PS3RECOMP_OSK_NATIVE_H
+ #include <stdint.h>
+ 
+-#if (!defined(_WIN32) && !defined(__APPLE__) && defined(PS3RECOMP_NATIVE_OSK_HEADLESS) && \
++#if (defined(_WIN32) && !defined(PS3RECOMP_DISABLE_NATIVE_OSK)) || (!defined(_WIN32) && !defined(__APPLE__) && defined(PS3RECOMP_NATIVE_OSK_HEADLESS) && \
+      !defined(PS3RECOMP_DISABLE_NATIVE_OSK)) || defined(PS3RECOMP_TEST_NATIVE_OSK)
+ #define PS3RECOMP_NATIVE_OSK 1
+ #endif
+@@ -41,6 +43,10 @@ void osk_native_open(const OskNativeRequest* request);   /* any thread */
+ void osk_native_close(uint64_t token);                   /* any thread */
+ /* Press the host's own OK for an open generation (control mailbox). */
+ void osk_native_confirm(uint64_t token);
++#ifdef _WIN32
++extern void (*g_osk_open_hook)(const OskNativeRequest* request);
++extern void (*g_osk_close_hook)(uint64_t token);
++#endif
+ 
+ /* ---- implemented by osk_native.c, called by the host ---------------------- */
+ int  osk_native_is_pending(uint64_t token);   /* loaded, not yet shown */
+diff --git a/libs/misc/osk_window.c b/libs/misc/osk_window.c
+new file mode 100644
+index 00000000..8bff29ee
+--- /dev/null
++++ b/libs/misc/osk_window.c
+@@ -0,0 +1,27 @@
++/*
++ * ps3recomp - native OSK host for Windows (see osk_native.h)
++ *
++ * The title's executable draws the keyboard itself, so this only passes a
++ * request on to it. Without a hook a dialog answers at once with its initial
++ * text: a title that opens one goes on instead of waiting for ever.
++ */
++#include "osk_native.h"
++#if defined(PS3RECOMP_NATIVE_OSK) && defined(_WIN32) && !defined(PS3RECOMP_TEST_NATIVE_OSK)
++void (*g_osk_open_hook)(const OskNativeRequest* request);   /* on the guest's thread; the text goes to osk_native_did_finish */
++void (*g_osk_close_hook)(uint64_t token);
++
++int osk_native_available(void) { return 1; }
++
++void osk_native_open(const OskNativeRequest* request)
++{
++    if (!osk_native_is_pending(request->token)) return;
++    osk_native_did_open(request->token);
++    if (g_osk_open_hook) { g_osk_open_hook(request); return; }
++    uint32_t n = 0;
++    while (n < request->limit && request->initial[n]) n++;
++    osk_native_did_finish(request->token, 0, request->initial, n);
++}
++
++void osk_native_close(uint64_t token) { if (g_osk_close_hook) g_osk_close_hook(token); }
++void osk_native_confirm(uint64_t token) { (void)token; }   /* the control mailbox is not read on Windows */
++#endif
 diff --git a/libs/network/cellNetCtl.c b/libs/network/cellNetCtl.c
 index 8b002ffe..62d80760 100644
 --- a/libs/network/cellNetCtl.c
@@ -18758,7 +18861,7 @@ index 00000000..32cf1d32
 +    ups_present(&h, g_ld_frames, ReadAcquire(&s_pf.state) < 0 ? 0u : ld_render_scale() * 4u, ReadAcquire(&s_pf.state) == 2);
 +}
 diff --git a/libs/video/rsx_null_backend.c b/libs/video/rsx_null_backend.c
-index 32e8a959..17934ae3 100644
+index 32e8a959..54722c45 100644
 --- a/libs/video/rsx_null_backend.c
 +++ b/libs/video/rsx_null_backend.c
 @@ -8,6 +8,7 @@
@@ -18769,7 +18872,7 @@ index 32e8a959..17934ae3 100644
  #include <string.h>
  #include "../../runtime/ps3_log.h"
  
-@@ -52,9 +53,66 @@ static NullBackendState s_state;
+@@ -52,9 +53,67 @@ static NullBackendState s_state;
  
  static int s_present_suppressed = 0;
  
@@ -18815,6 +18918,7 @@ index 32e8a959..17934ae3 100644
 +void rsx_null_ask_borderless(int on) { if (s_menu_hwnd) PostMessageA(s_menu_hwnd, NULL_ASK_BORDERLESS, on != 0, 0); }      /* from any thread */
 +int  rsx_null_borderless(void) { return s_borderless; }
 +int (*g_rsx_window_key_hook)(int key);   /* the title: a key pressed once; 1 = used */
++int (*g_rsx_window_type_hook)(unsigned key, unsigned scan, int again);   /* before it, for typing: repeats as well (again = 1) */
 +
 +static void null_mouse(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 +{
@@ -18836,7 +18940,7 @@ index 32e8a959..17934ae3 100644
      case WM_CLOSE:
          s_state.window_closed = 1;
          DestroyWindow(hwnd);
-@@ -68,35 +126,74 @@ static LRESULT CALLBACK null_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
+@@ -68,35 +127,75 @@ static LRESULT CALLBACK null_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
          PAINTSTRUCT ps;
          HDC hdc = BeginPaint(hwnd, &ps);
  
@@ -18912,6 +19016,7 @@ index 32e8a959..17934ae3 100644
 -        if (wp == VK_ESCAPE) {
 -            s_state.window_closed = 1;
 -            DestroyWindow(hwnd);
++        if (g_rsx_window_type_hook && g_rsx_window_type_hook((unsigned)wp, (unsigned)(lp >> 16 & 0x1FF), (lp & (1 << 30)) != 0)) return 0;
 +        if (!(lp & (1 << 30)) && g_rsx_window_key_hook && g_rsx_window_key_hook((int)wp)) return 0;
 +        if (wp == VK_F11 && !(lp & (1 << 30))) null_set_borderless(hwnd, !s_borderless);
 +        if (wp == VK_F7 && !(lp & (1 << 30))) {
@@ -18931,7 +19036,7 @@ index 32e8a959..17934ae3 100644
          return 0;
      }
  
-@@ -236,6 +333,13 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
+@@ -236,6 +335,13 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
      s_state.height = height;
      s_state.clear_color = RGB(0, 0, 64); /* dark blue default */
  
@@ -18945,7 +19050,7 @@ index 32e8a959..17934ae3 100644
      /* Register window class */
      WNDCLASSEXA wc = {0};
      wc.cbSize = sizeof(wc);
-@@ -243,12 +347,19 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
+@@ -243,12 +349,19 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
      wc.lpfnWndProc = null_wndproc;
      wc.hInstance = GetModuleHandle(NULL);
      wc.hCursor = LoadCursor(NULL, IDC_ARROW);
@@ -18968,7 +19073,7 @@ index 32e8a959..17934ae3 100644
      AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
  
      s_state.hwnd = CreateWindowExA(
-@@ -264,6 +375,9 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
+@@ -264,6 +377,9 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
          return -1;
      }
  

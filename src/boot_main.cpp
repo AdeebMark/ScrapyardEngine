@@ -442,6 +442,7 @@ extern "C" void tm_online_go_init(void);  /* src/online_go.cpp */
 extern "C" void tm_camera_init(void);     /* src/camera.cpp */
 extern "C" void tm_hud_init(void);        /* src/hud.cpp */
 extern "C" void tm_dlc_init(void);        /* src/dlc.cpp */
+extern "C" void tm_text_entry_init(void);  /* src/text_entry.cpp */
 extern "C" { void tm_game_menu_boot(void); void tm_game_menu_init(void); }      /* src/game_menu.cpp */
 extern "C" void tm_perf_panel_start(int fps);
 extern "C" void rsx_live_draw_title_fps(double fps);
@@ -1391,7 +1392,7 @@ int main(int argc, char** argv)
     tm_cache_init();
 #endif
     tm_key_prompts_init();   /* button prompts follow the device in use */
-    tm_cheats_init(); tm_camera_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_game_menu_init();
+    tm_cheats_init(); tm_camera_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_game_menu_init(); tm_text_entry_init();
     tm_arena_init();         /* a design of the Arena Designer: how the map looks, the numbers of the match */
 
 #ifdef TM_ENGINE_ONLY

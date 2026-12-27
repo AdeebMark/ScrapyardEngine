@@ -227,10 +227,11 @@ void tm_newcars_replace(uint32_t a, void (*fn)(ppu_context*))
 uint32_t tm_newcars_number(uint32_t vehicle) { const TmNewCar* c = tm_newcar_of(vehicle); return c ? c->type : vm_read32(vehicle + V_NUMBER); }      /* who he is, for the replays */
 void tm_newcars_install(void)
 {
-    if (const char* e = getenv("TM_NEWCARS"); e && *e == '0') return;      /* off: the program's own 25 */
     s_on = true; tm_newcar_balance = of_a_mod;
     const char *me = getenv("TM_NEWCAR"), *bots = getenv("TM_NEWCAR_BOTS"); if (me && *me) s_me = me; if (bots && *bots) s_bots = bots;
-    find_files(s_me || s_bots);
+    /* For development: their files are only looked for with TM_NEWCARS=1. All else below stays: the lifted code
+     * reads the lists of cars from the places these fill, also for the title's own 25. */
+    if (const char* e = getenv("TM_NEWCARS"); e && *e == '1') find_files(s_me || s_bots);
     if (!s_files.empty()) { s_next = g_ppu_fs_override_hook; g_ppu_fs_override_hook = on_path; }
     tm_newcars_menu_start(); tm_newcars_paint_start(); tm_newcars_crew_start(); tm_newcars_sound_start(); tm_newcar_special_start();
     fflush(stderr);

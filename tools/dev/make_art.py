@@ -99,7 +99,7 @@ def launcher(page):
     with open(os.path.join(ROOT, "launcher", "version.h"), encoding="utf-8") as f:
         version = re.search(r'define SCRAPYARD_VERSION\s+"([^"]+)"', f.read()).group(1)
     state = {"settings": {"PS3_BORDERLESS": "1", "RSX_RENDER_SCALE": "2"}, "env": {}, "gpus": [{"name": "NVIDIA GeForce RTX 4060 Ti", "mb": 8188}], "installed": True, "files": True, "can_rebuild": True,
-             "version": version, "shaders": 6987, "shader_bytes": 9e7, "threads": 16, "auto_jobs": 12, "cpu": "", "root": "", "server": "", "signed_in": False, "running": False, "newcars": True, "hd": 0, "hd_bytes": 0,
+             "version": version, "shaders": 6987, "shader_bytes": 9e7, "threads": 16, "auto_jobs": 12, "cpu": "", "root": "", "server": "", "signed_in": False, "running": False, "hd": 0, "hd_bytes": 0,
              "upscalers": {"dlss": True, "fsr": True, "xess": True}, "arenas": [], "crosshairs": [], "mods": []}
     server = {"status": {"game": True, "players": 4, "version": "scrapyard " + version}, "me": {"name": "YourName", "email": "you@example.com"}, "friends": {"friends": [], "asking": [], "asked": [], "blocked": []},
               "rooms": {"rooms": [{"ip": "a", "host": n, "title": t, "map": m, "mode": 0, "players": p, "most": 8, "state": 2, "locked": False, "known": True, "place": 0} for n, t, m, p in (("Example_One", "Friday night", "suburbs", 3), ("Example_Two", "Come and play", "arena", 1))]},

@@ -6,7 +6,7 @@
   "inputs": [
     { "id": "game", "label": "Twisted Metal, UK release BCES01400 (.iso or folder)", "help": "Your own copy: the disc image, or the folder with PS3_GAME in it.", "role": "game",
       "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }], "check": { "ids": ["BCES01400"] } },
-    { "id": "eboot", "label": "Its decrypted EBOOT.elf", "help": "In RPCS3: Utilities > Decrypt PS3 Binaries, with EBOOT.BIN of your copy. Not needed when your folder has it.", "role": "other", "optional": true,
+    { "id": "eboot", "label": "Decrypted EBOOT.elf (only for an encrypted copy)", "help": "Leave it empty. Only if you have already decrypted the program of your copy yourself.", "role": "other", "optional": true,
       "formats": [{ "type": "file", "extensions": ["elf"] }] }
   ],
   "prepare": {
@@ -16,6 +16,7 @@
     "done": ["{install}/engine/build/game_code.dll", "{install}/engine/build/twistedmetal.exe"],
     "keeps_copy": true,
     "options": [
+      { "id": "rpcs3", "label": "Decrypt an encrypted copy", "note": "Only if your copy is encrypted: downloads RPCS3 from its makers, uses it once and deletes it again.", "os": ["windows"], "args": ["--rpcs3"] },
       { "id": "dlss", "label": "NVIDIA DLSS", "note": "Downloads NVIDIA's DLSS files from NVIDIA.", "gpu": "nvidia", "os": ["windows"], "args": ["--dlss", "--accept-nvidia-license"],
         "license": { "name": "NVIDIA RTX SDKs license", "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt" } }
     ]

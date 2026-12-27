@@ -100,7 +100,7 @@ static const char* const k_names[] = {
     "PS3_BORDERLESS", "PS3_WINDOW", "LD_GPU", "RSX_RENDER_SCALE", "RSX_FSR", "RSX_FSR_SHARPNESS", "TM_NO_MLAA", "TM_FPS", "TM_DRAW_DISTANCE", "RSX_VSYNC", "RSX_FPS_LIMIT", "RSX_REFLEX", "RSX_PERF_CORNER",
     "PAD_KEYS", "PAD_BUTTONS", "PAD_PLAYERS", "PAD_VIBRATION", "PAD_DEADZONE_LEFT", "PAD_DEADZONE_RIGHT", "PAD_SENS_RIGHT", "PAD_INVERT_RIGHT_Y",
     "PAD_LIGHT_BAR", "PAD_DASH", "TM_PAD_STYLE", "TM_MENU_MOUSE", "TM_HIGH_PERF", "TM_JQ_WORKERS", "TM_JQ_EXTRA", "TM_SOUND_CORE", "RSX_SHOW_FPS",
-    "TM_SKIP_INTRO", "TM_UNLOCK_ALL", "TM_DLC", "TM_NEWCARS", "TM_ARENA", "TM_MOOD", "TM_HD", "TM_DLSS", "TM_UPSCALER", "TM_UPSCALE", "TM_HDR", "TM_HDR_WHITE", "TM_HDR_HIGHLIGHTS", "TM_GAME_MENU", "TM_MENU_OPACITY", "TM_MENU_SIZE", "TM_MENU_FULL", "TM_LAUNCHER_MOTION", "TM_UPDATE_CHECK", "TM_MODS", "TM_CHEATS", "TM_WIDE", "TM_FOV",
+    "TM_SKIP_INTRO", "TM_UNLOCK_ALL", "TM_DLC", "TM_ARENA", "TM_MOOD", "TM_HD", "TM_DLSS", "TM_UPSCALER", "TM_UPSCALE", "TM_HDR", "TM_HDR_WHITE", "TM_HDR_HIGHLIGHTS", "TM_GAME_MENU", "TM_MENU_OPACITY", "TM_MENU_SIZE", "TM_MENU_FULL", "TM_LAUNCHER_MOTION", "TM_UPDATE_CHECK", "TM_MODS", "TM_CHEATS", "TM_WIDE", "TM_FOV",
     "TM_HUD", "TM_HUD_MAP", "TM_HUD_HEALTH", "TM_HUD_WEAPONS", "TM_HUD_SCORES", "TM_HUD_AIM", "TM_HUD_NAMES", "TM_HUD_MESSAGES", "TM_HUD_BUTTONS", "TM_HUD_SIZE", "TM_HUD_ALPHA", "TM_HUD_EDGE", "TM_CROSSHAIR", "TM_CROSSHAIR_SIZE",
     "TM_REPLAY", "TM_REPLAY_SAVE", "TM_REPLAY_KEEP",
     "PS3_NP_ONLINE_ID", "TM_ONLINE", "TM_ONLINE_SERVER", "TM_ONLINE_LINKS" };
@@ -459,7 +459,7 @@ std::string save_story(int slot, int events) { return changing([&] {
 /* What the player owns: the file is a list of records (number, length, data) from byte 8 on; record 1 starts with three
  * lists of 64 items, one bit each: ranked online, story, every other mode. All items there are, without the eight boss
  * vehicles nobody can choose and without Axel (21): the title strikes that one out when it loads a save and does not
- * find the store's key file, so the page switches TM_DLC on with it. */
+ * find the store's key file, so the page sees to it that TM_DLC is on. */
 static const uint64_t k_items = 0x03FFFFFFFF0EF737ull;
 static size_t owned(const std::string& b)
 {
@@ -657,10 +657,10 @@ std::string check_copy(const fs::path& p)
         elf = fs::exists(g / L"USRDIR" / L"EBOOT.ELF") || fs::exists(p / L"EBOOT.ELF"); }
     else { Iso i(p); info = i.file({ "PS3_GAME", "PARAM.SFO" }, 1 << 20).value_or(""); eb = i.file({ "PS3_GAME", "USRDIR", "EBOOT.BIN" }, 32).value_or(""); }
     const std::string id = sfo(info, "TITLE_ID"), ver = sfo(info, "APP_VER");
-    /* ELF: plain; SELF: a readable copy is needed; anything else: the disc's own encryption is still on */
+    /* ELF, or a SELF that is only packed (key revision 0x8000): plain; any other SELF: a readable copy is needed; anything else: the disc's own encryption is still on */
     const char* k = "missing";
     if (elf || !eb.compare(0, 4, "\x7f" "ELF")) k = "plain";
-    else if (eb.size() >= 10 && !eb.compare(0, 4, std::string("SCE\0", 4))) k = "self";
+    else if (eb.size() >= 10 && !eb.compare(0, 4, std::string("SCE\0", 4))) k = (uint8_t)eb[8] == 0x80 && !eb[9] ? "plain" : "self";
     else if (!eb.empty()) k = "disc";
     return "{\"path\":" + jstr(utf8(p.wstring())) + ",\"id\":" + jstr(id) + ",\"version\":" + jstr(ver) + ",\"eboot\":" + jstr(k) + ",\"supported\":" + yes(id == "BCES01400") + "}";
 }
@@ -682,7 +682,7 @@ std::string job()
 {
     std::lock_guard l(s_job_lock); const Job& j = s_job; if (j.what.empty()) return "null";
     return "{\"what\":" + jstr(j.what) + ",\"on\":" + yes(j.on) + ",\"ok\":" + yes(j.ok) + ",\"stopped\":" + yes(j.stopped) + ",\"name\":" + jstr(j.name) + ",\"step\":" + num((uint64_t)j.step) +
-           ",\"steps\":" + num((uint64_t)j.steps) + ",\"done\":" + num(j.done) + ",\"all\":" + num(j.all) + ",\"text\":" + jstr(j.text) + ",\"tail\":" + jstr(j.tail) + "}";
+           ",\"steps\":" + num((uint64_t)j.steps) + ",\"done\":" + num(j.done) + ",\"all\":" + num(j.all) + ",\"text\":" + jstr(j.text) + ",\"wrong\":" + jstr(j.wrong.substr(0, j.wrong.find(' '))) + ",\"tail\":" + jstr(j.tail) + "}";
 }
 static void job_line(const std::string& l)               /* what tm_prepare (src/game_shaders.cpp) and tools/setup_game.py print */
 {
@@ -782,7 +782,7 @@ void job_start(const std::string& what, const std::vector<std::string>& o)
         for (size_t i = 0; i < o.size() && i < 3 && what == "setup"; i++) if (!o[i].empty()) {
             std::wstring p = wide(o[i]); if (p.find(L'"') != std::wstring::npos || !fs::exists(p, ec)) throw Error("This does not exist: " + o[i]);
             if (p.back() == L'\\') p += L"."; cmd += names[i] + in_quotes(p); }
-        for (size_t i = 3; i < o.size() && what == "setup"; i++) if (o[i] == "dlss" || o[i] == "fsr" || o[i] == "xess") cmd += L" --" + wide(o[i]);
+        for (size_t i = 3; i < o.size() && what == "setup"; i++) if (o[i] == "rpcs3" || o[i] == "dlss" || o[i] == "fsr" || o[i] == "xess") cmd += L" --" + wide(o[i]);
         if (what != "setup") cmd += L" --build-only"; if (what == "dlss" || what == "fsr" || what == "xess") cmd += L" --" + wide(what); }
     else if (what == "tools") {      /* everything that is missing, one after the other */
         const fs::path py = python(); if (!fs::exists(setup_script())) throw Error("The setup script is not here.");
@@ -791,11 +791,6 @@ void job_start(const std::string& what, const std::vector<std::string>& o)
         const fs::path py = python(), hd = s_root / L"tools" / L"hd" / L"setup_hd.py"; if (py.empty()) throw Error("Python is missing. In a console: winget install Python.Python.3.12");
         if (!fs::exists(hd) || !fs::exists(game_elf())) throw Error("The game is not set up on this PC yet.");
         cmd = in_quotes(py) + L" -X utf8 -u " + in_quotes(hd) + L" --card " + std::to_wstring((gpus(), s_card_mb)); }
-    else if (what == "cars") {       /* the new cars: from the player's own pack and disc */
-        const fs::path py = python(), tool = s_root / L"tools" / L"newcars_setup.py"; if (py.empty()) throw Error("Python is missing. In a console: winget install Python.Python.3.12");
-        if (!fs::exists(tool) || !fs::exists(s_root / L"input" / L"PS3_GAME" / L"PARAM.SFO")) throw Error("The game is not set up on this PC yet.");
-        const std::wstring p = o.empty() ? L"" : wide(o[0]); if (p.empty() || p.find(L'"') != std::wstring::npos || !fs::is_regular_file(p, ec)) throw Error("The pack was not found.");
-        cmd = in_quotes(py) + L" -I -X utf8 -u " + in_quotes(tool) + L" " + in_quotes(p) + L" --disc " + in_quotes(s_root / L"input") + L" --out " + in_quotes(s_here / L"newcars"); }
     else throw Error("Unknown job");
     HANDLE group = CreateJobObjectW(nullptr, nullptr); JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {}; li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     if (group) SetInformationJobObject(group, JobObjectExtendedLimitInformation, &li, sizeof li);     /* closing the launcher ends the job too */
@@ -807,7 +802,7 @@ void job_start(const std::string& what, const std::vector<std::string>& o)
                 job_line("@step 1 2 Python"); const DWORD w = run_quiet(L"cmd.exe /d /c winget install --id Python.Python.3.12 -e --silent --disable-interactivity --accept-source-agreements --accept-package-agreements", L"", group, log, job_line);
                 const fs::path py = python(); if (py.empty()) throw Error(w == 9009 || w == 1 ? "Windows' program installer (winget) is missing. Get \"App Installer\" from the Microsoft Store, then try again." : "Python could not be installed (error " + std::to_string(w) + "). Is this PC online? You can also get it from python.org.");
                 cmd = in_quotes(py) + L" -X utf8 -u " + in_quotes(setup_script()) + L" --install-all"; }
-            std::ofstream all; if (what != "shaders") all.open(s_root / L"meta" / (what == "hd" ? L"hd.log" : what == "cars" ? L"newcars.log" : what == "tools" ? L"tools.log" : L"setup.log"), std::ios::binary); c = run_quiet(cmd, block, group, log, [&](const std::string& l) { if (all && l.compare(0, 5, "@part")) all << l << "\r\n" << std::flush; job_line(l); }); } catch (const std::exception& e) { bad = e.what(); }
+            std::ofstream all; if (what != "shaders") all.open(s_root / L"meta" / (what == "hd" ? L"hd.log" : what == "tools" ? L"tools.log" : L"setup.log"), std::ios::binary); c = run_quiet(cmd, block, group, log, [&](const std::string& l) { if (all && l.compare(0, 5, "@part")) all << l << "\r\n" << std::flush; job_line(l); }); } catch (const std::exception& e) { bad = e.what(); }
         /* the very first settings, as at the start of the launcher */
         if (!c && (what == "setup" || what == "build")) { std::error_code gone; fs::remove(s_root / L"meta" / L"rebuild_due.txt", gone); }
         std::lock_guard l(s_job_lock); s_job.on = false; s_job.ok = !c && !s_job.stopped; if (!bad.empty()) s_job.text = bad;
@@ -971,9 +966,9 @@ std::string state()
     uint64_t hd = 0, hd_bytes = 0;
     for (auto& d : fs::directory_iterator(s_root / L"hd" / L"pack", ec)) if (d.path().extension() == L".dds") { hd++; hd_bytes += d.file_size(ec); }
     int w, x; auto_workers(w, x);
-    return "{\"setup\":" + setup_info() + ",\"version\":" + jstr(SCRAPYARD_VERSION) + ",\"updates\":" + jstr(update_mode()) + ",\"server\":" + jstr(SCRAPYARD_SERVER) + ",\"signed_in\":" + yes(signed_in()) + ",\"rebuild_due\":" + yes(fs::exists(s_root / L"meta" / L"rebuild_due.txt")) + ",\"installed\":" + yes(fs::exists(game_exe()) && fs::exists(game_elf())) + ",\"files\":" + yes(fs::exists(game_elf())) + ",\"has_disc\":" + yes(fs::exists(s_root / L"input" / L"PS3_GAME" / L"PARAM.SFO") && !fs::exists(s_root / L"input" / L".unfinished")) + ",\"root\":" + jstr(utf8(s_root.wstring())) + ",\"running\":" + yes(running()) +
+    return "{\"setup\":" + setup_info() + ",\"version\":" + jstr(SCRAPYARD_VERSION) + ",\"updates\":" + jstr(update_mode()) + ",\"server\":" + jstr(SCRAPYARD_SERVER) + ",\"signed_in\":" + yes(signed_in()) + ",\"rebuild_due\":" + yes(fs::exists(s_root / L"meta" / L"rebuild_due.txt")) + ",\"installed\":" + yes(fs::exists(game_exe()) && fs::exists(game_elf())) + ",\"files\":" + yes(fs::exists(game_elf())) + ",\"has_disc\":" + yes(fs::exists(s_root / L"input" / L"PS3_GAME" / L"PARAM.SFO") && !fs::exists(s_root / L"input" / L".unfinished")) + ",\"disc\":" + (fs::exists(game_elf()) || !fs::exists(s_root / L"input" / L"PS3_GAME") ? "null" : check_copy(s_root / L"input")) + ",\"root\":" + jstr(utf8(s_root.wstring())) + ",\"running\":" + yes(running()) +
            ",\"can_rebuild\":" + yes(fs::exists(setup_script())) + ",\"job\":" + job() + ",\"settings\":{" + s + "},\"env\":{" + e + "},\"gpus\":" + gpus() + ",\"cpu\":" + jstr(cpu_name()) +
-           ",\"threads\":" + num((uint64_t)threads()) + ",\"auto_jobs\":" + num((uint64_t)(w + x)) + ",\"shaders\":" + num(shaders) + ",\"shader_bytes\":" + num(bytes) + ",\"hd\":" + num(hd) + ",\"hd_bytes\":" + num(hd_bytes) + ",\"upscalers\":{\"dlss\":" + yes(has_upscaler(L"dlss", L"lib\\nvsdk_ngx_d.lib", L"nvngx_dlss.dll")) + ",\"fsr\":" + yes(has_upscaler(L"fsr", L"upscalers\\include\\ffx_upscale.h", L"amd_fidelityfx_upscaler_dx12.dll")) + ",\"xess\":" + yes(has_upscaler(L"xess", L"include\\xess\\xess_d3d12.h", L"libxess.dll")) + "}" + ",\"newcars\":" + yes(fs::exists(s_here / L"newcars" / L"newcars.stamp")) + ",\"hd_done\":" + yes(fs::exists(s_root / L"hd" / L"pack" / L"recipe.txt")) + "}";
+           ",\"threads\":" + num((uint64_t)threads()) + ",\"auto_jobs\":" + num((uint64_t)(w + x)) + ",\"shaders\":" + num(shaders) + ",\"shader_bytes\":" + num(bytes) + ",\"hd\":" + num(hd) + ",\"hd_bytes\":" + num(hd_bytes) + ",\"upscalers\":{\"dlss\":" + yes(has_upscaler(L"dlss", L"lib\\nvsdk_ngx_d.lib", L"nvngx_dlss.dll")) + ",\"fsr\":" + yes(has_upscaler(L"fsr", L"upscalers\\include\\ffx_upscale.h", L"amd_fidelityfx_upscaler_dx12.dll")) + ",\"xess\":" + yes(has_upscaler(L"xess", L"include\\xess\\xess_d3d12.h", L"libxess.dll")) + "}" + ",\"hd_done\":" + yes(fs::exists(s_root / L"hd" / L"pack" / L"recipe.txt")) + "}";
 }
 fs::path place(const std::string& what)
 {

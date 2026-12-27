@@ -80,8 +80,8 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 
 ## Install
 
-You need **64-bit Windows 10 or 11**, 20 GB of free space, your own copy of the UK release (`BCES01400`) as a disc image or folder,
-and its decrypted `EBOOT.elf`.
+You need **64-bit Windows 10 or 11**, 20 GB of free space, your own copy of the UK release (`BCES01400`) as a disc image or folder.
+Nothing else is needed with a decrypted copy. If the game program inside is still encrypted, the launcher can decrypt it for you: it downloads [RPCS3](https://rpcs3.net) from its makers, uses it once and deletes it again. RPCS3 needs Microsoft's [Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe), which most PCs have; the launcher says so if yours does not.
 
 **1. Download** one of the two from the [latest release](https://github.com/AdeebMark/ScrapyardEngine/releases/latest). Both hold the same launcher:
 
@@ -121,7 +121,7 @@ In the menus the mouse works too: point to select, left click to confirm, right 
 | `F1`, or both sticks pressed | Settings menu; can also restart or close the game |
 | `F2` | HUD on and off |
 | `F5` | Photo mode |
-| `F6` / `F7` / `F8` / `F9` | Upscaler / HD textures / extra content (DLC) / FSR 1 |
+| `F6` / `F7` / `F9` | Upscaler / HD textures / FSR 1 |
 | `F10` | Performance display |
 | `F11` or `Alt`+`Enter` | Borderless full screen |
 | `F12` | Map editor, in a match |
@@ -159,8 +159,8 @@ in `bug-tracker` on [Discord](https://discord.gg/f2k4etQpSM). Ideas are welcome 
   list by Simon SAR, and its notes pointed us to the clock's limits, the turning pick-ups and the
   springs. The places in `tools/rate_places_uk.txt` and their code are our own; 307 further places
   (`tools/rate_places_calypso_uk.txt`, with `src/rate_calypso.cpp`) are the work of **Simon SAR** and Calypso,
-  moved to the addresses of the UK release. The four new cars (`src/newcars`, `tools/newcars_setup.py`): the code and
-  their names and pictures in the menus are Calypso's, moved to the UK release; the cars' files are not part of this repository.
+  moved to the addresses of the UK release. The code in `src/newcars` and `tools/newcars_setup.py`, and
+  its names and pictures for the menus are Calypso's, moved to the UK release; no cars' files are part of this repository.
 - **NVIDIA**: [DLSS](https://github.com/NVIDIA/DLSS), under NVIDIA's own licence. Not part
   of this repository. The ready-built engine in the download holds the small part of NVIDIA's SDK that starts it (© NVIDIA Corporation, licence in
   `engine/kit/licenses`); DLSS itself is fetched from NVIDIA onto your PC by `tools/get_dlss.py`, only when you ask for it.
