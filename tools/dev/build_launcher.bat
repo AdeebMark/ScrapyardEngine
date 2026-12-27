@@ -20,7 +20,8 @@ call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64 >nul
 set PATH=C:\Program Files\LLVM\bin;%PATH%
 if not exist build\launcher mkdir build\launcher
 rc /nologo /I launcher /fo build\launcher\launcher.res launcher\launcher.rc || exit /b 1
-clang-cl /nologo /std:c++20 /EHsc /O2 /MT /W3 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS -Wno-unused-value -Wno-missing-field-initializers ^
+rem Linked by Microsoft's linker: with lld the same code is taken for "Gen:Variant.Lazy" by Bitdefender and those that use its engine (2026-12-27).
+clang-cl /nologo -fuse-ld=link /std:c++20 /EHsc /O2 /MT /W3 /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS -Wno-unused-value -Wno-missing-field-initializers ^
   /imsvc "%W%\build\native\include" /Fobuild\launcher\ launcher\main.cpp launcher\backend.cpp launcher\update.cpp launcher\account.cpp launcher\map_plan.cpp src\arena_map.cpp src\tm_inflate.cpp build\launcher\launcher.res ^
   /Fe:build\ScrapyardEngine.exe /link /SUBSYSTEM:WINDOWS "%W%\build\native\x64\WebView2LoaderStatic.lib" ^
   user32.lib gdi32.lib ole32.lib shell32.lib shlwapi.lib advapi32.lib bcrypt.lib dwmapi.lib version.lib winhttp.lib crypt32.lib || exit /b 1
