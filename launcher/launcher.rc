@@ -1,0 +1,33 @@
+#include <winresrc.h>
+#include "version.h"
+1 ICON "launcher.ico"
+1 RT_MANIFEST "launcher.manifest"
+INDEX.HTML     RCDATA "ui/index.html"
+STYLE.CSS      RCDATA "ui/style.css"
+APP.JS         RCDATA "ui/app.js"
+TEXT.JS        RCDATA "ui/text.js"
+ARENA.JS       RCDATA "ui/arena.js"
+MAPEDIT.JS     RCDATA "ui/mapedit.js"
+HUD.JS         RCDATA "ui/hud.js"
+CROSSHAIR.JS   RCDATA "ui/crosshair.js"
+GOALS.JS       RCDATA "ui/goals.js"
+ACCOUNT.JS     RCDATA "ui/account.js"
+ROOMS.JS       RCDATA "ui/rooms.js"
+EXTRAS.JS      RCDATA "ui/extras.js"
+FIRE.JS        RCDATA "ui/fire.js"
+PLATE.WEBP     RCDATA "ui/plate.webp"
+TITLE.WEBP     RCDATA "ui/title.webp"
+LOGO.WEBP      RCDATA "ui/logo.webp"
+OSWALD500.WOFF2 RCDATA "ui/oswald500.woff2"
+OSWALD700.WOFF2 RCDATA "ui/oswald700.woff2"
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION SCRAPYARD_VERSION_RC
+PRODUCTVERSION SCRAPYARD_VERSION_RC
+BEGIN
+  BLOCK "StringFileInfo" BEGIN BLOCK "040904B0" BEGIN
+    VALUE "FileDescription", "Scrapyard Engine"
+    VALUE "ProductName", "Scrapyard Engine"
+    VALUE "FileVersion", SCRAPYARD_VERSION
+  END END
+  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END
+END

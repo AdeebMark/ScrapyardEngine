@@ -1,0 +1,343 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Where the UK program writes down when a gun or a weapon may shoot again (now + a pause). Found with tools/dev/rate_scan.py
+# (kinds "moment": now + a pause, and "reload": a pause that is counted down to 0 and set again); measured by counting hits (tools/dev/rate_drive.py) for the side arm and the minigun only. tools/rate_fix.py puts tm_rate_moment or tm_rate_pause before each.
+01A69C moment weapon, next shot
+193C24 moment weapon, next shot
+193CAC moment weapon, next shot
+2C56A8 moment weapon, next shot
+2C61A0 moment weapon, next shot
+2C62C8 moment weapon, next shot
+2C6304 moment weapon, next shot
+2C6770 moment weapon, next shot
+2C6B98 moment weapon, next shot
+2C6FA0 moment weapon, next shot
+2CA24C moment weapon, next shot
+2CBDF8 moment weapon, next shot
+2CC9A4 moment weapon, next shot
+2CCB04 moment weapon, next shot
+2CD808 moment weapon, next shot
+2CD948 moment weapon, next shot
+2CDC6C moment weapon, next shot
+2D0454 moment weapon, next shot
+2D3B78 moment weapon, next shot
+2D6230 moment weapon, next shot
+2D9BB4 moment weapon, next shot
+2DA5A4 moment weapon, next shot
+2DA694 moment weapon, next shot
+2DA7CC moment weapon, next shot
+2DE27C moment weapon, next shot
+2E4074 moment weapon, next shot
+2E58D0 moment weapon, next shot
+2E9CA8 moment weapon, next shot
+2E9D20 moment weapon, next shot
+2F3354 moment weapon, next shot
+2F5018 moment weapon, next shot
+2F6308 moment weapon, next shot
+2F6654 moment weapon, next shot
+2F6720 moment weapon, next shot
+2FB350 moment weapon, next shot
+2FB3A4 moment weapon, next shot
+2FB3EC moment weapon, next shot
+2FF230 moment weapon, next shot
+302900 moment weapon, next shot
+302E58 moment weapon, next shot
+3036C8 moment weapon, next shot
+303A94 moment weapon, next shot
+30419C moment weapon, next shot
+304740 moment weapon, next shot
+30581C moment weapon, next shot
+306588 moment weapon, next shot
+30DC10 moment weapon, next shot
+30DC68 moment weapon, next shot
+3139A8 moment weapon, next shot
+31DBC4 moment weapon, next shot
+31DBFC moment weapon, next shot
+31DF40 moment weapon, next shot
+32B850 moment gun, next shot
+32B888 moment gun, next shot
+32C078 moment gun, next shot
+32C0A0 moment gun, next shot
+32C0C8 moment gun, next shot
+32C104 moment gun, next shot
+32C12C moment gun, next shot
+32C170 moment gun, next shot
+32C5A0 moment gun, next shot
+32CA90 moment gun, next shot
+32EFB4 moment weapon, next shot
+330D40 moment weapon, next shot
+331F14 moment weapon, next shot
+335524 moment weapon, next shot
+335768 moment weapon, next shot
+337F80 moment weapon, next shot
+338790 moment weapon, next shot
+339AA0 moment weapon, next shot
+33A798 moment weapon, next shot
+33B488 moment weapon, next shot
+33C03C moment weapon, next shot
+33C2AC moment weapon, next shot
+340D4C moment weapon, next shot
+340DAC moment weapon, next shot
+3417C0 moment weapon, next shot
+341AEC moment weapon, next shot
+343258 moment weapon, next shot
+2C3894 pause time between two shots
+2E578C pause time between two shots
+2E589C pause time between two shots
+2E785C pause time between two shots
+2F6450 pause time between two shots
+30BEEC pause time between two shots
+30BFA8 pause time between two shots
+30D378 pause time between two shots
+30D3B8 pause time between two shots
+311B4C pause time between two shots
+315ED4 pause time between two shots
+315F10 pause time between two shots
+3162F4 pause time between two shots
+31637C pause time between two shots
+317A7C pause time between two shots
+317F28 pause time between two shots
+318C10 pause time between two shots
+3191B8 pause time between two shots
+31AAC4 pause time between two shots
+31B9E0 pause time between two shots
+32E248 pause time between two shots
+# The title's smoothing (0x62D810, 0x62D860: value, target, share, least step) with numbers that do not know the frame's length
+076EB4 smooth share 0.05, step 0.01
+0780A8 smooth share 0.05, step 0.01
+07EA8C smooth share 0.05, step 0.0001
+07EAC0 smooth share 0.05, step 0.0001
+07EAEC smooth share 0.05, step 0.0001
+07EEA4 smooth share 0.05, step 0.0001
+07EEDC smooth share 0.05, step 0.0001
+07EF0C smooth share 0.05, step 0.0001
+07F10C smooth share from memory
+089904 smooth share 0.05, step 0.0001
+089D60 smooth share from memory
+08A5C4 smooth share 0.05, step 0.001
+08A640 smooth share 0.05, step 0.0001
+08B210 smooth share 0.1, step 0.01
+08B250 smooth share 0.1, step 0.01
+08B2A8 smooth share 0.1, step 0.01
+08B2E0 smooth share 0.1, step 0.01
+08B4B4 smooth share from memory
+08B674 smooth share from memory
+08BB10 smooth share 0.001, step 0.001
+08DBB0 smooth share 0.05, step 0.001
+08DBDC smooth share 0.05, step 0.001
+08DC04 smooth share 0.05, step 0.001
+08DC5C smooth share 0.05, step 0.001
+08DC88 smooth share 0.05, step 0.001
+08DCB0 smooth share 0.05, step 0.001
+08DD04 smooth share 0.05, step 0.001
+08DD30 smooth share 0.05, step 0.001
+08DD58 smooth share 0.05, step 0.001
+090158 smooth share 0.1, step 0.01
+0B9EC8 smooth share from memory
+0C5730 smooth share 0.25, step 0.25
+0C5C54 smooth share 0.25, step 0.25
+0C6870 smooth share 0.25, step 0.25
+0C6EE4 smooth share from memory
+0C6F20 smooth share from memory
+0C6F5C smooth share from memory
+0C6F94 smooth share from memory
+0C7018 smooth share 0.01, step 0.01
+0C72CC smooth share from memory
+0C7310 smooth share from memory
+0C7354 smooth share from memory
+0C7394 smooth share from memory
+0D667C smooth share 0.25, step 0.01
+0D66A8 smooth share 0.25, step 0.01
+0D66D8 smooth share 0.25, step 0.01
+0D6874 smooth share 0.05, step 0.01
+0DF1D4 smooth share from memory
+0DF208 smooth share from memory
+0DF23C smooth share from memory
+0DF34C smooth share from memory
+0DF384 smooth share from memory
+0E3074 smooth share 0.05, step 0.001
+0E3448 smooth share 0.05, step 0.001
+0E38A0 smooth share 0.01, step 0.01
+0F454C smooth share from memory
+1297BC smooth share 0.05, step 0.0001
+1297F0 smooth share 0.05, step 0.0001
+12981C smooth share 0.05, step 0.0001
+129F3C smooth share 0.05, step 0.0001
+129F74 smooth share 0.05, step 0.0001
+129FA4 smooth share 0.05, step 0.0001
+12FEB4 smooth share 0.05, step 0.001
+12FF5C smooth share 0.05, step 0.0001
+132A48 smooth share 0.05, step 0.0001
+132C68 smooth share 0.05, step 0.0001
+13BB88 smooth share from memory
+13CD14 smooth share from memory
+13C340 smooth share from memory
+13CAAC smooth share from memory
+13CFB8 smooth share from memory
+13D0C4 smooth share from memory
+13D114 smooth share from memory
+1F6244 smooth share from memory
+28483C smooth share 0.15, step 0.01
+284864 smooth share 0.15, step 0.01
+2C293C smooth share from memory
+2C29A0 smooth share from memory
+2C2D38 smooth share from memory
+2C9A00 smooth share 0.01, step 0.01
+2C9A48 smooth share 0.01, step 0.01
+2CC6A0 smooth share 0.01, step 0.01
+2CEE98 smooth share 0.05, step 0.001
+2CF340 smooth share 0.05, step 0.001
+2D4B98 smooth share from memory
+2D4BE8 smooth share from memory
+2D4F40 smooth share from memory
+2D4F8C smooth share from memory
+2F24D0 smooth share 0.1, step 0.01
+2F2538 smooth share 0.1, step 0.01
+2F299C smooth share 0.1, step 0.01
+30D0F0 smooth share from memory
+30D140 smooth share from memory
+3441C0 smooth share 0.05, step 0.001
+3441F0 smooth share 0.05, step 0.001
+344BA8 smooth share 0.1, step 0.0001
+344BE4 smooth share 0.1, step 0.0001
+344DF0 smooth share 0.05, step 0.0001
+344EBC smooth share 0.05, step 0.0001
+344F40 smooth share 0.05, step 0.0001
+344FEC smooth share 0.05, step 0.0001
+34503C smooth share 0.05, step 0.0001
+34641C smooth share 0.05, step 0.0001
+373044 smooth share 0.4, step 0.01
+376A1C smooth share 0.075, step 0.005
+37D290 smooth share 0.1, step 0.001
+399234 smooth share 0.1, step 0
+4E62F4 smooth share 0.07, step 0.01
+4E7B00 smooth share 0.07, step 0.001
+4E8EF0 smooth share 1, step 0.05
+50C9C8 smooth share from memory
+538544 smooth share 0.07, step 0.001
+# The same worked out in place. 08E0D0: the car loses 0.1 of its speed away from the ground, each frame (jumps were lower at 60)
+08E218 ground
+# A share of the way for a direction or a place
+33ABA0 share f9
+2D5590 share f9
+312DBC share f9
+2CF420 share f7
+2C4738 share f4
+# Fixed steps: 1CED44 takes 1/30 s from a time each frame
+1CED44 step f3
+0C1FD8 step f2
+0D6E50 step f9
+# Texts on the screen
+527D58 keep f2
+528104 keep f2
+5282B0 keep f2
+# Loose parts of a car (antenna, the head on Sweet Tooth): a weight on a spring. 089118: its step in time; 08914C: it then goes on by its whole speed
+089118 step f2
+08914C way v3
+# Found with tools/dev/rate_const.py and by reading the counters that run in a match.
+1CF3E0 step f2 the shield: 0.033 of its time each frame (1.56 s at 30, 0.78 at 60, 0.52 at 90 before)
+2CC020 step f2 a weapon that gets ready, 1/60 each frame
+1F26F0 count r3 -1 a shot waits ten frames
+10C998 count r3 1 the frames of a match: the first 300 and more than 30 are asked for
+33ABB8 share f9 where a gun points follows its target, 0.2 (or 0.16) of the way
+528104 keep f2 the bots: a time that fades by a tenth
+5282B0 keep f2 the same, another one
+527D58 keep f2 the bots: 0.99 of a value
+# The cameras (CarCamera.cpp, HeliCamera.cpp): tools/dev/rate_vector.py, measured with tools/dev/rate_camera.py. Before,
+# it was higher above a jumping car (3.9 at 30, 5.8 at 60, 6.4 without a limit) and followed a turn sooner. Constant shares of 1 are left out.
+076F4C vshare v5 behind a car, up and down
+076F78 share f1 the same, the other parts
+0772A4 vshare v3 where it looks
+0772BC share f1 the other way to 076F98
+078018 vshare v3 the chase camera: where it looks
+07814C vshare v7 its place, up and down
+07816C share f1 its place, the other parts
+078480 share f1 the other way to 07818C
+079114 vshare v2 another camera
+07A748 vshare v4 another camera
+07A780 vshare v4 another camera
+07AED8 vshare v3 another camera
+07C0BC vshare v4 another camera
+07C0F4 vshare v4 another camera
+07C89C vshare v2 another camera
+126C94 vshare v2 helicopter
+126D8C vshare v2 helicopter
+1286E4 vshare v2 helicopter
+129B44 vshare v3 helicopter
+129C10 vshare v2 helicopter
+# The step of the physics (src/rate_fix.cpp tm_rate_even)
+116C68 real f1 this frame
+116C94 even f1 what the physics takes
+# The turbo dash (func_0008ED70), tools/dev/rate_drive.py "dash"
+8EFCC step f1 each frame of it pushes the car by 40 units a second
+8F7FC push v5 v4 what comes after it, going up
+8F4E4 push v3 v2 and down again
+# The menus
+5BC30C step f31 a page fades in or out by 1/16 a frame
+5B2F54 step f31 the menu's movie (ui.gfx, made for 30 pictures a second) goes on by 0.0333 s a frame
+# The title's third smoothing (func_0062D8E0; about 130 places: chase cameras, cars, the menus' camera). It works out its share for the
+# frame's length, but only for frames longer than 1/60 s: above 60 it took the whole share each time, three times as much at 180.
+62D950 over60
+# The same smoothing written out in place (registers: the frame in 1/60 s, share, step): springs of the wheels, steering
+0892DC inl60 f26 f28 f29
+08BB50 inl60 f25 f27 f26
+08BBA4 inl60 f26 f28 f27
+08BBF8 inl60 f25 f27 f26
+08BC4C inl60 f26 f28 f27
+08BEF0 inl60 f28 f30 f29
+08BF74 inl60 f27 f30 f29
+08C020 inl60 f30 f25 f26
+08C074 inl60 f27 f29 f28
+# How far a car turns in this frame
+08BFC8 turn f27 f29 f28 f30
+089FE0 turn f25 f27 f28 f30
+# Vehicle select (func_003C43F8, func_003C4B40): the camera's three views last 100, 200 and 100 frames
+3C4880 count r4 1 how long this view has been shown
+3C5244 step f1 the lamps grow brighter and darker
+3C55E8 wander f2 a light flickers
+# Breaking free (frozen, held) by pressing again and again: each press adds the frame's length squared * 5 / the time since the last press, a quarter at 60
+1CE68C press f2
+1CF120 press f2
+# The buttons of the last frames: pressed twice in a row (how the turbo starts), and the pause that ends a secret code
+5AFFA4 pad
+5B0150 twice
+5AD720 code 0
+5ADCC0 code 0
+5AE4A4 code 4
+5AEA44 code 4
+5AF254 code 8
+5AF7F4 code 8
+# A vehicle pulled along: its share of the pull's speed each frame (only read, never seen in a drive)
+08C578 vshare v4
+# Network games: messages sent again after so many frames without news ([0x01545E8C]), counted in 1/30 s
+120FF0 count r3 1
+2C7BC8 count r3 1
+2C9C20 count r3 1
+2D25C0 count r3 1
+2E7444 count r3 1
+2EC974 count r3 1
+2EFF38 count r3 1
+304D2C count r3 1
+# Vibration (func_005B1B2C): the strong motor fades by 20 a frame, the weak one stays on for four frames
+5B1BCC fall r9
+5B1BE4 count r8 -1
+
+# The Taser (Outlaw, func_002F2A90): the pauses between its bolts (+0x2B0, +0x2B4) and how long it goes on (+0x2B8) are counted in frames:
+# 50 bolts in 5 s at 30, in 1.6 s at 90. The second place: the car of another player in a network game.
+2F2F14 skip 2F2C54
+2F3130 skip 2F3190
+
+# Flamethrowers: their damage is done in every frame. Crimson Fury (func_002D52D8): the one straight ahead, those along the flame; 150 points in 5 s at 30, 385 at 90
+2D4828 step f1
+2D43A4 step f1
+2D4D68 count r3 1
+# and a second weapon of that kind (func_0030CF80)
+30CE88 step f1
+30CCD4 step f1
+# the boss's scream (func_00316D0C, only read)
+316F14 step f5
+316CF0 step f1
+
+# The Talon's gun: its next shot (30 shots in 2 s at 30, 35 at 60 and more); the second one only read
+2E1874 moment weapon, next shot
+2ED7C0 moment weapon, next shot
+3552CC script the scenes before and after a story event count their pictures in the script (tea/chapter1event4.tvm3 and the like): a view lasts 135 to 265 of them

@@ -180,8 +180,6 @@ artwork. The repository contains no Sony code, game binaries, encryption keys or
 copyrighted assets; everything derived from the game is generated on your
 machine from a copy you own.
 
-The downloads hold the source that the game is built from on your PC, so the folders and files named above are in there, not on this page.
-
 The launcher (`launcher/`) shows its pages with Microsoft's WebView2 and uses the Oswald font (SIL Open Font
 License); both licences are in `docs/licenses/`.
 

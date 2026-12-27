@@ -1,0 +1,5 @@
+# Applied to another repository with git apply: line endings must stay as they are.
+docs/*.patch -text
+# Run on Linux.
+*.sh text eol=lf
+server/*.patch -text

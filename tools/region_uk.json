@@ -1,0 +1,873 @@
+{
+ "title": "Twisted Metal UK BCES01400 v01.01 vs US BCUS98106",
+ "lift": {
+  "toc": "0xF21968",
+  "code_end": "0xC7BD3C",
+  "note": "end of the last executable section (the end of .sceStub.text, 0xC7AAE4, is too early)"
+ },
+ "functions": {
+  "000120C4": {
+   "uk": "000120C4",
+   "status": "verified",
+   "note": ".opd 0xEFD8B0 -> it; attractModeScript.cpp"
+  },
+  "00059F6C": {
+   "uk": "00059F8C",
+   "status": "verified",
+   "note": "ste_mgi.avi/c1.avi table"
+  },
+  "0005A028": {
+   "uk": "0005A048",
+   "status": "verified",
+   "note": "st_mid/mg_mid/df_mid.avi"
+  },
+  "0005A82C": {
+   "uk": null,
+   "status": "unmapped",
+   "note": "shift breaks here (+0x2C vs +0x20) and no string confirms it; trace-only"
+  },
+  "00081D88": {
+   "uk": null,
+   "status": "unmapped",
+   "note": "no anchor near it, shift +0x60 unconfirmed; trace-only"
+  },
+  "000CBC3C": {
+   "uk": "000CBCFC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xc0)"
+  },
+  "000DB394": {
+   "uk": "000DB454",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xc0)"
+  },
+  "0010C898": {
+   "uk": "0010C958",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xc0)"
+  },
+  "0010E57C": {
+   "uk": "0010E63C",
+   "status": "verified",
+   "note": "GameRT::shutdown strings"
+  },
+  "0010EB0C": {
+   "uk": "0010EBCC",
+   "status": "verified",
+   "note": "called from movie update dispatcher"
+  },
+  "0010EC08": {
+   "uk": "0010ECC8",
+   "status": "verified",
+   "note": "called from movie update dispatcher"
+  },
+  "001111EC": {
+   "uk": "001112AC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xc0)"
+  },
+  "0014BCA8": {
+   "uk": "0014BD78",
+   "status": "verified",
+   "note": "\"TMX - main()\""
+  },
+  "001DB4FC": {
+   "uk": "001DB63C",
+   "status": "verified",
+   "note": "VideoScript.cpp"
+  },
+  "001DB604": {
+   "uk": "001DB744",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x140)"
+  },
+  "001DB6B8": {
+   "uk": "001DB7F8",
+   "status": "verified",
+   "note": "ep_1.avi, calls both world dispatchers"
+  },
+  "0020C26C": {
+   "uk": "0020C3DC",
+   "status": "verified",
+   "note": "\"WorldLoader::loadGame\""
+  },
+  "0020C33C": {
+   "uk": "0020C4AC",
+   "status": "verified",
+   "note": "\"WorldLoader::loadUi\""
+  },
+  "0020C478": {
+   "uk": "0020C5E8",
+   "status": "verified",
+   "note": "\"WorldLoader::loadCinema\""
+  },
+  "0020C698": {
+   "uk": "0020C808",
+   "status": "verified",
+   "note": "\"worldWait\", WorldLoader.cpp"
+  },
+  "0020C7F8": {
+   "uk": "0020C968",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x170)"
+  },
+  "002997B8": {
+   "uk": null,
+   "status": "unmapped",
+   "note": "shift +0x138 sits between +0xC0 and +0x170 clusters, no string confirms it; trace-only"
+  },
+  "002B8F38": {
+   "uk": "002B90A8",
+   "status": "verified",
+   "note": ".opd 0xF01FC8 -> it"
+  },
+  "003499E0": {
+   "uk": "00349BA0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x1c0)"
+  },
+  "0034ACAC": {
+   "uk": "0034AE6C",
+   "status": "verified",
+   "note": "logger called by every GameContent boot line"
+  },
+  "0034F060": {
+   "uk": "0034F170",
+   "status": "verified",
+   "note": "\"Localization: cannot find key\""
+  },
+  "0035FBFC": {
+   "uk": "0035FD0C",
+   "status": "verified",
+   "note": "\"ArchiveLoader... Waiting on %i IO ops\""
+  },
+  "0035FD84": {
+   "uk": "0035FE94",
+   "status": "verified",
+   "note": "\"ArchiveLoader (%s)... Failed to load %s!\""
+  },
+  "003609AC": {
+   "uk": "00360ABC",
+   "status": "verified",
+   "note": "\"Archive Loader\" thread"
+  },
+  "00360B90": {
+   "uk": "00360CA0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "00360C3C": {
+   "uk": "00360D4C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "00360E84": {
+   "uk": "00360F94",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "00360EBC": {
+   "uk": "00360FCC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "00360F68": {
+   "uk": "00361078",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "00360F88": {
+   "uk": "00361098",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "0036168C": {
+   "uk": "0036179C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "00361750": {
+   "uk": "00361860",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "0036204C": {
+   "uk": "0036215C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003622B0": {
+   "uk": "003623C0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "0036255C": {
+   "uk": "0036266C",
+   "status": "verified",
+   "note": "\"%smovies\""
+  },
+  "003A78C8": {
+   "uk": "003A79D8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003A82C8": {
+   "uk": "003A83D8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003A87C4": {
+   "uk": "003A88D4",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003A8A20": {
+   "uk": "003A8B30",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003A9050": {
+   "uk": "003A9160",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003AA034": {
+   "uk": "003AA144",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003BE230": {
+   "uk": "003BE340",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003BE810": {
+   "uk": "003BE920",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003C00FC": {
+   "uk": "003C020C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003C24B4": {
+   "uk": "003C25C4",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003C2AD4": {
+   "uk": "003C2BE4",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0x110)"
+  },
+  "003D40E0": {
+   "uk": "003D4200",
+   "status": "verified",
+   "note": "st_intro/st_mid/st_end.avi"
+  },
+  "003D7BE0": {
+   "uk": "003D7D00",
+   "status": "verified",
+   "note": "st_intro.avi"
+  },
+  "003F1AF0": {
+   "uk": "003F1D08",
+   "status": "verified",
+   "note": "mg_intro/df_intro.avi"
+  },
+  "003F33D0": {
+   "uk": "003F35E8",
+   "status": "verified",
+   "note": "mg_intro/df_intro.avi"
+  },
+  "004740EC": {
+   "uk": "004747BC",
+   "status": "verified",
+   "note": "0x24-byte varargs logger beside UiLegal_1"
+  },
+  "00474110": {
+   "uk": "004747E0",
+   "status": "verified",
+   "note": "UiLegal_1::onEnter string"
+  },
+  "00474198": {
+   "uk": "00474868",
+   "status": "verified",
+   "note": "UiLegal_1::update string"
+  },
+  "0047447C": {
+   "uk": "00474C6C",
+   "status": "verified",
+   "note": "UiLegal_2::onEnter string"
+  },
+  "00474710": {
+   "uk": "00474F00",
+   "status": "verified",
+   "note": "UiLegal_3::onEnter string"
+  },
+  "00474A68": {
+   "uk": "00475258",
+   "status": "verified",
+   "note": "UiLegal_4::onEnter string"
+  },
+  "00475150": {
+   "uk": "00475E10",
+   "status": "verified",
+   "note": "UiLegal_HealthWarning::onEnter string"
+  },
+  "00475450": {
+   "uk": "00476110",
+   "status": "verified",
+   "note": "UiLegal_ESRB::onEnter string"
+  },
+  "004AA5D8": {
+   "uk": "004AB2B0",
+   "status": "verified",
+   "note": "0x24-byte varargs logger beside IntroMovie"
+  },
+  "004AA780": {
+   "uk": "004AB458",
+   "status": "verified",
+   "note": "IntroMovie guards read at expected offsets"
+  },
+  "004AAA98": {
+   "uk": "004AB770",
+   "status": "verified",
+   "note": "\"UiNetShutdown::update()\""
+  },
+  "004B6270": {
+   "uk": "004B6F68",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xcf8)"
+  },
+  "004B6580": {
+   "uk": "004B7278",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xcf8)"
+  },
+  "004BDA30": {
+   "uk": "004BE728",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xcf8)"
+  },
+  "004DBB70": {
+   "uk": "004DC898",
+   "status": "verified",
+   "note": "calls 0097A190 then 004DD1B8 (ctx->lr sites)"
+  },
+  "004DBEC4": {
+   "uk": "004DCBEC",
+   "status": "verified",
+   "note": "\"memalign failure\""
+  },
+  "004DC490": {
+   "uk": "004DD1B8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd28)"
+  },
+  "004DCB4C": {
+   "uk": "004DD874",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd28)"
+  },
+  "004DDCE0": {
+   "uk": "004DEA08",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd28)"
+  },
+  "004DDD04": {
+   "uk": "004DEA2C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd28)"
+  },
+  "004DDFD0": {
+   "uk": "004DECF8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd28)"
+  },
+  "00514EF8": {
+   "uk": "00515C20",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd28)"
+  },
+  "0056EF3C": {
+   "uk": "0056FC5C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd20)"
+  },
+  "0056F7B0": {
+   "uk": "005704D0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd20)"
+  },
+  "005A0AA0": {
+   "uk": "005A17C0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd20)"
+  },
+  "005A9034": {
+   "uk": "005A9D54",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd20)"
+  },
+  "005A92A0": {
+   "uk": "005A9FC0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd20)"
+  },
+  "005B1D64": {
+   "uk": "005B2A84",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd20)"
+  },
+  "005BA908": {
+   "uk": "005BB658",
+   "status": "verified",
+   "note": "\"switchMenu to %x\""
+  },
+  "005BB358": {
+   "uk": "005BC0A8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "005CAEA0": {
+   "uk": "005CBBF0",
+   "status": "verified",
+   "note": "\"%s.onEnter\""
+  },
+  "005F8FF4": {
+   "uk": "005F9D44",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00606B6C": {
+   "uk": "006078BC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00606CE4": {
+   "uk": "00607A34",
+   "status": "verified",
+   "note": "\"CommonBank::Unload()\""
+  },
+  "00606F78": {
+   "uk": "00607CC8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00607670": {
+   "uk": "006083C0",
+   "status": "verified",
+   "note": "\"CommonBank::IsLoaded()\""
+  },
+  "0060E500": {
+   "uk": "0060F250",
+   "status": "verified",
+   "note": "\"CinemaSound::Stop\""
+  },
+  "006107E8": {
+   "uk": "00611538",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00617730": {
+   "uk": "00618480",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "0062EB40": {
+   "uk": "0062F890",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00630150": {
+   "uk": "00630EA0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "0064BA08": {
+   "uk": "0064C758",
+   "status": "verified",
+   "note": "\"%3.0f Hz\" load bar"
+  },
+  "0064C23C": {
+   "uk": "0064CF8C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "0064C410": {
+   "uk": "0064D160",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00667DF8": {
+   "uk": "00668B48",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00669F8C": {
+   "uk": "0066ACDC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "0066DD48": {
+   "uk": "0066EA98",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00670C10": {
+   "uk": "00671960",
+   "status": "verified",
+   "note": "FONT%u.%u"
+  },
+  "00671560": {
+   "uk": "006722B0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00671698": {
+   "uk": "006723E8",
+   "status": "verified",
+   "note": "\"debugfont.fnt\""
+  },
+  "006755D0": {
+   "uk": "00676320",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd50)"
+  },
+  "00676ED8": {
+   "uk": "00677C08",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "00678CE8": {
+   "uk": "00679A18",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "00681630": {
+   "uk": "00682360",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "00692924": {
+   "uk": "00693654",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "00693600": {
+   "uk": "00694330",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "00693AD0": {
+   "uk": "00694800",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "006A1FC8": {
+   "uk": "006A2CF8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "006A9430": {
+   "uk": "006AA160",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "006AC648": {
+   "uk": "006AD378",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "006AD8E8": {
+   "uk": "006AE618",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd30)"
+  },
+  "006ADA38": {
+   "uk": "006AE780",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd48)"
+  },
+  "007556B4": {
+   "uk": "007563F4",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "0076756C": {
+   "uk": "007682AC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "007675D0": {
+   "uk": "00768310",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "0076B66C": {
+   "uk": "0076C3AC",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "0076C534": {
+   "uk": "0076D274",
+   "status": "verified",
+   "note": "\"scheduler.m_objectLock\"; ends at US end +0xD40"
+  },
+  "0076CDF4": {
+   "uk": "0076DB34",
+   "status": "verified",
+   "note": "\"Must call FIOSInit before ...createSchedulerForMedia\""
+  },
+  "00779C18": {
+   "uk": "0077A958",
+   "status": "verified",
+   "note": "\"sys_lwmutex_create failed while creating mutex\""
+  },
+  "0077A088": {
+   "uk": "0077ADC8",
+   "status": "verified",
+   "note": "\"attempt to lock invalid mutex\""
+  },
+  "00799B5C": {
+   "uk": "0079A89C",
+   "status": "verified",
+   "note": "\"vdecod %p: cellVidDecDecodeAu\""
+  },
+  "00799EF0": {
+   "uk": "0079AC30",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "0079A1D8": {
+   "uk": "0079AF18",
+   "status": "verified",
+   "note": "\"Allocating %d k for Vdec\""
+  },
+  "0079A634": {
+   "uk": "0079B374",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "00979450": {
+   "uk": "0097A190",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "00980B20": {
+   "uk": "00981860",
+   "status": "verified",
+   "note": "logger, 1477 call sites"
+  },
+  "0099790C": {
+   "uk": "0099864C",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xd40)"
+  },
+  "009B2574": {
+   "uk": "009B33B4",
+   "status": "verified",
+   "note": "\"common/api.cpp ... Invalid parameter\""
+  },
+  "009B2784": {
+   "uk": "009B35C4",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009B3F68": {
+   "uk": "009B4DA8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009BBE60": {
+   "uk": "009BCCA0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009BBFB8": {
+   "uk": "009BCDF8",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009CF718": {
+   "uk": "009D0558",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009D16B8": {
+   "uk": "009D24F8",
+   "status": "verified",
+   "note": "\"brb_StartSession(): SESSION ALREADY STARTED!\""
+  },
+  "009D4200": {
+   "uk": "009D5040",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009D7B08": {
+   "uk": "009D8948",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "009D9590": {
+   "uk": "009DA3D0",
+   "status": "aligned",
+   "note": "same shift as its neighbours (d=+0xe40)"
+  },
+  "0076CB00": {
+   "uk": "0076D840",
+   "status": "aligned",
+   "note": "fragment after func_0076C534; same +0xD40 split as US"
+  },
+  "0076CBB4": {
+   "uk": "0076D8F4",
+   "status": "aligned",
+   "note": "fall-through target of 0076CB00, +0xD40"
+  },
+  "00A23140": {
+   "uk": "00A23F80",
+   "status": "verified",
+   "note": "Havok jq reset (PR #2 freeze-A fix); same calls at the same +0xE40 offsets: helper, sys_lwmutex_lock, cellSyncMutexTryLock/Unlock, sys_lwmutex_unlock"
+  },
+  "00A2DEB4": {
+   "uk": "00A2ECF4",
+   "status": "verified",
+   "note": "called by 0x00A23F80 at US-offset 0x00A231E8 (+0xE40); jq lock owner tid"
+  },
+  "00C79304": {
+   "uk": "00C7A17C",
+   "status": "verified",
+   "note": "import stub sys_lwmutex_lock (NID 0x1573DC3F, EBOOT.imports.json)"
+  },
+  "00C7933C": {
+   "uk": "00C7A1B4",
+   "status": "verified",
+   "note": "import stub sys_lwmutex_unlock (NID 0x1BC200F4)"
+  },
+  "00C78EDC": {
+   "uk": "00C79D54",
+   "status": "verified",
+   "note": "import stub cellSyncMutexTryLock (NID 0xD06918C4)"
+  },
+  "00C78E6C": {
+   "uk": "00C79CE4",
+   "status": "verified",
+   "note": "import stub cellSyncMutexUnlock (NID 0x91F2B7B0)"
+  },
+  "0077D180": {
+   "uk": "0077DEC0",
+   "status": "verified",
+   "note": "GCM command-buffer flush (PR #1/#2 walker sync); +0xD40 like its verified neighbours; = PR #1's BCES01010 address"
+  },
+  "009978F8": {
+   "uk": "00998638",
+   "status": "verified",
+   "note": "Edge decompressor isDone; +0xD40, next to the Edge wait 0x0099864C; = PR #1's BCES01010 address"
+  }
+ },
+ "code": {
+  "004DBBCC": {
+   "uk": "004DC8F4",
+   "note": "return address after bl 0x0097A190 in heap init"
+  },
+  "004DBBD8": {
+   "uk": "004DC900",
+   "note": "return address after bl 0x004DD1B8 in heap init"
+  },
+  "005CB92C": {
+   "uk": "005CC67C",
+   "note": "UiState default slot-4 handler (\"%s.onExit\"); 94 vtables point at it"
+  },
+  "00630288": {
+   "uk": "00630FD8",
+   "note": "raycast loop head in func_00630150 (UK back-edge b 0x630FD8)"
+  },
+  "00B96088": {
+   "uk": "00B96EC8",
+   "note": "Havok TOI loop exit (fadds f0,f25,f18; fcmpu; cror; beq 0xB96EC8)"
+  },
+  "00B955D0": {
+   "uk": "00B96410",
+   "note": "Havok TOI loop head (comment only)"
+  },
+  "0020C26C": {
+   "uk": "0020C3DC",
+   "note": "WorldLoader::loadGame as an indirect-call target"
+  }
+ },
+ "data": {
+  "00F3810C": {
+   "uk": "00F3819C",
+   "note": "flag byte read by the movie dispatcher (lbz -0x7E64 from 0xF40000)"
+  },
+  "00F4A248": {
+   "uk": "00F4A2C8",
+   "note": "world manager pointer (lwz -0x5D38 from 0xF50000)"
+  },
+  "00F42288": {
+   "uk": "00F42308",
+   "note": "IntroMovie guard p (lwz 0x2308 from 0xF40000)"
+  },
+  "0120AC25": {
+   "uk": "0120ACA5",
+   "note": "IntroMovie guard byte (0x1205770 + 0x5535)"
+  },
+  "01541648": {
+   "uk": "015416C8",
+   "note": "level-type gate, read in 6+ places"
+  },
+  "019307A4": {
+   "uk": "01930824",
+   "note": "particle pool (lis 0x193; addic 0x824)"
+  },
+  "019307D0": {
+   "uk": "01930850",
+   "note": "particle pool +0x2C counter"
+  },
+  "00EFD8A8": {
+   "uk": "00EFD8B0",
+   "note": ".opd of AttractModeScript::create"
+  },
+  "00F01FC8": {
+   "uk": "00F01FC8",
+   "note": ".opd of the default script factory (unchanged)"
+  },
+  "00F21930": {
+   "uk": "00F21968",
+   "note": "TOC (entry OPD)"
+  },
+  "00CE78E0": {
+   "uk": "00CE8128",
+   "note": "movie object vtable (slot 0 = playMovieFile .opd 0xF010B8)"
+  },
+  "00E3BD80": {
+   "uk": null,
+   "note": "SPU cull job binary; not located, the TEMP diag that uses it stays US-only"
+  },
+  "0190FC89": {
+   "uk": "0190FD09",
+   "note": "load-complete byte (loadBar::finish: lis 0x191; stb -0x2F7)"
+  },
+  "01AA8700": {
+   "uk": "01AA8780",
+   "note": "ASSUMED +0x80, not located; BRB driver diag only"
+  },
+  "0190E7D8": {
+   "uk": "0190E858",
+   "note": "ASSUMED +0x80, not located; query-count diag only"
+  },
+  "017B0000": {
+   "uk": "017B0000",
+   "note": "heap base, same lis 0x17B in UK heap init"
+  }
+ },
+ "struct_offsets": {
+  "IntroMovie guard offset +0x3AB8": "+0x3ABC in UK"
+ },
+ "ui_state_vtable_range_uk": [
+  "0x00CE0000",
+  "0x00CF3000"
+ ]
+}
