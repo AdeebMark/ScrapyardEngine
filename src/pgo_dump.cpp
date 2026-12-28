@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Profile-guided builds, recording half (cmake -DTM_PGO=GEN, tools/dev/README.md):
  * creating the file <LLVM_PROFILE_FILE>.go writes the counters gathered so far to
  * LLVM_PROFILE_FILE and removes the .go file. The game is usually ended from outside,

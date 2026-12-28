@@ -1,5 +1,5 @@
 /* What the places of tools/rate_places_calypso_uk.txt call. After tm_rate.h and tm_rate.cpp of Calypso
- * (https://github.com/TheEvilMF/Calypso, MIT: docs/licenses/Calypso-MIT.txt), whose list of places is mostly the work of
+ * (MIT, Copyright (c) 2026 Calypso contributors: docs/licenses/Calypso-MIT.txt), whose list of places is mostly the work of
  * Simon SAR. Written anew for this program's clock (rate_fix.cpp); the rules are theirs. */
 #pragma once
 #include <stdint.h>

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* A crosshair as one line of text, and its picture. Needs nothing of the game (tested alone: launcher/tests/test_crosshair.py).
  *
  *   SYX1:arms=1,len=10,wide=2,gap=5,ring=0,...,colour=FFFFFF,hit=FF3020            what is not named has its default

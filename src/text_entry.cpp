@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The console's keyboard: wherever the title wants a line of text (a room's name and password, the chat, a clan's message) it asks the system,
  * and the system shows a keyboard. Here that is a line with keys under it, over the title's picture (entry_draw in perf_panel.cpp).
  * It is typed on the real keyboard, clicked with the mouse, or chosen with a controller. The title's side is ps3recomp's osk_native.c.
@@ -19,6 +19,7 @@
 #include <vector>
 #include "osk_native.h"
 #include "perf_panel.h"
+#include "voice.h"
 
 extern "C" {
 extern int (*g_rsx_window_type_hook)(unsigned key, unsigned scan, int again); extern void (*g_rsx_window_mouse_hook)(unsigned msg, int x, int y, int w, int h, int wheel); extern volatile int g_rsx_window_menu;      /* rsx_null_backend.c */
@@ -32,7 +33,7 @@ std::mutex s_lock;                                /* all below */
 EntryView s_view; std::wstring s_text; uint64_t s_token; bool s_secret, s_no_space; std::vector<EntryHit> s_hits; int s_pw, s_ph;
 bool s_fresh[256];                                /* keys pressed since it opened: the one that opened it goes on repeating */
 std::atomic<bool> s_open{ false }; std::atomic<uint32_t> s_swallow{ 0 }; std::atomic<ULONGLONG> s_touched{ 0 };
-HANDLE s_wake;
+HANDLE s_wake; void (*s_done)(int, const unsigned short*, unsigned);      /* not the title's line but one of ours (chat.cpp) */
 
 bool allowed(wchar_t c) { return ((c >= 0x20 && c < 0x7F) || (c > 0xA0 && c < 0x100)) && !(c == ' ' && s_no_space); }
 void touched() { s_touched = GetTickCount64(); SetEvent(s_wake); }
@@ -43,7 +44,7 @@ void finish(bool ok)
     if (!s_open.exchange(false)) return;
     std::vector<uint16_t> t(s_text.begin(), s_text.end()); t.push_back(0);
     fprintf(stderr, "[keyboard] %s, %u letters\n", ok ? "ok" : "cancelled", (unsigned)s_text.size());
-    s_swallow = 0xFF; osk_native_did_finish(s_token, ok ? 0 : 1, t.data(), (uint32_t)s_text.size()); s_text.clear(); g_rsx_window_menu = 0; SetEvent(s_wake);
+    s_swallow = 0xFF; if (s_done) s_done(ok, t.data(), (unsigned)s_text.size()); else osk_native_did_finish(s_token, ok ? 0 : 1, t.data(), (uint32_t)s_text.size()); s_text.clear(); g_rsx_window_menu = 0; SetEvent(s_wake);
 }
 void press(int row, int col)
 {
@@ -149,10 +150,10 @@ DWORD WINAPI work(LPVOID)      /* draws it */
         WaitForSingleObject(s_wake, s_open ? 100 : INFINITE);
         if (!s_open) { if (shown) rsx_live_draw_menu_on(0); shown = false; continue; }
         EntryView v; { std::lock_guard<std::mutex> l(s_lock); v = s_view; v.text = s_secret ? std::wstring(s_text.size(), L'*') : s_text; }
-        v.blink = (GetTickCount64() - s_touched) / 500 % 2 == 0;
+        v.line = s_done && v.keys; v.blink = (GetTickCount64() - s_touched) / 500 % 2 == 0;
         uint32_t w = 0, h = 0; rsx_live_draw_output_size(&w, &h); if (!w || !h || (shown && v == was && w == ow && h == oh)) continue;
         std::vector<EntryHit> hits; const PerfPicture p = entry_draw(v, (int)w, (int)h, &hits);
-        if (!s_open || !rsx_live_draw_menu_set(p.rgba.data(), (uint32_t)p.w, (uint32_t)p.h, .45f)) continue;
+        if (!s_open || !rsx_live_draw_menu_set(p.rgba.data(), (uint32_t)p.w, (uint32_t)p.h, s_done ? 0.f : .45f)) continue;
         { std::lock_guard<std::mutex> l(s_lock); s_hits.swap(hits); s_pw = p.w; s_ph = p.h; }
         rsx_live_draw_menu_on(1); shown = true; was = v; ow = w; oh = h;
     }
@@ -160,7 +161,7 @@ DWORD WINAPI work(LPVOID)      /* draws it */
 
 void open(const OskNativeRequest* r)      /* the title's thread */
 {
-    std::lock_guard<std::mutex> l(s_lock); const char* pad = getenv("TM_PAD_STYLE"); const bool keys = s_view.keys;
+    std::lock_guard<std::mutex> l(s_lock); if (s_open && s_done) s_done(0, nullptr, 0); s_done = nullptr; const char* pad = getenv("TM_PAD_STYLE"); const bool keys = s_view.keys;
     s_view = EntryView(); s_view.keys = keys; s_view.xbox = pad && !_stricmp(pad, "xbox"); s_view.limit = r->limit; s_token = r->token; s_secret = r->panels & PASSWORD; s_no_space = r->prohibit & NO_SPACE;
     for (int i = 0; r->message[i]; i++) if (r->message[i] >= 0x20) s_view.title += (wchar_t)r->message[i]; if (s_view.title.empty()) s_view.title = L"TEXT";
     s_text.clear(); for (int i = 0; r->initial[i] && s_text.size() < r->limit; i++) if (allowed((wchar_t)r->initial[i])) s_text += (wchar_t)r->initial[i];
@@ -168,9 +169,15 @@ void open(const OskNativeRequest* r)      /* the title's thread */
     memset(s_fresh, 0, sizeof s_fresh); s_swallow = 0; s_open = true; g_rsx_window_menu = 1; touched();
     fprintf(stderr, "[keyboard] opened, room for %u letters\n", r->limit);
 }
-void close(uint64_t token) { std::lock_guard<std::mutex> l(s_lock); if (token == s_token && s_open.exchange(false)) { g_rsx_window_menu = 0; SetEvent(s_wake); } }
+void close(uint64_t token) { std::lock_guard<std::mutex> l(s_lock); if (!s_done && token == s_token && s_open.exchange(false)) { g_rsx_window_menu = 0; SetEvent(s_wake); } }
 }
 
+extern "C" int tm_text_entry_ask(const wchar_t* title, unsigned limit, void (*done)(int, const unsigned short*, unsigned))
+{
+    std::lock_guard<std::mutex> l(s_lock); if (s_open || !s_wake || !done) return 0; const char* pad = getenv("TM_PAD_STYLE");
+    s_view = EntryView(); s_view.xbox = pad && !_stricmp(pad, "xbox"); s_view.limit = limit; s_view.title = title; s_done = done; s_secret = s_no_space = false; s_text.clear();
+    memset(s_fresh, 0, sizeof s_fresh); s_swallow = 0; s_open = true; g_rsx_window_menu = 1; touched(); return 1;
+}
 extern "C" void tm_text_entry_init(void)      /* after every other user of the controller's and the mouse's hooks */
 {
     s_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr); CreateThread(nullptr, 0, work, nullptr, 0, nullptr);

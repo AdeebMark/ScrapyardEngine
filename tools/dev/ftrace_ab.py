@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """On/off comparison inside one PS3_FTRACE recording: ftrace_ab.py <file>. Record with a switch on =ab
 (boot_main.cpp s_ab_table), best on a paused scene: every frame then has the same draws. Prints, for each half,
 frames, ms a frame, and ms a frame of RSX thread work, label wait, GPU wait and jobs."""

@@ -1,6 +1,7 @@
 @echo off
+rem Copyright 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord https://discord.gg/f2k4etQpSM, see LICENSE-SCRAPYARD.md
 rem Run the UK build (BCES01400) from the repo root with the settings the
-rem progress log in CLAUDE.md found. The game window opens on its own; the
+rem progress log (docs/notes/progress-log.md) found. The game window opens on its own; the
 rem log goes to meta\run.log.
 rem   Controller or keyboard, the one used last wins. Keys: see README.md.
 rem SPU jobs the game loads from its data and we have not lifted yet are

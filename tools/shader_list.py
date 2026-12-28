@@ -1,9 +1,10 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """The list of pipelines the game asks for (data/shaders.spl), which the exe makes ahead of play (TM_PREPARE=1).
 shader_list.py show <list>                  what is in it
 shader_list.py add <list> <met.rec> ...     put in what was met while playing (scratch/rsx_shader_cache_v2/met.rec)
 There are hashes, texture unit masks and render states in it, nothing of the game: no program, no text, no picture.
 The records: ps3recomp libs/video/rsx_recipes.h. The first list was converted from Calypso's shaders.cpl
-(https://github.com/TheEvilMF/Calypso, MIT, docs/licenses/Calypso-MIT.txt)."""
+(MIT, docs/licenses/Calypso-MIT.txt)."""
 import struct, sys
 V, P, S = 24, 120, 48
 SCALE = 22        # ld_recipe_p.scale: 1 in the list, the exe adds the others by itself

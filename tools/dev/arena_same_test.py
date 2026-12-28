@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """src/arena_map.cpp and tools/arena_map.py must do the same: python tools/dev/arena_same_test.py CLI.exe USRDIR FOLDER MAP...
 FOLDER is for the changed maps (deleted again; they are the game's). CLI: tools/dev/arena_map_cli.cpp, src/arena_map.cpp, src/tm_inflate.cpp."""
 import os, random, struct, subprocess, sys

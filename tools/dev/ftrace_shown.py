@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """How evenly frames reach the screen: ftrace_shown.py <PS3_FTRACE file> ...
 For the moments a frame was finished (the RSX at its flip, kind 8) and shown (after Present, kind 10): frames a second, the
 slowest hundredth as a rate (1% low, worked out as the performance display does), gaps under 3 ms (a frame nobody can see) and

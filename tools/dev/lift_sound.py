@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Lift the sound engine's SPU code in merged form: the five plug-in packs of the
 EBOOT (images 6-10) and their job manager (pm_B3523C4B17650EF8).
 

@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Draws the performance display with made-up numbers, no game needed:
  *   clang-cl /O2 /std:c++17 /EHsc /DPERF_PANEL_TEST /Isrc tools\dev\perf_panel_test.cpp src\perf_panel.cpp /Fe:meta\perf_panel_test.exe
  *   meta\perf_panel_test.exe <level> <screen height> <fps> <out.raw>      prints width and height; RGBA, premultiplied */

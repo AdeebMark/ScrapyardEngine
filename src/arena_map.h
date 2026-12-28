@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Changes to a map: objects with their collision, pick-ups and start places. Used by the game (arena.cpp) and by the launcher's map page. */
 #pragma once
 #include <functional>

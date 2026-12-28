@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Runs compute shaders on files, for pfx_shader_test.py: pfx_shader_run <shaders.hlsl> <script>
  * Script lines:
  *   tex <name> <w> <h> <rgba8|rgba32f|rg32f|r32f> [file]     texture, zero or from a file

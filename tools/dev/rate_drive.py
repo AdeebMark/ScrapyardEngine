@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """One measured drive with the measuring build (rate_probe.py): rate_drive.py <tag> <30|60> [map]     RATE_AHEAD=<units>: how far in front the target stands, RATE_CAR=<kind>: what is driven, RATE_MORE=<seconds>: go on after the tests
 Same buttons at the same moments, by the clock, each test (RATE_TESTS; hand1 hand2 = the same one twice) from the same place, the other cars held still. Writes meta/<tag>_cars.bin and meta/<tag>_seen.txt."""
 import os, shutil, subprocess, sys, time

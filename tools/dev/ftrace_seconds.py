@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """PS3_FTRACE recording in 5 s steps: ftrace_seconds.py <file>. Frames, fps, late frames, and RSX work / label / GPU / job time a frame (RSX work can go below 0: label waits outside a drain)."""
 import sys,bisect,collections
 f,w=sys.argv[1],5

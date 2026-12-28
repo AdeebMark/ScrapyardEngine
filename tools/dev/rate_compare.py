@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Drives of rate_drive.py side by side: rate_compare.py <tag at 30> <tag> [tag ...]   (needs numpy)
 Per test, from the moment the car moves off or fires: speed, way, heading (degrees turned) and slip (degrees between heading and way)."""
 import sys

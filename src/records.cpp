@@ -1,10 +1,11 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Results on this PC instead of the online ranking, whose server is gone: records.txt beside the exe.
  *
  * The story's results screen (func_004D4780, `this` in hand; hle_extra.cpp calls this once a frame, before it) asks the
  * server for the player's place and keeps it at +0xFC; from 1 on it is shown in the title's own line for it. Here the place
  * among this PC's own results of the same event and difficulty goes there. The time is at 0x00FB7810 (seconds), the event
  * from func_0004CED4 (1 to 18), the difficulty (0 to 2) as func_0005A0F0 finds it.
- * A challenge match ends with its own results page (func_004674C8, found by Calypso's tm_last_match.cpp, MIT): won, lost or tie is the
+ * A challenge match ends with its own results page (func_004674C8): won, lost or tie is the
  * text it chose, kills and deaths are in the title's table of results. The time is counted here, while vehicles move.
  * A line of the file: date time|story|event|difficulty|seconds   or   date time|challenge|map|result|kills|deaths|seconds
  * |challenge id (map = the name of its .ltn; the id is that of the design in use, arena.cpp, and - without one, with cheats or with a mod's numbers). Only added to. TM_RECORDS=0: nothing is kept. */

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Every branch to an address of the UK program, and every word that holds it (function descriptors): who_calls.py 002E8780"""
 import json, struct, sys, bisect
 sys.path.insert(0, 'tools/dev'); t = int(sys.argv[1], 16); sys.argv = ['x']

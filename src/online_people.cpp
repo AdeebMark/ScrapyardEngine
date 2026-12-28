@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /*
  * Who the others are (European build; only with PS3_NET_LAN): the place in the ranking and the ping.
  *
@@ -19,6 +19,7 @@
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -38,6 +39,7 @@
 extern "C" void psnr_set_version(const char* version);
 #ifdef TM_TITLE_BCES01400
 extern "C" void tm_menu_mouse_page(char* name, int size);
+extern std::atomic<bool> tm_online_lone; extern std::atomic<uint32_t> tm_online_lone_ip; extern std::atomic<uint64_t> tm_online_lone_at;      /* online_go.cpp */
 namespace {
 constexpr uint32_t PEOPLE = 0x01667B80u, EACH = 0x180u, P_NAME = 0x0Cu, P_STATE = 0x12Cu;      /* a player of the room; state 2 and more = he is there */
 constexpr uint32_t COUNT = 0x014F3A74u, LIST = 0x014F3A7Cu, SIZE = 0x1E8u, G_IP = 0xA0u, G_PING = 0x1E4u;      /* as in online_go.cpp */
@@ -55,6 +57,7 @@ std::string my_name() { const char* e = getenv("PS3_NP_ONLINE_ID"); return e && 
 /* On the network's own thread: copy and go. */
 void heard(const uint8_t from[4], const void* data, uint32_t len)
 {
+    if (len == 6 && !memcmp(data, "ALONE!", 6)) { tm_online_lone_ip = (uint32_t)from[0] << 24 | from[1] << 16 | from[2] << 8 | from[3]; tm_online_lone_at = GetTickCount64(); return; }
     if (len < 7 || len > 20 || memcmp(data, "NAME", 4)) return; const std::string n((const char*)data + 4, len - 4); if (!good(n)) return;
     std::lock_guard g(s_lock); if (s_address.size() > 64 && !s_address.count(n)) { const uint64_t t = GetTickCount64(); std::erase_if(s_address, [&](auto& x) { return t - x.second.at > FORGET; }); if (s_address.size() > 64) return; }
     Address& a = s_address[n]; memcpy(a.ip, from, 4); a.at = GetTickCount64();
@@ -89,13 +92,15 @@ bool ask(const std::vector<std::string>& names)
 
 void work()
 {
-    const std::string mine = my_name(); uint64_t asked = 0, wait = 0; std::string told;
+    const std::string mine = my_name(); uint64_t asked = 0, wait = 0; std::string told; std::map<uint32_t, uint64_t> rooms;      /* whose rooms were seen, when */
     for (;; Sleep(1000)) {
         char page[40] = ""; tm_menu_mouse_page(page, sizeof page); const uint64_t t = GetTickCount64(); uint8_t ip[4]; np_vlan_quality_t q;
-        if (!mine.empty() && np_vlan_state() == NP_VLAN_JOINED) { uint8_t to[32][4]; const int n = np_vlan_peers(to, 32); const std::string say = "NAME" + mine; for (int i = 0; i < n; i++) np_vlan_side(to[i], say.data(), (uint32_t)say.size()); }
+        if (!mine.empty() && np_vlan_state() == NP_VLAN_JOINED) { uint8_t to[32][4]; const int n = np_vlan_peers(to, 32); const std::string say = "NAME" + mine; for (int i = 0; i < n; i++) { np_vlan_side(to[i], say.data(), (uint32_t)say.size()); if (tm_online_lone) np_vlan_side(to[i], "ALONE!", 6); } }
+        if (tm_online_lone) for (const auto& [a, seen] : rooms) if (t - seen < 300000) { for (int k = 0; k < 4; k++) ip[k] = (uint8_t)(a >> (24 - 8 * k)); np_vlan_look(ip); }      /* the way to them stays open: they may be alone as well */
+        if (rooms.size() > 24) rooms.clear();
         if (!strcmp(page, "_lanLobby")) for (uint32_t i = 0, n = std::min(vm_read32(COUNT), 30u); i < n; i++) {
             const uint32_t g = LIST + i * SIZE, a = vm_read32(g + G_IP); if (a >> 16 != 0x0A4D) continue;
-            for (int k = 0; k < 4; k++) ip[k] = (uint8_t)(a >> (24 - 8 * k)); np_vlan_look(ip);
+            for (int k = 0; k < 4; k++) ip[k] = (uint8_t)(a >> (24 - 8 * k)); np_vlan_look(ip); rooms[a] = t;
             if (np_vlan_quality(ip, &q) && (q.rtt_ms >= 0 || q.state == 4 /* no way to him */) && vm_read32(g + G_IP) == a) vm_write32(g + G_PING, q.rtt_ms < 0 ? 999u : (uint32_t)std::clamp(q.rtt_ms, 1, 999)); }
         if (!strstr(page, "_gameRoom") && !strstr(page, "_pane_") && strcmp(page, "netGameResults")) continue;
         std::vector<std::string> names; std::string all; { std::lock_guard g(s_lock);

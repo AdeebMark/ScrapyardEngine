@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Read a post-FX capture (TM_PFX_CAPTURE, src/hle_extra.cpp): pfx_capture.py <folder> [picture folder]
 Prints, per stage, the job count, the DMA list and user words of the first and last job, and
 the memory ranges the stage changed. With a picture folder, writes the frame-sized ranges as PNG

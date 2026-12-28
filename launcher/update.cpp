@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Updates of Scrapyard Engine itself, never of the game. A release (tools/make_release.py) is three files at SCRAPYARD_UPDATE_URL:
  * update.txt (version, notes, the package, every file with its SHA-256), update.sig (ECDSA P-256 over update.txt) and the package,
  * a zip. Nothing is used before the signature and the sums are right. Nothing about the player is sent.
@@ -22,10 +22,10 @@
 #include <set>
 namespace fs = std::filesystem;
 namespace backend {
-static std::mutex s_one; static std::string s_url = SCRAPYARD_UPDATE_URL, s_key = SCRAPYARD_UPDATE_KEY; static bool s_test;
+static std::mutex s_one; static std::string s_news = SCRAPYARD_NEWS_URL, s_url = SCRAPYARD_UPDATE_URL, s_key = SCRAPYARD_UPDATE_KEY; static bool s_test;
 struct Release { std::string version, notes, package, sum; uint64_t bytes = 0; std::map<std::string, std::string> files; };
 
-void update_test(const std::string& url, const std::string& key) { s_url = url; s_key = key; s_test = true; }
+void update_test(const std::string& url, const std::string& key) { s_url = url; s_news = url + "releases.json"; s_key = key; s_test = true; }
 static fs::path dir() { return root() / L"update"; }
 static bool hex(const std::string& s, size_t n) { return s.size() == n && s.find_first_not_of("0123456789abcdef") == std::string::npos; }
 static std::vector<unsigned char> bytes_of(const std::string& s) { std::vector<unsigned char> v; for (size_t i = 0; i + 1 < s.size(); i += 2) v.push_back((unsigned char)strtoul(s.substr(i, 2).c_str(), nullptr, 16)); return v; }
@@ -73,9 +73,9 @@ static bool signed_by_us(const std::string& data, std::string sig)
         BCryptCloseAlgorithmProvider(a, 0); }
     return ok;
 }
-static std::string get(const std::string& name, uint64_t most)
+static std::string fetch(const std::string& from, uint64_t most)
 {
-    const std::wstring url = wide(s_url + (s_url.back() == '/' ? "" : "/") + name); URL_COMPONENTS u = { sizeof u }; wchar_t host[256], path[2048];
+    const std::wstring url = wide(from); URL_COMPONENTS u = { sizeof u }; wchar_t host[256], path[2048];
     u.lpszHostName = host; u.dwHostNameLength = 256; u.lpszUrlPath = path; u.dwUrlPathLength = 2048;
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u)) throw Error("The address for updates is not right.");
     const bool safe = u.nScheme == INTERNET_SCHEME_HTTPS; if (!safe && !(s_test && !wcscmp(host, L"127.0.0.1"))) throw Error("Updates are only taken over https.");
@@ -89,6 +89,7 @@ static std::string get(const std::string& name, uint64_t most)
     std::string out; std::vector<char> b(1 << 16);
     for (;;) { if (!WinHttpReadData(r.h, b.data(), (DWORD)b.size(), &n)) throw Error("The download broke off. Please try again."); if (!n) return out; out.append(b.data(), n); if (out.size() > most) throw Error("The download is larger than it should be."); }
 }
+static std::string get(const std::string& name, uint64_t most) { return fetch(s_url + (s_url.back() == '/' ? "" : "/") + name, most); }
 static Release newest(std::string* raw)
 {
     const std::string t = get("update.txt", 4 << 20); if (!signed_by_us(t, get("update.sig", 4096))) throw Error("The update is not signed by Scrapyard Engine. It was not used.");
@@ -136,7 +137,10 @@ std::string update_mode() { std::error_code ec; wchar_t v[4]; if (GetEnvironment
 std::string update_check()
 {
     std::lock_guard l(s_one); if (update_mode() == "off") return "null";
-    const Release r = newest(nullptr); return "{\"newer\":" + std::string(newer(r.version, SCRAPYARD_VERSION) ? "true" : "false") + ",\"version\":" + jstr(r.version) + ",\"notes\":" + jstr(r.notes) + ",\"bytes\":" + std::to_string(r.bytes) + "}";
+    const Release r = newest(nullptr);
+    /* What GitHub says about each release, for the window "What's new": the page makes only text of it. Without it the signed notes do. */
+    std::string news; try { news = fetch(s_news, 2 << 20); } catch (const Error&) {}
+    return "{\"newer\":" + std::string(newer(r.version, SCRAPYARD_VERSION) ? "true" : "false") + ",\"version\":" + jstr(r.version) + ",\"notes\":" + jstr(r.notes) + ",\"bytes\":" + std::to_string(r.bytes) + ",\"releases\":" + jstr(news) + "}";
 }
 std::string update_install()
 {
@@ -144,9 +148,11 @@ std::string update_install()
     if (m == "off") throw Error("There are no updates to get yet."); if (m == "source") throw Error("This copy was made with git: update it with git pull.");
     if (!s_test && running()) throw Error("Close the game first."); if (working()) throw Error("Wait until the work that is running is finished, or stop it.");
     std::string raw; const Release r = newest(&raw); if (!newer(r.version, SCRAPYARD_VERSION)) throw Error("This is the newest version already.");
+    try {
     const std::string zip = get(r.package, r.bytes); if (zip.size() != r.bytes || sha256(zip) != r.sum) throw Error("The download is damaged. Please try again.");
     std::error_code ec; fs::remove_all(dir() / L"new", ec); fs::create_directories(dir() / L"new"); write_whole(dir() / L"package.zip", zip);
-    unpack(L"update\\package.zip", L"update\\new"); swap_in(r, raw); return "true";
+    unpack(L"update\\package.zip", L"update\\new"); swap_in(r, raw); return "true"; }
+    catch (const std::exception& e) { report_by_itself("update", "The update to version " + r.version + " failed. " + e.what()); throw; }
 }
 
 /* ---- the installer: <launcher> <update.txt> <package> "SYEPACK1" <length of both, 8 bytes each> --------------------------------- */

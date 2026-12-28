@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #pragma once
 /* A film file of ours: H.264 and AAC in an .mp4, written and read with what Windows has (Media Foundation).
  * One thread owns a writer or a reader. Times in seconds from the start. */

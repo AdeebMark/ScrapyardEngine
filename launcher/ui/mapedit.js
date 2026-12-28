@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // My Arena: the map from above. Objects, pick-ups and start places are dragged; the changes are the lines move=, pickup= and start=
 // of the design (src/arena_map.h). The pictures of the ground and of every thing are made on this PC from the player's own files

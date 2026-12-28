@@ -1,9 +1,10 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #include "map_plan.h"
 #include "backend.h"
 #include "../src/crosshair_draw.h"
 #include "version.h"
 #include "../src/arena_map.h"
+#include "../src/trophy_set.h"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -23,6 +24,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <thread>
 namespace fs = std::filesystem;
 
@@ -99,7 +101,7 @@ void write_whole(const fs::path& p, const std::string& data)
 static const char* const k_names[] = {
     "PS3_BORDERLESS", "PS3_WINDOW", "LD_GPU", "RSX_RENDER_SCALE", "RSX_FSR", "RSX_FSR_SHARPNESS", "TM_NO_MLAA", "TM_FPS", "TM_DRAW_DISTANCE", "RSX_VSYNC", "RSX_FPS_LIMIT", "RSX_REFLEX", "RSX_PERF_CORNER",
     "PAD_KEYS", "PAD_BUTTONS", "PAD_PLAYERS", "PAD_VIBRATION", "PAD_DEADZONE_LEFT", "PAD_DEADZONE_RIGHT", "PAD_SENS_RIGHT", "PAD_INVERT_RIGHT_Y",
-    "PAD_LIGHT_BAR", "PAD_DASH", "TM_PAD_STYLE", "TM_MENU_MOUSE", "TM_HIGH_PERF", "TM_JQ_WORKERS", "TM_JQ_EXTRA", "TM_SOUND_CORE", "RSX_SHOW_FPS",
+    "PAD_LIGHT_BAR", "PAD_DASH", "TM_VOICE", "TM_VOICE_KEY", "TM_VOICE_VOLUME", "TM_CHAT_KEY", "TM_PAD_STYLE", "TM_MENU_MOUSE", "TM_HIGH_PERF", "TM_JQ_WORKERS", "TM_JQ_EXTRA", "TM_SOUND_CORE", "RSX_SHOW_FPS", "TM_TROPHY_NOTE",
     "TM_SKIP_INTRO", "TM_UNLOCK_ALL", "TM_DLC", "TM_ARENA", "TM_MOOD", "TM_HD", "TM_DLSS", "TM_UPSCALER", "TM_UPSCALE", "TM_HDR", "TM_HDR_WHITE", "TM_HDR_HIGHLIGHTS", "TM_GAME_MENU", "TM_MENU_OPACITY", "TM_MENU_SIZE", "TM_MENU_FULL", "TM_LAUNCHER_MOTION", "TM_UPDATE_CHECK", "TM_MODS", "TM_CHEATS", "TM_WIDE", "TM_FOV",
     "TM_HUD", "TM_HUD_MAP", "TM_HUD_HEALTH", "TM_HUD_WEAPONS", "TM_HUD_SCORES", "TM_HUD_AIM", "TM_HUD_NAMES", "TM_HUD_MESSAGES", "TM_HUD_BUTTONS", "TM_HUD_SIZE", "TM_HUD_ALPHA", "TM_HUD_EDGE", "TM_CROSSHAIR", "TM_CROSSHAIR_SIZE",
     "TM_REPLAY", "TM_REPLAY_SAVE", "TM_REPLAY_KEEP",
@@ -124,7 +126,18 @@ static std::map<std::string, std::string> ini_values()   /* the first one of a n
 {
     std::map<std::string, std::string> m;
     for (auto& l : ini_read()) if (!l.name.empty()) m.emplace(l.name, l.value);
+    if (const auto on = m.find("TM_ONLINE"); on != m.end() && on->second == "1") if (auto& at = m["TM_ONLINE_SERVER"]; at.empty()) at = SCRAPYARD_SERVER;      /* switched on elsewhere: ours, as in the game */
     return m;
+}
+std::map<std::string, std::string> settings_now() { return ini_values(); }
+void settings_change(const std::map<std::string, std::string>& change)
+{
+    std::lock_guard l(s_lock); auto lines = ini_read(); std::string out; std::set<std::string> done;
+    if (lines.empty()) out = "# Scrapyard Engine settings: one NAME=value a line, # for a comment. All of them: docs/settings.md\r\n";
+    for (auto& [n, v] : change) if (!known(n) || v.size() > 900 || v.find_first_of("\r\n") != std::string::npos) throw Error("That value cannot be stored.");
+    for (auto& x : lines) { const auto c = change.find(x.name); if (c != change.end() && !x.name.empty()) { if (c->second.empty() || !done.insert(x.name).second) continue; x.text = x.name + "=" + c->second; } out += x.text + "\r\n"; }
+    for (auto& [n, v] : change) if (!v.empty() && !done.count(n)) out += n + "=" + v + "\r\n";
+    write_whole(ini_path(), out);
 }
 static void ini_set(const std::string& name, const std::string& value)
 {
@@ -174,12 +187,16 @@ static void auto_workers(int& w, int& x) { const int t = threads(); w = t >= 12 
 /* ---- the game running ----------------------------------------------------------------------------------------------------- */
 static HANDLE s_game; static std::mutex s_game_lock;
 static bool job_on(); static bool job_alone();
+static bool this_copy(DWORD pid)                         /* another folder's game has files and saves of its own; one that cannot be asked counts as ours */
+{
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!p) return true; wchar_t at[MAX_PATH * 4]; DWORD n = MAX_PATH * 4; const bool ok = QueryFullProcessImageNameW(p, 0, at, &n); CloseHandle(p); std::error_code ec; const bool same = ok && fs::equivalent(at, game_exe(), ec); return !ok || ec || same;
+}
 static bool any_game()                                   /* a job runs the same exe without its window */
 {
     if (job_alone()) return false;
     HANDLE h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if (h == INVALID_HANDLE_VALUE) return false;
     PROCESSENTRY32W e; e.dwSize = sizeof e; bool hit = false;
-    for (BOOL ok = Process32FirstW(h, &e); ok && !hit; ok = Process32NextW(h, &e)) hit = !_wcsicmp(e.szExeFile, GAME_EXE) && e.th32ParentProcessID != GetCurrentProcessId();     /* ours: s_game, or a look at the shaders */
+    for (BOOL ok = Process32FirstW(h, &e); ok && !hit; ok = Process32NextW(h, &e)) hit = !_wcsicmp(e.szExeFile, GAME_EXE) && e.th32ParentProcessID != GetCurrentProcessId() && this_copy(e.th32ProcessID);     /* ours: s_game, or a look at the shaders */
     CloseHandle(h); return hit;
 }
 bool running(unsigned long* exit_code)
@@ -192,7 +209,8 @@ bool running(unsigned long* exit_code)
 }
 static void not_while_running() { if (running()) throw Error("Close the game first."); }
 
-static std::wstring game_environment(const std::wstring& replay = L"", const std::wstring& edit = L"", const std::wstring& go = L"")                   /* as tools/dev/run_uk.bat sets it */
+typedef std::map<std::wstring, std::wstring> Extra;      /* for this one start: before what the player set */
+static std::wstring game_environment(const std::wstring& replay = L"", const std::wstring& edit = L"", const std::wstring& go = L"", const Extra& extra = {})                   /* as tools/dev/run_uk.bat sets it */
 {
     const auto ini = ini_values();
     /* the game takes the environment first, so what the player set here must not be there */
@@ -214,17 +232,18 @@ static std::wstring game_environment(const std::wstring& replay = L"", const std
     v.erase(L"TM_EDIT_MAP"); if (!edit.empty()) { v[L"TM_EDIT_MAP"] = edit; v[L"TM_SKIP_INTRO"] = L"1"; }
     v.erase(L"TM_ONLINE_GO"); if (!go.empty()) { v[L"TM_ONLINE_GO"] = go; v[L"TM_SKIP_INTRO"] = L"1"; }
     v.erase(L"PS3_NET_TICKET"); { const auto on = ini.find("TM_ONLINE"), at = ini.find("TM_ONLINE_SERVER"); if (on != ini.end() && on->second == "1" && at != ini.end() && at->second.substr(0, at->second.find(':')) == SCRAPYARD_SERVER) if (const std::string t = online_ticket(); !t.empty()) v[L"PS3_NET_TICKET"] = wide(t); }      /* only for our own server */
+    v.erase(L"TM_BENCH"); for (auto& [n, y] : extra) v[n] = y; if (!extra.empty()) v.erase(L"PS3_NET_TICKET");
     std::wstring block; for (auto& [n, y] : v) block += n + L"=" + y + L'\0'; block += L'\0';
     return block;
 }
-static std::string start(const std::wstring& replay, const std::wstring& edit = L"", const std::wstring& go = L"")      /* a replay to play or a map to edit at once, or "" */
+static std::string start(const std::wstring& replay, const std::wstring& edit = L"", const std::wstring& go = L"", const Extra& extra = {})      /* a replay to play or a map to edit at once, or "" */
 {
     std::lock_guard l(s_lock);
     if (job_alone()) throw Error("Wait until the work on the Game files or Performance page is finished, or stop it.");
     if (running()) throw Error("The game is already running.");
     pings_end();
     if (!fs::exists(game_exe()) || !fs::exists(game_elf())) throw Error("The game is not set up on this PC yet.");
-    std::wstring block = game_environment(replay, edit, go); const fs::path meta = s_root / L"meta";
+    std::wstring block = game_environment(replay, edit, go, extra); const fs::path meta = s_root / L"meta";
     MoveFileExW((meta / L"run.log").c_str(), (meta / L"run_previous.log").c_str(), MOVEFILE_REPLACE_EXISTING);
     SECURITY_ATTRIBUTES sa = { sizeof sa, nullptr, TRUE };
     HANDLE log = CreateFileW((meta / L"run.log").c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_DELETE, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -242,13 +261,19 @@ static std::string start(const std::wstring& replay, const std::wstring& edit = 
                                    block.data(), s_root.c_str(), &si.StartupInfo, &pi);
     const DWORD err = GetLastError();
     DeleteProcThreadAttributeList(si.lpAttributeList); if (log != INVALID_HANDLE_VALUE) CloseHandle(log); if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
-    if (!ok) throw Error("Windows could not start the game (error " + std::to_string(err) + ").");
+    if (!ok) { const std::string why = "Windows could not start the game (error " + std::to_string(err) + ")."; std::thread([why] { report_by_itself("start", why); }).detach(); throw Error(why); }
     AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread);
     std::lock_guard g(s_game_lock); if (s_game) CloseHandle(s_game); s_game = pi.hProcess;
     return "true";
 }
 
 std::string play() { return start(L""); }
+/* The benchmark: these stand before the player's settings for this one start. The file is not touched, so nothing has to be put back. */
+std::string play_bench(const fs::path& out)
+{
+    return start(L"", L"", L"", { { L"TM_BENCH", out.wstring() }, { L"TM_FPS", L"0" }, { L"RSX_FPS_LIMIT", L"0" }, { L"RSX_VSYNC", L"off" }, { L"RSX_SHOW_FPS", L"2" }, { L"TM_REPLAY", L"0" }, { L"TM_REPLAY_SAVE", L"0" }, { L"TM_RECORDS", L"0" }, { L"TM_GAME_MENU", L"0" }, { L"TM_SKIP_INTRO", L"1" },
+        { L"TM_ONLINE", L"0" }, { L"PS3_NET_LAN", L"" }, { L"TM_CHEATS", L"" }, { L"TM_ARENA", L"" }, { L"TM_MODS", L"" }, { L"TM_MOOD", L"" } });
+}
 
 /* ---- the way to the hosts of the rooms: src/online_people.cpp, TM_PING. It ends when its input is closed, with this program too. */
 static struct { std::mutex lock; HANDLE to = nullptr, process = nullptr; uint64_t asked = 0; std::map<std::string, std::pair<int, uint64_t>> ms; std::string sent; } s_ping;
@@ -325,7 +350,7 @@ static std::string describe(const fs::path& folder)      /* its story slots, or 
         return "{\"slots\":[" + s + "]}"; }
     catch (const Error& e) { return "{\"error\":" + jstr(e.what()) + "}"; }
 }
-static fs::path safe_name(const std::string& name)
+fs::path safe_name(const std::string& name)
 {
     const std::wstring w = wide(name);
     static const std::wstring bad = L"\\/:*?\"<>|"; static const std::set<std::wstring> dev = { L"CON", L"PRN", L"AUX", L"NUL" };
@@ -441,6 +466,31 @@ std::string records()
             continue; }
         char b[128]; snprintf(b, sizeof b, "%s{\"when\":\"%s\",\"event\":%d,\"hard\":%d,\"secs\":%.2f}", out.empty() ? "" : ",", when, e, d, s); out += b; }
     return "[" + out + "]";
+}
+/* ---- trophies: the set is in the player's own files, what is unlocked was written by the game (ps3recomp sceNpTrophy.c) ------------------- */
+static trophy_set::Set trophy_read() { return trophy_set::read(s_root / L"input" / L"PS3_GAME"); }
+static fs::path trophy_kept(const trophy_set::Set& s) { return data_root() / L"trophies" / wide(s.id.substr(0, s.id.find('_')) + ".json"); }
+std::string trophies()
+{
+    const auto s = trophy_read(); if (s.list.empty()) return "null"; std::map<int, long long> when; const std::string k = slurp(trophy_kept(s), 1 << 20).value_or("");
+    for (size_t i = 0; (i = k.find("\"id\"", i)) != std::string::npos; i++) { int id; long long t; if (sscanf(k.c_str() + i, "\"id\" : %d , \"timestamp\" : %lld", &id, &t) == 2) when[id] = t; }
+    std::map<int, std::pair<long long, long long>> far_; const std::string g = slurp(data_root() / L"trophies" / L"progress.json", 1 << 16).value_or("");      /* {"13":[5,25],...}: src/ranked.cpp */
+    for (size_t i = 0; (i = g.find('"', i)) != std::string::npos; i++) { int id, n = 0; long long a, b; if (sscanf(g.c_str() + i, "\"%d\":[%lld,%lld]%n", &id, &a, &b, &n) == 3 && n && b > 0) { far_[id] = { std::clamp(a, 0ll, b), b }; i += n - 1; } }
+    std::string o; for (auto& t : s.list) { const auto w = when.find(t.id); const bool has = w != when.end(), tell = has || !t.hidden;
+        o += (o.empty() ? "" : ",") + std::string("{\"id\":") + std::to_string(t.id) + ",\"grade\":\"" + (strchr("PGSB", t.grade) && t.grade ? t.grade : 'B') + "\",\"hidden\":" + yes(t.hidden) + ",\"name\":" + jstr(tell ? t.name : "") + ",\"detail\":" + jstr(tell ? t.detail : "") + ",\"when\":" + (has ? std::to_string(w->second) : "null") + (far_.count(t.id) && tell ? ",\"have\":" + std::to_string(far_[t.id].first) + ",\"of\":" + std::to_string(far_[t.id].second) : "") + "}"; }
+    return "{\"title\":" + jstr(s.title) + ",\"list\":[" + o + "]}";
+}
+bool trophy_file(const std::wstring& name, std::vector<char>& out)
+{
+    int id = -1; wchar_t more; if (swscanf(name.c_str(), L"%d.pn%c", &id, &more) != 2 || name != std::to_wstring(id) + L".png") return false;
+    const std::string p = trophy_set::picture(trophy_read(), id); out.assign(p.begin(), p.end()); return !p.empty();
+}
+bool trophy_news()
+{
+    static fs::path at; static std::optional<fs::file_time_type> had, had_far; static bool first = true; std::error_code ec;
+    if (at.empty()) { const auto s = trophy_read(); if (s.list.empty()) return false; at = trophy_kept(s); }
+    const auto t = fs::last_write_time(at, ec); const std::optional<fs::file_time_type> now = ec ? std::nullopt : std::optional(t); const auto t2 = fs::last_write_time(at.parent_path() / L"progress.json", ec); const std::optional<fs::file_time_type> far_ = ec ? std::nullopt : std::optional(t2);
+    const bool news = !first && (now != had || far_ != had_far); first = false; had = now; had_far = far_; return news;
 }
 std::string save_keep(const std::string& name) { return changing([&] {
     const fs::path to = kept() / safe_name(name); if (fs::exists(to)) throw Error("There is a save with that name already."); save_file(live()); copy_folder(live(), to); }); }
@@ -673,6 +723,7 @@ std::string check_eboot(const fs::path& p)
 
 /* ---- long jobs ------------------------------------------------------------------------------------------------------------------ */
 struct Job { std::string what, name, text, tail, wrong; int step = 0, steps = 0; uint64_t done = 0, all = 0; bool on = false, ok = false, stopped = false; HANDLE group = nullptr; };
+static std::atomic<bool> s_quiet;      /* without a window: prepare() and play_and_wait() say it themselves */
 static Job s_job; static std::mutex s_job_lock; static std::atomic<bool> s_job_news;
 static bool job_on() { std::lock_guard l(s_job_lock); return s_job.on; }
 static bool job_alone() { std::lock_guard l(s_job_lock); return s_job.on && s_job.what != "hd"; }      /* the HD textures are made beside a running game */
@@ -805,10 +856,13 @@ void job_start(const std::string& what, const std::vector<std::string>& o)
             std::ofstream all; if (what != "shaders") all.open(s_root / L"meta" / (what == "hd" ? L"hd.log" : what == "tools" ? L"tools.log" : L"setup.log"), std::ios::binary); c = run_quiet(cmd, block, group, log, [&](const std::string& l) { if (all && l.compare(0, 5, "@part")) all << l << "\r\n" << std::flush; job_line(l); }); } catch (const std::exception& e) { bad = e.what(); }
         /* the very first settings, as at the start of the launcher */
         if (!c && (what == "setup" || what == "build")) { std::error_code gone; fs::remove(s_root / L"meta" / L"rebuild_due.txt", gone); }
-        std::lock_guard l(s_job_lock); s_job.on = false; s_job.ok = !c && !s_job.stopped; if (!bad.empty()) s_job.text = bad;
+        std::string failed; { std::lock_guard l(s_job_lock); s_job.on = false; s_job.ok = !c && !s_job.stopped; if (!bad.empty()) s_job.text = bad;
         if (!s_job.ok && !s_job.stopped && s_job.text.empty()) s_job.text = "It ended with error " + std::to_string(c) + ".";
-        s_job.group = nullptr; if (group) CloseHandle(group); s_job_news = true; }).detach();
+        s_job.group = nullptr; if (group) CloseHandle(group); s_job_news = true;
+        if (!s_job.ok && !s_job.stopped && s_job.wrong.empty()) failed = (s_job.name.empty() ? "" : s_job.name + ": ") + s_job.text; }      /* wrong: the copy of the game is not the right one, the page says what to do */
+        if (!failed.empty() && !s_quiet) report_by_itself(what, failed); }).detach();
 }
+static void said_report(const std::function<void(const std::string&)>& say);
 /* ---- without a window: another launcher sets the game up or starts it (recomplauncher.json) --------------------------------- */
 static std::string built_from()                          /* what a finished set-up was made with; the same again: nothing to do */
 {
@@ -818,7 +872,7 @@ static std::string built_from()                          /* what a finished set-
 /* Prints "progress <0 to 1> <what>" and, when it fails, the reason last. Everything the steps say is in meta\setup.log too. */
 int prepare(const std::string& source, const std::string& eboot, const std::vector<std::string>& more, const std::function<void(const std::string&)>& say)
 {
-    const fs::path mark = s_root / L"meta" / L"prepared.txt"; std::error_code ec;
+    const fs::path mark = s_root / L"meta" / L"prepared.txt"; std::error_code ec; s_quiet = true;
     auto got = [&](const std::string& n) { return n != "dlss" || fs::exists(s_root / L"sdk" / L"dlss" / L"bin" / L"nvngx_dlss.dll", ec); };
     if (const auto was = slurp(mark); was && !was->empty() && *was == built_from() && fs::exists(game_exe(), ec) && fs::exists(game_elf(), ec) && std::all_of(more.begin(), more.end(), got)) { say("progress 1 Already built"); return 0; }
     fs::remove(mark, ec);
@@ -835,13 +889,13 @@ int prepare(const std::string& source, const std::string& eboot, const std::vect
         if (!on) {
             if (j.ok) { write_whole(mark, built_from()); say("progress 1 Ready"); return 0; }
             const size_t from = j.tail.size() > 1500 ? j.tail.find('\n', j.tail.size() - 1500) + 1 : 0; say(j.tail.substr(from));
-            if (!j.wrong.empty()) say("wrong-input " + j.wrong); say(j.text.empty() ? "The set-up was stopped." : j.text); return 1; }
+            if (!j.wrong.empty()) say("wrong-input " + j.wrong); else if (!j.stopped) { report_by_itself("setup", j.name + ": " + j.text); said_report(say); } say(j.text.empty() ? "The set-up was stopped." : j.text); return 1; }
         Sleep(250); }
 }
 int play_and_wait(const std::function<void(const std::string&)>& say)
 {
     try { start(L""); } catch (const std::exception& e) { say(e.what()); return 1; }
-    unsigned long code = 0; for (;;) { while (running(&code)) Sleep(300); int i = 0; while (i < 10 && !running()) { Sleep(300); i++; } if (i == 10) return (int)code; }      /* "restart" in the game's menu starts a new copy */
+    unsigned long code = 0; for (;;) { while (running(&code)) Sleep(300); int i = 0; while (i < 10 && !running()) { Sleep(300); i++; } if (i == 10) { game_over(code); said_report(say); return (int)code; } }      /* "restart" in the game's menu starts a new copy */
 }
 void job_stop() { std::lock_guard l(s_job_lock); if (s_job.on && s_job.group) { s_job.stopped = true; TerminateJobObject(s_job.group, 1); } }
 
@@ -930,22 +984,92 @@ static std::string drivers()
         f->Release(); }
     return out;
 }
+/* What this PC is, for a result others may see: no name of a person or of the PC. */
+std::map<std::string, std::string> this_pc()
+{
+    MEMORYSTATUSEX m = { sizeof m }; GlobalMemoryStatusEx(&m); const auto lower = [](std::string s) { for (char& c : s) c = (char)tolower((unsigned char)c); return s; }; const std::string want = lower(settings_now()["LD_GPU"]); std::string card, driver; uint64_t most = 0; bool chosen = false; std::istringstream all(drivers());
+    for (std::string l; std::getline(all, l);) {      /* "Graphics card: <name>, <n> MB, driver <n>" */
+        const size_t a = l.find(": "), b = l.rfind(" MB, driver "), c = b == std::string::npos ? b : l.rfind(", ", b - 1); if (a == std::string::npos || c == std::string::npos || c < a) continue;
+        const std::string name = l.substr(a + 2, c - a - 2); const uint64_t mb = strtoull(l.c_str() + c + 2, nullptr, 10); const bool this_one = !want.empty() && lower(name).find(want) != std::string::npos; if (!card.empty() && (chosen || (!this_one && mb <= most))) continue;
+        chosen = this_one; most = mb; card = name; driver = l.substr(b + 12); while (!driver.empty() && (unsigned char)driver.back() <= 32) driver.pop_back(); }
+    return { { "cpu", cpu_name() }, { "threads", std::to_string(threads()) }, { "memory", std::to_string((m.ullTotalPhys + (1ull << 29)) >> 30) + " GB" }, { "card", card }, { "card_mb", std::to_string(most) }, { "driver", driver },
+             { "windows", (atoi(reg(L"CurrentBuildNumber").c_str()) >= 22000 ? "Windows 11 " : "Windows 10 ") + reg(L"DisplayVersion") + ", build " + reg(L"CurrentBuildNumber") }, { "version", SCRAPYARD_VERSION } };
+}
 std::string report(const std::string& words)
 {
     std::lock_guard l(s_lock); SYSTEMTIME t; GetLocalTime(&t); wchar_t n[40]; swprintf(n, 40, L"report-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     const fs::path d = s_root / L"reports" / n; std::error_code ec; fs::remove_all(d, ec); fs::create_directories(d);
     wchar_t w[256]; DWORD k = 256; const std::string pc = GetComputerNameW(w, &k) ? utf8(w) : "", user = env(L"USERNAME").value_or(""), home = env(L"USERPROFILE").value_or(""), here = utf8(s_root.wstring());
-    const auto ini = ini_values(); auto own = [&](const char* k) { auto i = ini.find(k); return i == ini.end() ? std::string() : i->second; }; const std::string player = own("PS3_NP_ONLINE_ID"), server = own("TM_ONLINE_SERVER"), host = server.substr(0, server.find(':'));
-    auto put = [&](const wchar_t* name, std::string s) { if (s.empty()) return; s = without_names(s, here, home, user, pc); replace_word(s, player, "<player>"); replace_word(s, server, "<server>"); replace_word(s, host, "<server>"); write_whole(d / name, s); };
+    const auto ini = ini_values(); auto own = [&](const char* k) { auto i = ini.find(k); return i == ini.end() ? std::string() : i->second; }; const std::string player = own("PS3_NP_ONLINE_ID"), server = own("TM_ONLINE_SERVER"), host = server.substr(0, server.find(':')), ticket = online_ticket();
+    auto put = [&](const wchar_t* name, std::string s) { if (s.empty()) return; s = without_names(s, here, home, user, pc); replace_word(s, player, "<player>"); replace_word(s, server, "<server>"); replace_word(s, host, "<server>"); replace_word(s, ticket, "<ticket>"); write_whole(d / name, s); };
     MEMORYSTATUSEX m = { sizeof m }; GlobalMemoryStatusEx(&m); const auto elf = slurp(game_elf());
     std::string r = "Scrapyard Engine report\r\n\r\nVersion: " SCRAPYARD_VERSION "\r\nWindows: " + (atoi(reg(L"CurrentBuildNumber").c_str()) >= 22000 ? "Windows 11 " + reg(L"EditionID") : reg(L"ProductName")) + " " + reg(L"DisplayVersion") + ", build " + reg(L"CurrentBuildNumber") + "\r\nProcessor: " + cpu_name() + ", " + num((uint64_t)threads()) + " threads\r\nMemory: " + num((m.ullTotalPhys + (1ull << 29)) >> 30) + " GB\r\n" + drivers() +
         "Game: " + (!elf ? "not set up" : sha256(*elf) == EBOOT_UK ? "UK release" : "another program") + ", " + (fs::exists(game_exe()) ? "built" : "not built") + "\r\n\r\nWhat happened:\r\n" + (words.empty() ? "(nothing written)" : words) + "\r\n\r\nSettings:\r\n";
     for (auto& [a, b] : ini) if (known(a)) r += a + "=" + b + "\r\n";
     try {
-        put(L"report.txt", r); for (const wchar_t* f : { L"run.log", L"run_previous.log", L"prepare.log", L"setup.log", L"tools.log" }) put(f, ends_of(s_root / L"meta" / f));
+        put(L"report.txt", r); for (const wchar_t* f : { L"run.log", L"run_previous.log", L"prepare.log", L"setup.log", L"tools.log", L"hd.log", L"launcher_crash.txt" }) put(f, ends_of(s_root / L"meta" / f));
         const std::wstring rel = L"reports\\" + std::wstring(n); if (run_quiet(tar() + L" -a -cf \"" + rel + L".zip\" -C \"" + rel + L"\" .", L"", nullptr, L"NUL", [](const std::string&) {})) throw Error("The report could not be packed."); }
     catch (...) { fs::remove_all(d, ec); throw; }
     fs::remove_all(d, ec); return jstr(utf8(std::wstring(n) + L".zip"));
+}
+
+/* ---- a report by itself, when something went wrong ------------------------------------------------------------------------------- */
+struct Made { std::string kind, text, file; }; static std::vector<Made> s_made; static std::mutex s_made_lock;
+void report_by_itself(const std::string& kind, const std::string& text)
+{
+    std::string file; try { file = report("(This report was made by itself.) " + text); file = file.substr(1, file.size() - 2); } catch (const std::exception&) {}      /* no room, or no right to write: the player hears of the failure all the same */
+    std::lock_guard l(s_made_lock); s_made.push_back({ kind, text, file });
+}
+bool report_waiting() { std::lock_guard l(s_made_lock); return !s_made.empty(); }
+std::string made_report()
+{
+    std::lock_guard l(s_made_lock); if (s_made.empty()) return "null"; const Made m = s_made[0]; s_made.erase(s_made.begin()); return "{\"kind\":" + jstr(m.kind) + ",\"text\":" + jstr(m.text) + ",\"file\":" + jstr(m.file) + "}";
+}
+static void said_report(const std::function<void(const std::string&)>& say) { std::lock_guard l(s_made_lock); for (auto& m : s_made) if (!m.file.empty()) say("The report is ready: reports\\" + m.file); s_made.clear(); }
+fs::path report_path(const std::string& name)
+{
+    int y, t; char more; if (sscanf(name.c_str(), "report-%8d-%6d.zi%c", &y, &t, &more) != 3 || name.size() != 26 || name.find_first_of("/\\:") != std::string::npos) throw Error("There is no such report.");
+    const fs::path p = s_root / L"reports" / wide(name); if (!fs::exists(p)) throw Error("The report is not there any more."); return p;
+}
+std::string game_verdict(const std::string& log, unsigned long code, bool running)
+{
+    const size_t from = log.rfind("[boot] settings read"); const std::string_view l = std::string_view(log).substr(from == std::string::npos ? 0 : from);      /* "restart" in the game's menu goes on in the same file */
+    const auto at = [&](const char* k) { return l.find(k); }; const size_t quit = at("[quit] requested"), none = std::string_view::npos; char b[24]; snprintf(b, sizeof b, "0x%08lX", code);
+    const bool picture = at("first picture on the screen") != none || at("[fps] ") != none;
+    if (running) return picture ? "" : "The game has been running for two minutes and has not shown a picture.";
+    if (const size_t x = std::min({ at("[CRASH] code="), at("[STACKOVERFLOW]"), at("[ABORT]") }); x != none && x < quit) return l.compare(x, 7, "[ABORT]") ? "The game crashed." : "The game stopped itself after an error.";
+    if (quit != none) return "";      /* asked to end, by the player */
+    if (code) return "The game ended unexpectedly (" + std::string(b) + ").";
+    return picture || l.empty() ? "" : "The game ended before it showed a picture.";
+}
+static fs::path run_log() { return s_root / L"meta" / L"run.log"; }
+static std::string stamp() { std::error_code ec; const auto t = fs::last_write_time(run_log(), ec); return ec ? "none" : std::to_string(t.time_since_epoch().count()); }
+static void seen_log() { try { write_whole(s_root / L"meta" / L"run_seen.txt", stamp()); } catch (const std::exception&) {} }
+void game_over(unsigned long code)
+{
+    Sleep(300); bench_over(); if (const auto was = slurp(s_root / L"meta" / L"run_seen.txt", 100); was && *was == stamp()) return;      /* another copy, started by hand: this log is an old one */
+    const std::string why = game_verdict(ends_of(run_log()), code, false); seen_log(); if (!why.empty()) report_by_itself("game", why);
+}
+void game_goes_on(unsigned long long ms)
+{
+    static bool asked; if (ms < 120000) { asked = false; return; } if (asked) return; asked = true;
+    const std::string why = game_verdict(ends_of(run_log()), 0, true); if (!why.empty()) report_by_itself("game", why);
+}
+static wchar_t s_crash_file[MAX_PATH * 4];
+void crashed(const char* what, const void* at)
+{
+    static LONG once; if (InterlockedExchange(&once, 1) || !*s_crash_file) return; HANDLE f = CreateFileW(s_crash_file, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); if (f == INVALID_HANDLE_VALUE) return;
+    char b[2048]; SYSTEMTIME t; GetLocalTime(&t); const char* self = (const char*)GetModuleHandleW(nullptr); HMODULE m = nullptr; char name[MAX_PATH] = "?"; if (at && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &m)) GetModuleFileNameA(m, name, MAX_PATH);
+    const char* slash = strrchr(name, '\\'); int n = snprintf(b, sizeof b, "Launcher %s, %04d-%02d-%02d %02d:%02d\r\n%s in %s+0x%llX\r\n", SCRAPYARD_VERSION, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, what, slash ? slash + 1 : name, (unsigned long long)((const char*)at - (const char*)m));
+    void* fr[32]; const USHORT k = RtlCaptureStackBackTrace(0, 32, fr, nullptr); for (USHORT i = 0; i < k && n < 1900; i++) { HMODULE q = nullptr; if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)fr[i], &q) && (const char*)q == self) n += snprintf(b + n, sizeof b - n, "  +0x%llX\r\n", (unsigned long long)((const char*)fr[i] - self)); }
+    DWORD w; WriteFile(f, b, (DWORD)n, &w, nullptr); FlushFileBuffers(f); CloseHandle(f);
+}
+void look_back()
+{
+    const fs::path meta = s_root / L"meta", crash = meta / L"launcher_crash.txt", seen = meta / L"run_seen.txt"; std::error_code ec;
+    if (fs::exists(crash, ec)) { report_by_itself("launcher", "The launcher crashed the last time."); fs::rename(crash, meta / L"launcher_crash_reported.txt", ec); }
+    if (running()) return; const auto was = slurp(seen, 100); if (was && *was != stamp()) if (const std::string why = game_verdict(ends_of(run_log()), 0, false); why.find("before") == std::string::npos && !why.empty()) report_by_itself("game", why);      /* it was started without this window, or outlived it */
+    if (!was || *was != stamp()) seen_log();
 }
 
 /* The maker's files are here (tools/get_dlss.py) and the game was built after they came. */
@@ -954,6 +1078,8 @@ static bool has_upscaler(const wchar_t* name, const wchar_t* built_with, const w
     std::error_code a, b; const fs::path sdk = s_root / L"sdk" / name; const auto part = fs::last_write_time(sdk / built_with, a), exe = fs::last_write_time(game_exe(), b);
     return !a && !b && exe > part && fs::exists(sdk / L"bin" / dll, a);
 }
+bool can_upscale(const std::string& w) { return w == "dlss" ? has_upscaler(L"dlss", L"lib\\nvsdk_ngx_d.lib", L"nvngx_dlss.dll") && gpus().find("RTX") != std::string::npos : w == "fsr" ? has_upscaler(L"fsr", L"upscalers\\include\\ffx_upscale.h", L"amd_fidelityfx_upscaler_dx12.dll") : w == "xess" && has_upscaler(L"xess", L"include\\xess\\xess_d3d12.h", L"libxess.dll"); }
+bool has_hd() { std::error_code ec; for (auto& d : fs::directory_iterator(s_root / L"hd" / L"pack", ec)) if (d.path().extension() == L".dds") return true; return false; }
 /* ---- all of it for the pages ---------------------------------------------------------------------------------------------------- */
 std::string state()
 {
@@ -985,6 +1111,7 @@ fs::path place(const std::string& what)
 }
 void init()
 {
+    struct End { ~End() { std::error_code ec; const fs::path m = s_root / L"meta"; if (setup_info() != "null") return; fs::create_directories(m, ec); wcsncpy_s(s_crash_file, (m / L"launcher_crash.txt").c_str(), _TRUNCATE); } } end;
     wchar_t p[MAX_PATH * 4]; GetModuleFileNameW(nullptr, p, MAX_PATH * 4); s_here = fs::path(p).parent_path();
     const fs::path up = s_here.parent_path();
     s_root = !fs::exists(s_here / L"input") && (fs::exists(up / L"input") || fs::exists(up / L"tools" / L"setup_game.py")) ? up : s_here;

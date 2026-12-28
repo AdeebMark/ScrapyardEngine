@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // Sharing designs by a code, the report for a problem, and updates of the launcher itself.
 
@@ -22,25 +22,78 @@ function design_from_code(text) {
 
 async function make_report() {
   const t = T.game, words = await dialog(t.report[0], t.report_ask, t.report_button, '', 500); if (words === null) return;
-  const name = await act('report', words); if (name) { toast(t.report_done + name); act('open', 'reports'); }
+  const name = await act('report', words); if (name) report_dialog({ kind: 'asked', text: '', file: name });
+}
+// something went wrong and the program has made a report by itself: what it was, and what to do with the file. Nothing is sent.
+function report_dialog(r) {
+  return new Promise(done => {
+    const t = T.report, d = h('dialog', { id: 'report', onclose: () => { d.remove(); done(); } }, h('h2', {}, t.titles[r.kind] ?? t.titles.job), r.text ? h('p', {}, r.text) : null,
+      r.file ? [h('p', { className: 'good' }, t.ready), h('p', { className: 'small' }, r.file), h('p', { className: 'small' }, t.how)] : h('p', { className: 'warn' }, t.not_made),
+      h('div', {}, btn(t.close, () => d.close()), r.file ? [btn(t.show, () => act('report_show', r.file)), btn(t.copy, async () => { if (await act('report_copy', r.file)) toast(t.copied); }), btn(t.discord, async () => { if (await act('report_copy', r.file)) toast(t.copied); act('discord'); }, true)] : null));
+    document.body.append(d); d.showModal();
+  });
+}
+let telling = false;
+async function tell_reports() {
+  if (telling) return; telling = true;
+  try { for (let r; (r = await ask('made_report'));) await report_dialog(r); } catch { /* the next event asks again */ } telling = false;
 }
 
+// The description of a release on GitHub, without what makes no sense in the launcher. Only text is made of it, never a link or HTML.
+const NOT_NEWS = /^\||^For 64-bit|^The other files|Download one of|releases\/latest|#install\)|issues\/new|^\*\*You (?:already )?have /;
+const news_text = body => body.replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(p => p && !NOT_NEWS.test(p)).join('\n\n').replace(/!?\[([^\]\n]*)\]\([^)\s]+\)/g, '$1');
+function later_than(a, b) { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; }
+function releases_of(text, mine) {      // [{version, date, newer, text}], the newest first; a damaged list is none
+  let all; try { all = JSON.parse(text); } catch { return []; }
+  return (Array.isArray(all) ? all : []).filter(r => r && !r.draft && !r.prerelease && /^v?\d+\.\d+\.\d+$/.test(r.tag_name) && typeof r.body === 'string')
+    .map(r => { const version = r.tag_name.replace('v', ''); return { version, date: String(r.published_at ?? '').slice(0, 10), newer: later_than(version, mine), text: news_text(r.body.slice(0, 20000)) }; })
+    .filter(r => r.text).sort((a, b) => later_than(a.version, b.version) ? -1 : 1);
+}
+function said(text) {
+  const out = []; let list = null;
+  const words = s => s.split(/(\*\*[^*]+\*\*|`[^`]+`)/).filter(Boolean).map(w => /^\*\*.+\*\*$/.test(w) ? h('b', {}, w.slice(2, -2).replace(/`/g, '')) : /^`.+`$/.test(w) ? h('code', {}, w.slice(1, -1)) : w);
+  for (const line of text.split('\n')) {
+    const l = line.trim();
+    if (/^[-*\u2022]\s/.test(l)) { if (!list) out.push(list = h('ul')); list.append(h('li', {}, words(l.slice(1).trim()))); }
+    else { list = null; if (l) out.push(h('p', {}, words(l.replace(/^#+\s+(.*)$/, '**$1**')))); }
+  }
+  return out;
+}
+const news_of = u => { const all = releases_of(u.releases, S.version), fresh = all.filter(n => n.newer); return u.newer ? fresh.length || !u.notes ? fresh : [{ version: u.version, date: '', text: u.notes }] : all.slice(0, 3); };
+function whats_new(u) {      // resolves to true when the update is wanted
+  const t = T.game;
+  return new Promise(done => {
+    const d = h('dialog', { className: 'news', onclose: () => { d.remove(); done(d.returnValue === 'ok'); } }, h('h2', {}, t.whats_new), h('p', { className: 'small' }, u.newer ? t.update_there(u.version) + ' ' + t.update_yours(S.version) : t.update_newest),
+      h('div', { className: 'said', tabIndex: 0 }, news_of(u).map(n => h('section', {}, h('h3', {}, n.version, h('span', { className: 'small' }, n.date)), said(n.text)))),
+      u.newer && S.updates === 'on' ? h('p', { className: 'small' }, t.update_ask(u.version, '')) : null,
+      h('div', {}, btn(u.newer && S.updates === 'on' ? t.update_later : t.news_close, () => d.close('')), u.newer && S.updates === 'on' ? btn(t.update_button, () => d.close('ok'), true) : null));
+    document.body.append(d); d.showModal();
+  });
+}
+// The window opens by itself once for each version; after "Later" a line at the edge says it at every start.
+const news_seen = v => { try { const was = localStorage.getItem('news'); if (v) localStorage.setItem('news', v); return was; } catch { return null; } };
+
 let update_there = null;
-async function look_for_update(asked) {
+async function look_for_update(asked) {      // at every start of the launcher, and with the button
   if (S.rebuild_due && S.files && !asked) toast(T.game.due[0], false, [T.play.setup, () => go('game')]);
-  if (S.updates !== 'on' || !asked && !is_on('TM_UPDATE_CHECK', true)) return;
+  if (S.updates === 'off' || !asked && (S.updates !== 'on' || !is_on('TM_UPDATE_CHECK', true))) return;
   let u; try { u = await ask('update_check'); } catch (e) { if (asked) toast(e.message, true); return; }      // at the start nobody has to know that there is no network
-  if (u && u.newer) { update_there = u; if (page === 'game') again(); if (!asked) toast(T.game.update_there(u.version), false, [T.game.update_button, install_update]); }
-  else if (asked) toast(T.game.update_newest);
+  if (!u) return;
+  if (u.newer) {
+    update_there = u; if (page === 'game') again();
+    const busy = document.querySelector('dialog[open]') || S.running || job_on();
+    if (asked || (!busy && news_seen() !== u.version)) { news_seen(u.version); await install_update(); }
+    else toast(T.game.update_there(u.version), false, [T.game.whats_new, install_update]);
+  } else if (asked) { if (news_of(u).length) await whats_new(u); else toast(T.game.update_newest); }
 }
 async function install_update() {
-  const t = T.game; if (!await dialog(t.update_there(update_there.version), t.update_ask(update_there.version, update_there.notes), t.update_button)) return;
+  const t = T.game; if (!await whats_new(update_there)) return;
   toast(t.update_loading); await act('update_install');
 }
 function update_card() {
   const t = T.game, on = S.updates === 'on', say = on ? '' : S.updates === 'source' ? t.update_source : t.update_none;
   return card(t.updates, S.rebuild_due && S.files ? row(t.due, h('button', { className: 'btn hot', disabled: job_on() || !!S.running, onclick: () => start_job('setup') }, t.due_button)) : null,
-    row([t.update_now[0], t.update_now[1] + S.version + (say ? '. ' + say : '')], on ? update_there ? btn(t.update_button, install_update, true) : btn(t.update_look, () => look_for_update(true)) : null),
+    row([t.update_now[0], t.update_now[1] + S.version + (say ? '. ' + say : '')], S.updates === 'off' ? null : update_there && on ? btn(t.whats_new, install_update, true) : btn(t.update_look, () => look_for_update(true))),
     on ? toggle(t.update_auto, 'TM_UPDATE_CHECK', true) : null);
 }
 
@@ -111,4 +164,4 @@ pages.install = function () {
   return [head(t.title, `${T.version(S.setup.version).split('\n')[0]}. ${t.sub}`), box, card(t.next, h('pre', {}, t.steps))];
 };
 
-refresh().then(() => { look_for_update(false); links(); take_invitation(); });
+refresh().then(() => { look_for_update(false); links(); take_invitation(); tell_reports(); });

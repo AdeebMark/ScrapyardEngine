@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Makes the files of a release: three for the launcher's updates (launcher/update.cpp) and the installer. It uploads nothing.
 
     python tools/make_release.py --new-key                      once: the key the releases are signed with
@@ -6,6 +7,9 @@
                                                                 ScrapyardEngine-Setup.exe, the one file a new player needs,
                                                                 or ScrapyardEngine-<version>-windows-x64.zip, the same to unpack
                                                                 and start; Recomp Launcher takes that one (recomplauncher.json)
+
+The launcher shows the description of each release on GitHub as "What's new" (launcher/ui/extras.js leaves out the downloads and the like). --note is
+what launchers up to 0.2.1 show, and later ones when GitHub's list cannot be read.
 
 Before the first release: put the line --new-key prints, and the address, into launcher/version.h. Every release: the new
 version in launcher/version.h, commit, build the launcher (tools\\dev\\build_launcher.bat), put the kit together (tools/make_kit.py), this, then upload all five files
@@ -16,7 +20,7 @@ Only files git knows are packed, plus the launcher's exe, the kit (kit\\: engine
 import argparse, hashlib, os, re, subprocess, sys, zipfile
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 KEY = os.path.join(os.path.expanduser('~'), '.scrapyard', 'update_key.pem')
-LEAVE_OUT = re.compile(r'^(CLAUDE\.md|\.claude/|\.github/|\.vscode/|launcher/tests/|server/|docs/online\.md$)')
+LEAVE_OUT = re.compile(r'^(CLAUDE\.md|docs/notes/|\.claude/|\.github/|\.vscode/|launcher/tests/|server/|docs/online\.md$)')
 GAME_ENDS = ('.elf', '.self', '.sprx', '.bin', '.iso', '.psarc', '.rtt', '.dram', '.vram', '.ngp', '.hkx', '.edat', '.rap', '.trp', '.pkg', '.ltn', '.gfx', '.pam', '.dds', '.pem')
 GAME_FOLDERS = ('input/', 'gamedata/', 'meta/', 'scratch/', 'hd/', 'sdk/', 'src/recomp/', 'src/spu_gen/', 'build/')
 PORTABLE = {     # beside the folder engine in the portable zip

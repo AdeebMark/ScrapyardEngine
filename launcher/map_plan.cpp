@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* A map drawn without the game: its scene tree (.ngp), the shapes in it, their pictures (.vram). All numbers in the files are big-endian; an offset counts from its own address.
  *
  * .ngp   +14 the list (type 9) of the scenes; the first is the map. Node types: top of tools/arena_map.py, and

@@ -23,6 +23,8 @@
 #define GUEST_PTR(p, T) ((T)((p) ? (void*)(vm_base + (uint32_t)(uintptr_t)(p)) : (void*)0))
 
 #ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #include <direct.h>
 #include <io.h>
 #define mkdir_p(path) _mkdir(path)
@@ -65,7 +67,12 @@ typedef struct {
     u8                       unlocked[SCE_NP_TROPHY_MAX_NUM_TROPHIES];
     u64                      unlock_time[SCE_NP_TROPHY_MAX_NUM_TROPHIES];
     u32                      total_trophies;
+    const SceNpTrophySet*    set;          /* what the host knows of it, or NULL */
 } TrophyContext;
+
+const SceNpTrophySet* (*sceNpTrophy_set_hook)(const char* commId);
+int  (*sceNpTrophy_allow_hook)(const char* commId, s32 trophyId);
+void (*sceNpTrophy_unlocked_hook)(const char* commId, s32 trophyId);
 
 typedef struct {
     int in_use;
@@ -108,14 +115,16 @@ static void trophy_get_filepath(const SceNpCommunicationId* commId,
 
 static void trophy_save(TrophyContext* ctx)
 {
-    char filepath[1024];
+    char filepath[1024], fresh[1040];
     FILE* fp;
     int first = 1;
 
     trophy_ensure_dir();
     trophy_get_filepath(&ctx->commId, filepath, sizeof(filepath));
 
-    fp = fopen(filepath, "w");
+    /* Whole or not at all: a power cut in the middle must not cost what was unlocked before. */
+    snprintf(fresh, sizeof(fresh), "%s.new", filepath);
+    fp = fopen(fresh, "w");
     if (!fp) {
         printf("[sceNpTrophy] WARNING: Could not save trophies to %s\n",
                filepath);
@@ -132,7 +141,20 @@ static void trophy_save(TrophyContext* ctx)
         }
     }
     fprintf(fp, "\n  ]\n}\n");
-    fclose(fp);
+    int bad = ferror(fp) || fflush(fp);
+#ifdef _WIN32
+    bad |= _commit(_fileno(fp));
+    bad |= fclose(fp);
+    if (bad || !MoveFileExA(fresh, filepath, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) bad = 1;
+#else
+    bad |= fsync(fileno(fp));
+    bad |= fclose(fp);
+    if (bad || rename(fresh, filepath)) bad = 1;
+#endif
+    if (bad) {
+        printf("[sceNpTrophy] WARNING: Could not save trophies to %s\n", filepath);
+        remove(fresh);
+    }
 }
 
 static void trophy_load(TrophyContext* ctx)
@@ -186,6 +208,35 @@ static int trophy_installed(const TrophyContext* ctx)
     if (!fp) return 0;
     fclose(fp);
     return 1;
+}
+
+static u32 trophy_grade(const TrophyContext* ctx, s32 id)
+{
+    return ctx->set ? ctx->set->grade[id] : SCE_NP_TROPHY_GRADE_BRONZE;
+}
+
+/* The platinum trophy that is due: its trophies are all unlocked, and it is not. -1 = none.
+ * On the console the system awards it, never the title. */
+static s32 trophy_platinum_due(const TrophyContext* ctx)
+{
+    if (!ctx->set) return -1;
+    for (u32 p = 0; p < ctx->total_trophies; p++) {
+        if (trophy_grade(ctx, (s32)p) != SCE_NP_TROPHY_GRADE_PLATINUM || ctx->unlocked[p]) continue;
+        u32 needs = 0, has = 0;
+        for (u32 i = 0; i < ctx->total_trophies; i++)
+            if (ctx->set->platinum[i] == (s32)p) { needs++; has += ctx->unlocked[i] != 0; }
+        if (needs && has == needs) return (s32)p;
+    }
+    return -1;
+}
+
+static void trophy_award(TrophyContext* ctx, s32 id)
+{
+    ctx->unlocked[id] = 1;
+    ctx->unlock_time[id] = (u64)time(NULL);
+    printf("[sceNpTrophy] trophy %d of %s unlocked\n", id, ctx->commId.data);
+    trophy_save(ctx);          /* at once */
+    if (sceNpTrophy_unlocked_hook) sceNpTrophy_unlocked_hook(ctx->commId.data, id);
 }
 
 static u32 trophy_count_unlocked(TrophyContext* ctx)
@@ -264,6 +315,13 @@ s32 sceNpTrophyCreateContext(SceNpTrophyContext* context,
             s_contexts[i].in_use = 1;
             s_contexts[i].commId = *commId_h;
             s_contexts[i].total_trophies = SCE_NP_TROPHY_MAX_NUM_TROPHIES;
+            if (sceNpTrophy_set_hook) {
+                char id[sizeof(commId_h->data) + 1] = {0};      /* the title's field need not end in a 0 */
+                memcpy(id, commId_h->data, sizeof(commId_h->data));
+                s_contexts[i].set = sceNpTrophy_set_hook(id);
+                if (s_contexts[i].set && s_contexts[i].set->count && s_contexts[i].set->count < SCE_NP_TROPHY_MAX_NUM_TROPHIES)
+                    s_contexts[i].total_trophies = s_contexts[i].set->count;
+            }
             vm_write32(GUEST_EA(context), (u32)i);
             printf("[sceNpTrophy] CreateContext(commId=\"%s\") -> ctx=%d\n",
                    commId_h->data, i);
@@ -358,6 +416,10 @@ s32 sceNpTrophyRegisterContext(SceNpTrophyContext context,
     if (!trophy_installed(&s_contexts[context]))
         trophy_save(&s_contexts[context]);
 
+    /* the last one it needs came with a version that did not award it */
+    { const s32 due = trophy_platinum_due(&s_contexts[context]);
+      if (due >= 0) trophy_award(&s_contexts[context], due); }
+
     printf("[sceNpTrophy] RegisterContext(ctx=%d, handle=%d, statusCb=0x%08X, "
            "arg=0x%08X) -> loaded saved data\n", context, handle, statusCb, arg);
 
@@ -433,28 +495,31 @@ s32 sceNpTrophyGetGameInfo(SceNpTrophyContext context,
     details = GUEST_PTR(details, SceNpTrophyGameDetails*);
     data = GUEST_PTR(data, SceNpTrophyGameData*);
 
+    const TrophyContext* c = &s_contexts[context];
+    u32 all[5] = {0}, got[5] = {0};
+    for (u32 i = 0; c->set && i < c->total_trophies; i++) {
+        const u32 grade = trophy_grade(c, (s32)i);
+        if (grade > 4) continue;
+        all[grade]++; got[grade] += c->unlocked[i] != 0;
+    }
     if (details) {
         memset(details, 0, sizeof(SceNpTrophyGameDetails));
-        details->numTrophies = 32; /* default trophy set */
-        details->numPlatinum = 1;
-        details->numGold     = 2;
-        details->numSilver   = 8;
-        details->numBronze   = 21;
-        strncpy(details->title, "PS3 Game",
-                SCE_NP_TROPHY_GAME_TITLE_MAX_SIZE - 1);
-        strncpy(details->description, "Trophy set",
-                SCE_NP_TROPHY_GAME_DESC_MAX_SIZE - 1);
+        details->numTrophies = ps3_bswap32(c->total_trophies);
+        details->numPlatinum = ps3_bswap32(all[SCE_NP_TROPHY_GRADE_PLATINUM]);
+        details->numGold     = ps3_bswap32(all[SCE_NP_TROPHY_GRADE_GOLD]);
+        details->numSilver   = ps3_bswap32(all[SCE_NP_TROPHY_GRADE_SILVER]);
+        details->numBronze   = ps3_bswap32(all[SCE_NP_TROPHY_GRADE_BRONZE]);
+        snprintf(details->title, sizeof(details->title), "%s", c->set && c->set->title ? c->set->title : "");
+        snprintf(details->description, sizeof(details->description), "%s", c->set && c->set->about ? c->set->about : "");
     }
 
     if (data) {
         memset(data, 0, sizeof(SceNpTrophyGameData));
-        data->unlockedTrophies = trophy_count_unlocked(&s_contexts[context]);
-        /* Count by grade would require per-trophy grade data;
-         * return conservative estimates */
-        data->unlockedPlatinum = 0;
-        data->unlockedGold     = 0;
-        data->unlockedSilver   = 0;
-        data->unlockedBronze   = data->unlockedTrophies;
+        data->unlockedTrophies = ps3_bswap32(trophy_count_unlocked(&s_contexts[context]));
+        data->unlockedPlatinum = ps3_bswap32(got[SCE_NP_TROPHY_GRADE_PLATINUM]);
+        data->unlockedGold     = ps3_bswap32(got[SCE_NP_TROPHY_GRADE_GOLD]);
+        data->unlockedSilver   = ps3_bswap32(got[SCE_NP_TROPHY_GRADE_SILVER]);
+        data->unlockedBronze   = ps3_bswap32(got[SCE_NP_TROPHY_GRADE_BRONZE]);
     }
 
     printf("[sceNpTrophy] GetGameInfo(ctx=%d)\n", context);
@@ -484,22 +549,24 @@ s32 sceNpTrophyGetTrophyInfo(SceNpTrophyContext context,
     details = GUEST_PTR(details, SceNpTrophyDetails*);
     data = GUEST_PTR(data, SceNpTrophyData*);
 
+    const TrophyContext* c = &s_contexts[context];
+    const SceNpTrophySet* set = c->set;
     if (details) {
         memset(details, 0, sizeof(SceNpTrophyDetails));
-        details->trophyId = (u32)trophyId;
-        details->trophyGrade = SCE_NP_TROPHY_GRADE_BRONZE;
-        snprintf(details->name, SCE_NP_TROPHY_NAME_MAX_SIZE,
-                 "Trophy %d", trophyId);
-        snprintf(details->description, SCE_NP_TROPHY_DESC_MAX_SIZE,
-                 "Trophy #%d description", trophyId);
-        details->hidden = 0;
+        details->trophyId = ps3_bswap32((u32)trophyId);
+        details->trophyGrade = ps3_bswap32(trophy_grade(c, trophyId));
+        if (set && set->name[trophyId]) snprintf(details->name, sizeof(details->name), "%s", set->name[trophyId]);
+        else snprintf(details->name, sizeof(details->name), "Trophy %d", trophyId);
+        if (set && set->detail[trophyId]) snprintf(details->description, sizeof(details->description), "%s", set->detail[trophyId]);
+        details->hidden = set ? set->hidden[trophyId] : 0;
     }
 
     if (data) {
         memset(data, 0, sizeof(SceNpTrophyData));
-        data->trophyId = (u32)trophyId;
-        data->unlocked = s_contexts[context].unlocked[trophyId];
-        data->timestamp = s_contexts[context].unlock_time[trophyId];
+        data->trophyId = ps3_bswap32((u32)trophyId);
+        data->unlocked = c->unlocked[trophyId];
+        /* a CellRtcTick: microseconds since the first day of the year 1 */
+        if (c->unlocked[trophyId]) data->timestamp = ps3_bswap64((c->unlock_time[trophyId] + 62135596800ull) * 1000000ull);
     }
 
     return CELL_OK;
@@ -528,24 +595,22 @@ s32 sceNpTrophyUnlockTrophy(SceNpTrophyContext context,
     if (s_contexts[context].unlocked[trophyId])
         return SCE_NP_TROPHY_ERROR_ALREADY_UNLOCKED;
 
-    /* Unlock the trophy */
-    s_contexts[context].unlocked[trophyId] = 1;
-    s_contexts[context].unlock_time[trophyId] = (u64)time(NULL);
+    /* The system awards it, not the title. */
+    if (trophy_grade(&s_contexts[context], trophyId) == SCE_NP_TROPHY_GRADE_PLATINUM)
+        return SCE_NP_TROPHY_ERROR_PLATINUM_CANNOT_UNLOCK;
 
-    printf("************************************************************\n");
-    printf("*  TROPHY UNLOCKED!  Trophy #%d                            \n",
-           trophyId);
-    printf("*  Context: %d  CommId: %s                                 \n",
-           context, s_contexts[context].commId.data);
-    printf("************************************************************\n");
-
-    /* Save immediately */
-    trophy_save(&s_contexts[context]);
-
-    /* Check if all non-platinum trophies are unlocked -> platinum */
-    if (platinumId) {
+    if (platinumId)
         vm_write32((u32)(uintptr_t)platinumId, (u32)SCE_NP_TROPHY_INVALID_TROPHY_ID);
-        /* Simplified: don't auto-award platinum without grade info */
+    if (sceNpTrophy_allow_hook && !sceNpTrophy_allow_hook(s_contexts[context].commId.data, trophyId)) {
+        printf("[sceNpTrophy] trophy %d is not awarded now\n", trophyId);
+        return CELL_OK;
+    }
+
+    trophy_award(&s_contexts[context], trophyId);
+    const s32 platinum = trophy_platinum_due(&s_contexts[context]);
+    if (platinum >= 0) {
+        trophy_award(&s_contexts[context], platinum);
+        if (platinumId) vm_write32((u32)(uintptr_t)platinumId, (u32)platinum);
     }
 
     return CELL_OK;
@@ -614,5 +679,15 @@ s32 sceNpTrophyGetGameProgress(SceNpTrophyContext context,
 
     printf("[sceNpTrophy] GetGameProgress(ctx=%d) -> %d%%\n",
            context, pct);
+    return CELL_OK;
+}
+
+/* Nothing here takes long enough to be broken off. */
+s32 sceNpTrophyAbortHandle(SceNpTrophyHandle handle)
+{
+    if (!s_trophy_initialized)
+        return SCE_NP_TROPHY_ERROR_NOT_INITIALIZED;
+    if (handle <= 0 || handle > SCE_NP_TROPHY_MAX_HANDLES || !s_handles[handle].in_use)
+        return SCE_NP_TROPHY_ERROR_INVALID_HANDLE;
     return CELL_OK;
 }

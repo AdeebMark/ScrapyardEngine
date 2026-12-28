@@ -1,4 +1,5 @@
 @echo off
+rem Copyright 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord https://discord.gg/f2k4etQpSM, see LICENSE-SCRAPYARD.md
 rem Build the ps3recomp runtime (..\ps3recomp next to this repo) with clang-cl + Ninja.
 rem Usage: tools\dev\build_runtime.bat [extra cmake args]
 rem Profile-guided like build_game.bat: AUTO = with build\pgo\ppu.profdata if present, GEN = record one, OFF.

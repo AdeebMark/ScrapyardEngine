@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* AC-3 (A/52) decoder for the sound of the story videos.
  *
  * Written from the public specification, ETSI TS 102 366 v1.2.1 (clause numbers

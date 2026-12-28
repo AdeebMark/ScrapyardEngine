@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Every place that adds, takes off or multiplies by a constant that is the length of a frame at 30 or 60 (0.030-0.0345, 0.016-0.0168) or
 the rate itself (30, 60 with --rates): rate_const.py [--rates]. The title wrote some of its clocks with such a number instead of the frame's time.
 Finds constants loaded with lis / addi / lfs in one function, in the order of the code. Needs input/EBOOT.elf, meta/uk_xref.json."""

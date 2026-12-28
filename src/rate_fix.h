@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Any number of frames a second, at the pace of 30. The title looks at its clocks once a frame: at the PS3's 30 frames
  * a pause of 0.12 s between two shots therefore lasted 4 whole frames, 0.133 s, and with shorter frames it ends earlier.
  * Other code takes a share of the way to a target, or a fixed step, once a frame: twice as much in a second at 60.

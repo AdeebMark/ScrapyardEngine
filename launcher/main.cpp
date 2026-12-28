@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Scrapyard Engine launcher: one window with the pages of launcher/ui (inside the exe) in Windows' own web view.
  * A page asks with "id \x1f command \x1f arguments"; the answer is {"id":..,"ok":..} or {"id":..,"error":".."}.
  * SCRAPYARD_LAUNCHER_DEV=<folder>: take the pages from there instead and allow the developer tools. */
@@ -49,7 +49,7 @@ static HRESULT on_request(ICoreWebView2*, ICoreWebView2WebResourceRequestedEvent
 {
     ComPtr<ICoreWebView2WebResourceRequest> q; a->get_Request(&q); LPWSTR u = nullptr; q->get_Uri(&u); std::wstring url = u ? u : L""; CoTaskMemFree(u);
     std::vector<char> d; std::wstring n; bool ok = false;
-    if (!url.compare(0, wcslen(HOST), HOST)) { n = url.substr(wcslen(HOST)); n = n.substr(0, n.find_first_of(L"?#")); ok = n.compare(0, 5, L"plan/") ? page_file(n, d) : backend::plan_file(n.substr(5), d); }
+    if (!url.compare(0, wcslen(HOST), HOST)) { n = url.substr(wcslen(HOST)); n = n.substr(0, n.find_first_of(L"?#")); ok = !n.compare(0, 5, L"plan/") ? backend::plan_file(n.substr(5), d) : !n.compare(0, 7, L"trophy/") ? backend::trophy_file(n.substr(7), d) : page_file(n, d); }
     ComPtr<IStream> s; s.Attach(SHCreateMemStream((const BYTE*)d.data(), (UINT)d.size())); ComPtr<ICoreWebView2WebResourceResponse> r;
     s_env->CreateWebResourceResponse(ok ? s.Get() : nullptr, ok ? 200 : 404, ok ? L"OK" : L"Not found", (std::wstring(L"Content-Type: ") + type_of(n) + L"\r\nCache-Control: no-store").c_str(), &r);
     return a->put_Response(r.Get());
@@ -98,6 +98,7 @@ static std::string run(const std::vector<std::string>& a)
     if (c == "set") return backend::set(arg(0), arg(1));
     if (c == "play") return backend::play();
     if (c == "saves") return backend::saves();
+    if (c == "trophies") return backend::trophies();
     if (c == "records") return backend::records();
     if (c == "save_keep") return backend::save_keep(arg(0));
     if (c == "save_use") return backend::save_use(arg(0));
@@ -105,6 +106,24 @@ static std::string run(const std::vector<std::string>& a)
     if (c == "save_unlock") return backend::save_unlock();
     if (c == "save_undo") return backend::save_undo();
     if (c == "save_import") { const fs::path p = given(0) ? fs::path(wide(arg(0))) : pick(true, L"Choose the folder of a save (BCES01400-FIXED-)"); return p.empty() ? "null" : backend::save_import(p); }
+    if (c == "bench") return backend::bench();
+    if (c == "bench_start") return backend::bench_start();
+    if (c == "bench_plan") return backend::bench_plans(arg(0), atof(arg(1).c_str()));
+    if (c == "bench_apply") return backend::bench_apply(arg(0), atof(arg(1).c_str()), arg(2));
+    if (c == "bench_words") return jstr(backend::bench_words(arg(0)));
+    if (c == "bench_copy") { copy_text(backend::bench_words(arg(0))); return "true"; }
+    if (c == "bench_save") { const std::string t = backend::bench_words(arg(0)); const fs::path p = given(1) ? fs::path(wide(arg(1))) : pick_new(L"Save the result", L"benchmark-" + wide(arg(0)) + L".txt", L"Text (*.txt)", L"*.txt"); if (p.empty()) return "null"; backend::write_whole(p, t); return "true"; }
+    if (c == "bench_delete") return backend::bench_delete(arg(0));
+    if (c == "profiles") return backend::profiles();
+    if (c == "profile_save") return backend::profile_save(arg(0), arg(1) == "over");
+    if (c == "profile_rename") return backend::profile_rename(arg(0), arg(1));
+    if (c == "profile_delete") return backend::profile_delete(arg(0));
+    if (c == "profile_text") return backend::profile_text(arg(0));
+    if (c == "profile_look") return backend::profile_look(arg(0));
+    if (c == "profile_add") return backend::profile_add(arg(0));
+    if (c == "profile_use") return backend::profile_use(arg(0), arg(1));
+    if (c == "profile_export") { const fs::path p = given(1) ? fs::path(wide(arg(1))) : pick_new(L"Save the profile", wide(arg(0)) + L".syprofile", L"Profile of settings (*.syprofile)", L"*.syprofile"); if (p.empty()) return "null"; backend::profile_export(arg(0), p); return "true"; }
+    if (c == "profile_file") { const fs::path p = given(0) ? fs::path(wide(arg(0))) : pick(false, L"Choose a profile", L"Profile of settings (*.syprofile)", L"*.syprofile"); return p.empty() ? "null" : backend::profile_file(p); }
     if (c == "crosshairs") return backend::crosshairs();
     if (c == "crosshair_save") return backend::crosshair_save(arg(0), arg(1), arg(2) == "new");
     if (c == "crosshair_delete") return backend::crosshair_delete(arg(0));
@@ -134,6 +153,11 @@ static std::string run(const std::vector<std::string>& a)
     if (c == "invited") { std::lock_guard g(s_join_lock); const std::string n = s_join; s_join.clear(); return jstr(n); }
     if (c == "copy") { copy_text(arg(0)); return "true"; }
     if (c == "report") return backend::report(arg(0));
+    if (c == "made_report") return backend::made_report();
+    if (c == "report_copy") { copy_file(backend::report_path(arg(0))); return "true"; }
+    if (c == "report_show") { const fs::path p = backend::report_path(arg(0)); if ((INT_PTR)ShellExecuteW(s_wnd, nullptr, L"explorer.exe", (L"/select,\"" + p.wstring() + L"\"").c_str(), nullptr, SW_SHOWNORMAL) <= 32) throw Error("Windows could not open it."); return "true"; }
+    if (c == "discord") { if ((INT_PTR)ShellExecuteW(s_wnd, L"open", L"https://discord.gg/f2k4etQpSM", nullptr, nullptr, SW_SHOWNORMAL) <= 32) throw Error("Windows could not open it."); return "true"; }
+    if (c == "test_crash" && !s_dev.empty()) *(volatile int*)16 = 1;
     if (c == "setup_folder") { const fs::path p = given(0) ? fs::path(wide(arg(0))) : pick(true, L"Choose a folder for Scrapyard Engine"); return p.empty() ? "null" : backend::setup_folder(!given(0) && _wcsicmp(p.filename().c_str(), L"ScrapyardEngine") ? p / L"ScrapyardEngine" : p); }
     if (c == "setup_install") { backend::setup_install(wide(arg(0)), arg(1) == "1"); PostMessageW(s_wnd, WM_AGAIN, 0, 0); return "true"; }
     if (c == "update_check") return backend::update_check();
@@ -168,9 +192,10 @@ static HRESULT on_message(ICoreWebView2*, ICoreWebView2WebMessageReceivedEventAr
 
 /* ---- the web view ------------------------------------------------------------------------------------------------------------ */
 static void fit() { if (s_ctl) { RECT r; GetClientRect(s_wnd, &r); s_ctl->put_Bounds(r); } }
+static void no_window(const wchar_t* why);
 static HRESULT on_view(HRESULT hr, ICoreWebView2Controller* c)
 {
-    if (FAILED(hr) || !c) { say(L"The window's web view did not start."); PostQuitMessage(1); return S_OK; }
+    if (FAILED(hr) || !c) { no_window(L"The window's web view did not start."); PostQuitMessage(1); return S_OK; }
     s_ctl = c; s_ctl->get_CoreWebView2(&s_web);
     ComPtr<ICoreWebView2Controller2> c2; if (SUCCEEDED(s_ctl.As(&c2))) c2->put_DefaultBackgroundColor({ 255, 13, 15, 17 });
     ComPtr<ICoreWebView2Settings> s; s_web->get_Settings(&s); const BOOL dev = !s_dev.empty();
@@ -190,11 +215,19 @@ static HRESULT on_view(HRESULT hr, ICoreWebView2Controller* c)
     return S_OK;
 }
 
+/* This program itself: where it crashed is written down, and at the next start the player gets a report (backend::look_back). */
+static LONG WINAPI on_crash(EXCEPTION_POINTERS* e) { char b[40]; snprintf(b, sizeof b, "crash 0x%08lX", e->ExceptionRecord->ExceptionCode); backend::crashed(b, e->ExceptionRecord->ExceptionAddress); return EXCEPTION_EXECUTE_HANDLER; }
+static void no_window(const wchar_t* why)      /* no page can say it: made at once */
+{
+    std::wstring t = why; try { const std::string f = backend::report("(This report was made by itself.) " + utf8(why)); t += L"\n\nThe report is ready, nothing was sent:\n" + (backend::root() / L"reports" / wide(f.substr(1, f.size() - 2))).wstring() + L"\n\nPlease put it into bug-tracker on our Discord: discord.gg/f2k4etQpSM"; } catch (const std::exception&) {} say(t.c_str());
+}
 /* The game starts: out of its way. The game is over: back again, with how it ended. */
 static void watch_game()
 {
-    unsigned long code = 0; const bool on = backend::running(&code); if (on == s_game_on) return;
-    s_game_on = on; send("{\"event\":\"game\",\"running\":" + std::string(on ? "true" : "false") + ",\"code\":" + std::to_string(code) + "}");
+    static unsigned long long since; unsigned long code = 0; const bool on = backend::running(&code);
+    if (on && s_game_on && GetTickCount64() - since < 130000) { static unsigned long long asked; if (GetTickCount64() - asked > 5000) { asked = GetTickCount64(); std::thread([ms = GetTickCount64() - since] { backend::game_goes_on(ms); }).detach(); } }
+    if (on == s_game_on) return;
+    s_game_on = on; since = GetTickCount64(); if (!on) std::thread([code] { backend::game_over(code); }).detach(); send("{\"event\":\"game\",\"running\":" + std::string(on ? "true" : "false") + ",\"code\":" + std::to_string(code) + "}");
     if (on && s_dev.empty()) ShowWindow(s_wnd, SW_SHOWMINNOACTIVE); else if (IsIconic(s_wnd)) ShowWindow(s_wnd, SW_RESTORE);
 }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -207,8 +240,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_GETMINMAXINFO: { const int d = (int)GetDpiForWindow(h); ((MINMAXINFO*)l)->ptMinTrackSize = { MulDiv(1000, d, 96), MulDiv(600, d, 96) }; return 0; }
     case WM_COPYDATA: { const COPYDATASTRUCT* d = (COPYDATASTRUCT*)l; if (!d || d->dwData != 0x4A4F494E || d->cbData > 200) return 0;
         const std::string n = backend::invited(std::string((const char*)d->lpData, d->cbData)); if (n.empty()) return 0; { std::lock_guard g(s_join_lock); s_join = n; } send("{\"event\":\"invited\"}"); return TRUE; }
-    case WM_TIMER: if (static int turn; ++turn % 20 == 0) std::thread([] { try { backend::online_results(); } catch (const std::exception&) {} }).detach();
-        watch_game(); if (backend::job_news()) send("{\"event\":\"job\",\"job\":" + backend::job() + "}"); return 0;
+    case WM_TIMER: { static int beat; if (++beat % 4 == 0 && backend::trophy_news()) send("{\"event\":\"trophies\"}"); }
+        if (static int turn; ++turn % 20 == 0) std::thread([] { try { backend::online_results(); } catch (const std::exception&) {} }).detach();
+        watch_game(); if (backend::report_waiting()) { if (IsIconic(s_wnd)) ShowWindow(s_wnd, SW_RESTORE); send("{\"event\":\"report\"}"); } if (backend::bench_news()) send("{\"event\":\"bench\"}"); if (backend::job_news()) send("{\"event\":\"job\",\"job\":" + backend::job() + "}"); return 0;
     case WM_ANSWER: { std::string* s = (std::string*)l; send(*s); delete s; return 0; }
     case WM_SHOWUP: if (IsIconic(h)) ShowWindow(h, SW_RESTORE); SetForegroundWindow(h); return 0;
     case WM_AGAIN: {       /* the new launcher waits for this one to end */
@@ -224,14 +258,14 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
 }
 
 /* --prepare --game=<image or folder> [--rpcs3] [--eboot=<EBOOT.elf>] [--dlss --accept-nvidia-license] [--fsr] [--xess]: sets the game up;  --play: starts it and
- * waits for its end. Both without a window and without a question; what they say goes to whoever started this program. */
+ * waits for its end (with --launcher, a choice in another launcher's settings: opens our window instead). Both without a window and without a question; what they say goes to whoever started this program. */
 static int without_window(int& code)
 {
-    int n = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n); bool prepare = false, play = false, agreed = false; std::string game, eboot; std::vector<std::string> more;
+    int n = 0; LPWSTR* a = CommandLineToArgvW(GetCommandLineW(), &n); bool prepare = false, play = false, agreed = false, window = false; std::string game, eboot; std::vector<std::string> more;
     for (int i = 1; a && i < n; i++) { const std::wstring v = a[i];
-        if (v == L"--prepare") prepare = true; else if (v == L"--play") play = true; else if (!v.compare(0, 7, L"--game=")) game = utf8(v.substr(7)); else if (!v.compare(0, 8, L"--eboot=")) eboot = utf8(v.substr(8));
+        if (v == L"--prepare") prepare = true; else if (v == L"--launcher") window = true; else if (v == L"--play") play = true; else if (!v.compare(0, 7, L"--game=")) game = utf8(v.substr(7)); else if (!v.compare(0, 8, L"--eboot=")) eboot = utf8(v.substr(8));
         else if (v == L"--accept-nvidia-license") agreed = true; else if (v == L"--rpcs3" || v == L"--dlss" || v == L"--fsr" || v == L"--xess") more.push_back(utf8(v.substr(2))); }
-    LocalFree(a); if (!prepare && !play) return 0;
+    LocalFree(a); if (!prepare && (!play || window)) return 0;
     const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE); auto say = [&](const std::string& s) { DWORD w; const std::string l = s + "\n"; if (out && out != INVALID_HANDLE_VALUE) WriteFile(out, l.data(), (DWORD)l.size(), &w, nullptr); };
     backend::init(); if (!agreed && std::erase(more, "dlss")) say("DLSS was left out: NVIDIA's licence was not accepted.");
     code = prepare ? backend::prepare(game, eboot, more, say) : backend::play_and_wait(say); return 1;
@@ -242,12 +276,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int)
     if (int code = 0; without_window(code)) ExitProcess((UINT)code);
     if (!wcsncmp(line, L"/after ", 7)) if (HANDLE old = OpenProcess(SYNCHRONIZE, FALSE, wcstoul(line + 7, nullptr, 10))) { WaitForSingleObject(old, 15000); CloseHandle(old); }
     std::string join; if (!wcsncmp(line, L"/join ", 6)) { std::wstring l = line + 6; std::erase(l, L'"'); join = l.size() < 200 ? backend::invited(utf8(l)) : ""; }
+    { wchar_t d[1024]; const DWORD n = GetEnvironmentVariableW(L"SCRAPYARD_LAUNCHER_DEV", d, 1024); if (n && n < 1024) s_dev = d; }
     CreateMutexW(nullptr, TRUE, L"ScrapyardEngineLauncher");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) { if (HWND h = FindWindowW(CLASS, nullptr)) { DWORD p; GetWindowThreadProcessId(h, &p); AllowSetForegroundWindow(p); PostMessageW(h, WM_SHOWUP, 0, 0); if (!join.empty()) { COPYDATASTRUCT d = { 0x4A4F494E, (DWORD)join.size(), join.data() }; DWORD_PTR r; SendMessageTimeoutW(h, WM_COPYDATA, 0, (LPARAM)&d, SMTO_ABORTIFHUNG, 3000, &r); } } return 0; }
+    if (s_dev.empty() && GetLastError() == ERROR_ALREADY_EXISTS) {      /* one window; the pages being tried may stand beside it */ if (HWND h = FindWindowW(CLASS, nullptr)) { DWORD p; GetWindowThreadProcessId(h, &p); AllowSetForegroundWindow(p); PostMessageW(h, WM_SHOWUP, 0, 0); if (!join.empty()) { COPYDATASTRUCT d = { 0x4A4F494E, (DWORD)join.size(), join.data() }; DWORD_PTR r; SendMessageTimeoutW(h, WM_COPYDATA, 0, (LPARAM)&d, SMTO_ABORTIFHUNG, 3000, &r); } } return 0; }
     s_join = join; if (FAILED(OleInitialize(nullptr))) return 1;
     SetCurrentProcessExplicitAppUserModelID(L"ScrapyardEngine.Launcher");
-    { wchar_t d[1024]; const DWORD n = GetEnvironmentVariableW(L"SCRAPYARD_LAUNCHER_DEV", d, 1024); if (n && n < 1024) s_dev = d; }
-    backend::init();
+    backend::init(); if (backend::setup_info() == "null") { SetUnhandledExceptionFilter(on_crash); std::set_terminate([] { backend::crashed("terminate", nullptr); TerminateProcess(GetCurrentProcess(), 3); }); std::thread([] { try { backend::look_back(); } catch (const std::exception&) {} }).detach(); }
     if (!s_dev.empty()) { wchar_t t[256]; const DWORD n = GetEnvironmentVariableW(L"SCRAPYARD_ACCOUNT_TEST", t, 256); if (n && n < 256) { const std::string v = utf8(t); const size_t a = v.find(' '), b = v.rfind(' '); if (a != b) backend::account_test(v.substr(0, a), atoi(v.c_str() + a), v.substr(b + 1)); } }      /* host port certificate */
     WNDCLASSEXW c = { sizeof c }; c.lpfnWndProc = proc; c.hInstance = inst; c.lpszClassName = CLASS; c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     c.hIcon = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, 256, 256, 0); c.hIconSm = (HICON)LoadImageW(inst, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0);
@@ -264,7 +298,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int)
     PWSTR ad = nullptr; std::wstring data; if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &ad))) data = std::wstring(ad) + L"\\ScrapyardEngine\\launcher"; CoTaskMemFree(ad);
     { wchar_t d[MAX_PATH * 2]; const DWORD n = GetEnvironmentVariableW(L"RECOMPLAUNCHER_DATA", d, MAX_PATH * 2); if (n && n < MAX_PATH * 2) data = std::wstring(d) + L"\\cache\\window"; }      /* it wants everything in the game's folder */
     const HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, data.c_str(), nullptr, Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([](HRESULT r, ICoreWebView2Environment* e) -> HRESULT {
-        if (FAILED(r) || !e) { say(L"The window's web view did not start."); PostQuitMessage(1); return S_OK; }
+        if (FAILED(r) || !e) { no_window(L"The window's web view did not start."); PostQuitMessage(1); return S_OK; }
         s_env = e; return e->CreateCoreWebView2Controller(s_wnd, Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(on_view).Get()); }).Get());
     if (FAILED(hr)) { say(L"Microsoft Edge WebView2 is missing. It is part of Windows 11; for Windows 10 it can be downloaded from Microsoft."); return 1; }
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }

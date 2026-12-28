@@ -28,7 +28,7 @@ spu/
 src/recomp/
 src/spu_gen/
 
-# --- The new cars: made from the player's own pack and disc (tools/newcars_setup.py) ---
+# --- Vehicle files made from the game or from a pack: never here ---
 /newcars/
 newcars.pack
 

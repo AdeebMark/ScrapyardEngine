@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Where a place of another build of the game is in ours: both programs are laid beside each other, instruction by instruction.
 
   python tools/dev/match_elf.py <other.elf> <ours.elf> <addresses.json> <out.json>

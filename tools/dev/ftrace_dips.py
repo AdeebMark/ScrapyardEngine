@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Where the slow frames of a long PS3_FTRACE recording come from: ftrace_dips.py <file> [first s] [last s]
 
 Groups frames (flip request to flip request) by length and prints, per group,

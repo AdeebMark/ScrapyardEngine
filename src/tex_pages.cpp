@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The title's pager of detailed textures (TexPageMgr, func_003BF560, once a frame): 28 MB of video memory kept packed.
  * State (+0x6A58): 2 choose, 3 mark what goes, 4 move the rest together, 5 load.
  *

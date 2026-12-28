@@ -1,4 +1,5 @@
 @echo off
+rem Copyright 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord https://discord.gg/f2k4etQpSM, see LICENSE-SCRAPYARD.md
 rem The engine alone, for the download (src\code_link.h): build_engine\twistedmetal.exe. No game code in it. Then: python tools\make_kit.py
 rem Needs a translated game once (src\recomp\ppu_recomp.h) for its declarations.
 set PATH=C:\Program Files (x86)\Microsoft Visual Studio\Installer;%PATH%

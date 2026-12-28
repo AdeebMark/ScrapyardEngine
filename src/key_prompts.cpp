@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Button prompts that follow the device in use: the PS3 symbols while a
  * controller plays, the keyboard's own keys (SPACE for cross and so on) while
  * the keyboard does. TM_KEY_PROMPTS=pad or kb pins one of them, =flip swaps
@@ -56,14 +57,10 @@ extern "C" int cellPad_has_motion(uint32_t port);
 extern "C" const char* (*g_ppu_fs_override_hook)(const char* guest_path);
 extern "C" int tm_inflate(uint8_t* out, uint32_t out_cap, const uint8_t* src, uint32_t src_len);
 
+extern "C" volatile int g_tm_exit_row = 0;      /* the main menu has a button for EXIT (main_menu.cpp) */
 extern "C" int tm_menu_mouse_on(void);      /* src/menu_mouse.cpp */
 extern "C" void tm_menu_mouse_init(void);
 
-#if defined(TM_TITLE_BCES01400)
-void tm_newcars_movie(std::vector<uint8_t>& movie);      /* src/newcars: names and pictures of the new cars */
-#else
-static void tm_newcars_movie(std::vector<uint8_t>&) {}
-#endif
 namespace {
 
 typedef std::vector<uint8_t> Bytes;
@@ -638,6 +635,49 @@ void add_layout_reporter(Bytes& o)
     tag(o, 26, place(60000, id));
 }
 
+bool s_exit_row;                /* patch_movie: this copy has it */
+/* ---- 1c. EXIT, a fifth row of the main menu (main_menu.cpp) ------------- */
+
+/* A placement's matrix moved down by `down` twips; false = not as expected. end: where the matrix ends. */
+bool lower(Bytes& body, int down, size_t* end = nullptr)
+{
+    size_t bit = (3 + (body[0] & 2 ? 2 : 0)) * 8;
+    const auto get = [&](int n) { uint32_t v = 0; for (; n > 0; n--, bit++) v = v << 1 | (bit / 8 < body.size() ? body[bit / 8] >> (7 - bit % 8) & 1u : 0u); return v; };
+    for (int i = 0; i < 2; i++) if (get(1)) { const int n = (int)get(5); bit += 2 * (size_t)n; }
+    const int n = (int)get(5); bit += n; const size_t at = bit; if (n < 2 || (at + n + 7) / 8 > body.size()) return false;
+    if (end) *end = (at + n + 7) / 8;
+    int v = (int)get(n); if (v >> (n - 1)) v -= 1 << n;
+    v += down; if (v >= 1 << (n - 1) || v < -(1 << (n - 1))) return false;
+    for (int i = 0; i < n; i++) { uint8_t& b = body[(at + i) / 8]; const uint8_t m = (uint8_t)(0x80 >> (at + i) % 8); b = (uint8_t)(v >> (n - 1 - i) & 1 ? b | m : b & ~m); }
+    return true;
+}
+/* The page: every placement of btn3 (depth 22) once more, a row lower, as btn4 at a depth nothing uses. */
+bool exit_row(const Bytes& in, Bytes& out)
+{
+    constexpr uint8_t BTN3 = 22, OURS = 20; constexpr int ROW = 757; int made = 0; TagRef k;
+    out.assign(in.begin(), in.begin() + 4);
+    for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
+        out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len);
+        if (k.code != 26 || k.len < 8 || in[k.body + 2]) continue;
+        if (in[k.body + 1] == OURS) return false;
+        if (in[k.body + 1] != BTN3) continue;
+        Bytes b(in.begin() + k.body, in.begin() + k.body + k.len); b[1] = OURS;
+        if (!(b[0] & 4) || !lower(b, ROW)) return false;
+        if (b[0] & 32) { if (b.size() < 6 || memcmp(&b[b.size() - 5], "btn3", 5)) return false; b[b.size() - 2] = '4'; }
+        tag(out, 26, b); made++;
+    }
+    return made == 3;      /* outside the picture, in it, outside again */
+}
+/* The sprite that stands in the movie under this name. */
+uint32_t sprite_named(const Bytes& b, uint32_t first, const char* name)
+{
+    const size_t n = strlen(name) + 1; TagRef t;
+    for (uint32_t p = first; next_tag(b, p, (uint32_t)b.size(), t); p = t.body + t.len)
+        if (t.code == 26 && t.len > n + 5 && (b[t.body] & 34) == 34 && !memcmp(&b[t.body + t.len - n], name, n)) {      /* not StoryMainMenu: the name begins right behind the matrix */
+            Bytes one(b.begin() + t.body, b.begin() + t.body + t.len); size_t at = 0; if (lower(one, 0, &at) && at == t.len - n) return b[t.body + 3] | b[t.body + 4] << 8; }
+    return ~0u;
+}
+
 bool patch_movie(const Bytes& in, Bytes& out, bool keyboard)
 {
     if (in.size() < 16 || memcmp(in.data(), "CFX\x08", 4)) return false;
@@ -646,7 +686,6 @@ bool patch_movie(const Bytes& in, Bytes& out, bool keyboard)
     if (len < 64 || len > 64u << 20) return false;
     Bytes b(len - 8);
     if (tm_inflate(b.data(), (uint32_t)b.size(), &in[8], (uint32_t)in.size() - 8) != (int)b.size()) return false;
-    { Bytes whole(in.begin(), in.begin() + 8); append(whole, b); tm_newcars_movie(whole); b.assign(whole.begin() + 8, whole.end()); }      /* first: our own changes know its result */
     const uint32_t first = (5 + (b[0] >> 3) * 4 + 7) / 8 + 4;
     Bytes o(b.begin(), b.begin() + first);
     s_scripts = 0;
@@ -663,12 +702,14 @@ bool patch_movie(const Bytes& in, Bytes& out, bool keyboard)
         if (f) shapes[f - FACES] = t;
     }
     for (const TagRef& s : shapes) if (faces && !s.len) return false;
+    const uint32_t menu = sprite_named(b, first, "MainMenu"); s_exit_row = false;
     for (p = first; next_tag(b, p, (uint32_t)b.size(), t); p = t.body + t.len) {
         const uint32_t id = t.len >= 2 ? (uint32_t)(b[t.body] | b[t.body + 1] << 8) : 0;
         const bool shape = t.code == 83 || t.code == 22 || t.code == 32 || t.code == 11;
         const Face* f = shape && faces ? face_of(id) : nullptr;
         if (t.code == 1 && !reporter) { add_layout_reporter(o); reporter = true; }
         if (t.code == 1 && !watcher) { add_watcher(o, keyboard); watcher = true; }
+        if (Bytes page; t.code == 39 && id == menu && exit_row(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { tag(o, 39, page); s_exit_row = true; continue; }      /* no button of a controller stands in it */
         if (f)                 { add_button(o, b, t, *f, keyboard, shapes); done++; }
         else if (t.code == 39 && faces) copy_sprite(o, b, t);
         else                   o.insert(o.end(), b.begin() + t.start, b.begin() + t.body + t.len);
@@ -714,6 +755,7 @@ const char* fs_override(const char* guest)
                     path = MoveFileExA(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) ? file : fresh;
             }
         }
+        g_tm_exit_row = !path.empty() && s_exit_row;
         fprintf(stderr, path.empty() ? "[keys] ui.gfx not recognised: menus keep the PS3 buttons\n"
                                      : "[keys] menus: key names added to a copy of ui.gfx\n");
     }
@@ -1396,13 +1438,12 @@ extern "C" uint32_t tm_key_prompt_text(uint32_t ea)
     return alt;
 }
 
-static bool tm_newcars_wanted(void) { const char* e = getenv("TM_NEWCARS"); return e && *e == '1'; }
 /* From main(), before the title starts. */
 extern "C" void tm_key_prompts_init(void)
 {
     tm_menu_mouse_init();
     if (kp_setting() == KP_OFF) {
-        if (tm_menu_mouse_on() || tm_newcars_wanted()) g_ppu_fs_override_hook = fs_override;
+        if (tm_menu_mouse_on()) g_ppu_fs_override_hook = fs_override;
         return;
     }
     name_faces();

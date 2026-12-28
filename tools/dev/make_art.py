@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Draw the pictures of README.md (docs/images/readme) in the launcher's own look.
 
 They are made from the launcher's files (launcher/ui: the yard at night, the steel, the font) by Edge
@@ -175,7 +175,7 @@ def draw(name, port, work):
     img = Image.open(png)
     if name == "dock":      # one file for each button, so that each can be a link
         step = img.width / len(DOCK)
-        parts = [("button_" + n, img.crop((round(i * step), 0, round((i + 1) * step), img.height))) for i, (n, _, _) in enumerate(DOCK)]
+        parts = [("badge_" + n, img.crop((round(i * step), 0, round((i + 1) * step), img.height))) for i, (n, _, _) in enumerate(DOCK)]
     else:
         parts = [(name if name in ("poster", "discord", "roadmap") else "launcher_" + name, img.convert("RGB"))]
     for n, part in parts:

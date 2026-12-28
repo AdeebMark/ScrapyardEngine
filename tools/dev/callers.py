@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 # List direct callers (bl/b) of one or more addresses: callers.py <hex> [<hex>...]
 # Prints the containing function and its first strings (meta/uk_xref.json).
 # Run from the repo root.

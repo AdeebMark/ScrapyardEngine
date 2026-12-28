@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* A design of the launcher's Arena Designer: how a map looks (sun, shade, fog, sky, brightness) and the numbers of the match.
  *
  * TM_ARENA=<name>: arenas\<name>.arena beside the exe, lines of key=value, # for a comment. Keys and limits: LOOK and RULES
@@ -7,7 +8,6 @@
  *     copy, made on this PC when the map loads (arenas\made\);
  *   - the title files its ~1,220 tuning numbers by name, most when it starts, the vehicles' when a match loads (func_001147CC int, 00114800 float, 00114834 byte: registry,
  *     name, where, default). They are set when a map of the design loads and put back when another one does.
- *     (That these can be changed there: Calypso's tm_balance.cpp, MIT, (c) 2026 Calypso contributors.)
  *   - objects, pick-ups and start places of a map (move=, pickup=, start=; arena_map.h) are changed in copies of levels/<map>.psarc and
  *     pts/<map>.pkp, .pts, made when the map is asked for and kept in arenas\made\ until another design is used. Only for a design
  *     of one map, and not in split screen (it has files of its own) or a network game (everybody needs the same map).
@@ -192,7 +192,6 @@ const char* changed_map(const char* guest)
     } catch (const std::exception& e) { fprintf(stderr, "[arena] %s stays as it is: %s\n", file.c_str(), e.what()); failed.insert(out); return nullptr; }
 }
 }
-void tm_newcars_rules(void);      /* src/newcars: the same for the new cars' own numbers */
 namespace {
 const char* serve(const char* guest)
 {
@@ -205,7 +204,7 @@ const char* serve(const char* guest)
     bool fresh; { std::lock_guard<std::mutex> l(s_lock); fresh = s_last != map; s_last = map; }
     const bool story = tm_story_match() != 0, net = story || tm_network_match() != 0;      /* everybody plays by the title's own numbers there */
     if (net && (ours || !s_vars.empty())) { static bool said; if (!said) fprintf(stderr, "[arena] rules off: %s\n", story ? "the story" : "a network game"); said = true; }
-    if (fresh || s_net != net || s_on != (ours && !net)) { { std::lock_guard<std::mutex> l(s_lock); s_net = net; } rules(ours && !net); tm_newcars_rules(); }      /* the archive comes before the .ltn, and the vehicles are made in between */
+    if (fresh || s_net != net || s_on != (ours && !net)) { { std::lock_guard<std::mutex> l(s_lock); s_net = net; } rules(ours && !net); }      /* the archive comes before the .ltn, and the vehicles are made in between */
     if (other || !ltn || (s_mood == -2 && (!ours || !s_design || story))) return other;
     const char* rel = strstr(guest, "PS3_GAME/"); const char* root = getenv("PS3_VFS_ROOT"); if (!rel || !root) return nullptr;
     std::lock_guard<std::mutex> l(s_lock);
@@ -253,7 +252,7 @@ void next_mood()
 
 /* ---- the player's designs in the game's own map selection ---- */
 constexpr const char* MAPS[9] = { "", "city", "canals", "chase", "times", "arena", "suburbs", "park", "rooftops" };      /* by the title's own number */
-constexpr uint32_t NAMES = 0x00F2F3A0u /* the texts of the maps' names, by number, kept after the first look-up (func_0013FC14) */, TEXTS = 0x5FFF0000u /* unused by the title, behind those of key_prompts.cpp */;
+constexpr uint32_t NAMES = 0x00F2F3A0u /* the texts of the maps' names, by number, kept after the first look-up (func_0013FC14) */, TEXTS = 0x5FFF2000u /* unused by the title, behind those of chat.cpp */;
 std::vector<std::string> s_of[9]; std::string s_first /* TM_ARENA */; int s_at, s_pick; bool s_open; uint32_t s_named, s_own_name;
 /* Another design, or none (""), from now on. No map is being loaded: the menu is open. */
 void use(const std::string& name)
@@ -334,14 +333,9 @@ void func_001147CC(ppu_context* ctx) { filed(ctx, 0); func_001147CC_lifted(ctx);
 void func_00114800(ppu_context* ctx) { filed(ctx, 1); func_00114800_lifted(ctx); }
 void func_00114834(ppu_context* ctx) { filed(ctx, 2); func_00114834_lifted(ctx); }
 
-/* What the design of this match makes of a number that the title does not file: the new cars' own (src/newcars). The names are like the title's. */
-float tm_arena_rule(const char* name, float v)
-{
-    const int r = rule_of(name); if (r < 0) return v; std::lock_guard<std::mutex> l(s_lock);
-    return s_on && !s_net && s_rule[r].set ? (float)(v * s_rule[r].v / 100) : v;
-}
 extern "C" void tm_arena_load(void) { next_mood(); editor_loaded(); }      /* a match is loaded (hle_extra.cpp) */
 /* The challenge whose rules are in force on this map, or "". */
+extern "C" int tm_arena_rules(void) { std::lock_guard<std::mutex> l(s_lock); if (!s_on) return 0; for (const Knob& k : s_rule) if (k.set) return 1; return 0; }      /* other numbers than the title's own are in force */
 extern "C" const char* tm_arena_challenge(void) { std::lock_guard<std::mutex> l(s_lock); return s_on && s_design ? s_challenge.c_str() : ""; }
 
 /* What this match looks like and goes by, for its replay: mood=<name>, or the design's lines with ; between them, or "". */
@@ -371,5 +365,4 @@ extern "C" void tm_arena_init(void)
 }
 #else
 extern "C" void tm_arena_init(void) {}
-float tm_arena_rule(const char*, float v) { return v; }
 #endif

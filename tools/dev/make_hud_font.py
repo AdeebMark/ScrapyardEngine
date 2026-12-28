@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """The launcher's font for the performance display: launcher/ui/oswald*.woff2 -> src/hud_font.h.
 make_hud_font.py            Needs fonttools and brotli (pip). Oswald is under the SIL Open Font License
 (docs/licenses/Oswald-OFL.txt); only the signs the display uses are kept."""

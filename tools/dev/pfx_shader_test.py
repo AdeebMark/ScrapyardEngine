@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """The post-FX shaders (ps3recomp libs/video/rsx_postfx_hlsl.h) on a recorded pass, against the SPU result:
 pfx_shader_test.py [capture folder, default meta/pfx]. Record one with drive_match.py --capture and
 TM_GPU_POSTFX=0. Runs steps 0-4, 5-7 and 8-26 as three chains, each from the title's own data, so a difference carries on to the later steps.

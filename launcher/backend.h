@@ -1,9 +1,10 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* What the launcher can do, without any window: settings, saves, the game's files, starting the game.
  * Every function answers with JSON text; a failure is an Error, its text is shown to the player. */
 #pragma once
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -38,6 +39,20 @@ std::string arena_plan(const std::string& map);          /* its pictures from ab
 bool plan_file(const std::wstring& name, std::vector<char>& out);      /* one of these pictures, for the page */
 std::string arena_import(const std::filesystem::path& p);
 void        arena_export(const std::string& name, const std::filesystem::path& to);
+std::string trophies();                                  /* the title's own set (src/trophy_set.h) with what is unlocked; a hidden one that is locked comes without its words */
+bool trophy_file(const std::wstring& name, std::vector<char>& out);      /* <id>.png, out of the player's own file */
+bool trophy_news();                                      /* has what is unlocked changed since the last question? */
+/* Profiles of settings (profiles.cpp): each is a line of text, SYP1:..., which is also the code to share. */
+std::string profiles();
+std::string profile_save(const std::string& name, bool over);      /* the settings as they are */
+std::string profile_rename(const std::string& name, const std::string& to);
+std::string profile_delete(const std::string& name);
+std::string profile_text(const std::string& name);
+std::string profile_look(const std::string& code);       /* what it would change; throws when anything in it is not right */
+std::string profile_add(const std::string& code);        /* into the list; answers with its name there */
+std::string profile_use(const std::string& code, const std::string& groups);     /* groups: graphics,controls,hud,performance; what was there is kept as "Settings before" */
+void        profile_export(const std::string& name, const std::filesystem::path& to);
+std::string profile_file(const std::filesystem::path& from);
 std::string records();                                   /* finished story events and their times */
 std::string replays();                                   /* the recorded matches (src/replay_file.cpp) */
 std::string replay_play(const std::string& name, bool kept);
@@ -50,6 +65,16 @@ std::string mods();                                      /* the folders in mods\
 std::string mod_install(const std::filesystem::path& zip);
 std::string mod_delete(const std::string& name);
 std::string report(const std::string& words);           /* reports\\report-<time>.zip: logs, this PC, settings; no names, folders of the player or addresses */
+/* A report that is made by itself: something went wrong. The page asks what is new (made_report: "null" or {kind, text, file}); nothing is sent. */
+void        report_by_itself(const std::string& kind, const std::string& text);      /* game, start, job, update, launcher; waits until it is packed */
+bool        report_waiting();
+std::string made_report();
+std::filesystem::path report_path(const std::string& name);
+std::string game_verdict(const std::string& log, unsigned long code, bool running);     /* what went wrong, "" = nothing */
+void        game_over(unsigned long code);               /* the game has ended: a report if it did not end as it should */
+void        game_goes_on(unsigned long long ms);         /* it has been running for that long: is there a picture? */
+void        look_back();                                 /* at the start: did the launcher crash, or the game without us? */
+void        crashed(const char* what, const void* at);   /* writes down where this program crashed, for look_back; uses nothing that may be broken */
 std::string without_names(std::string text, const std::string& folder, const std::string& home, const std::string& user, const std::string& pc);
 std::string verify();
 std::string check_copy(const std::filesystem::path& p);  /* an ISO or a folder the player picked */
@@ -92,9 +117,27 @@ void        pings_end();
 bool        account_tested();                            /* the page is being tried against a service on this PC: nothing goes to the real server */
 std::string online_play(const std::string& go);          /* starts the game: quick, host or join:10.77.x.y */
 void        account_test(const std::string& host, int port, const std::string& cert);     /* tests only: another server */
+/* bench.cpp */
+std::string bench();                                     /* the results, newest first, and what this PC can do */
+std::string bench_start();
+std::string bench_plans(const std::string& name, double rate);      /* recommended settings from that result */
+std::string bench_apply(const std::string& name, double rate, const std::string& which);
+std::string bench_words(const std::string& name);        /* as text, to copy */
+std::string bench_delete(const std::string& name);
+bool        bench_news();                                /* a run has ended since the last question */
+
 /* shared by the files */
 std::filesystem::path root();
 std::filesystem::path here();                            /* the folder of settings.ini */
+std::map<std::string, std::string> settings_now();
+void        settings_change(const std::map<std::string, std::string>& change);     /* all at once; "" = back to the default */
+std::filesystem::path safe_name(const std::string& name);
+bool        can_upscale(const std::string& which);
+bool        has_hd();
+std::string play_bench(const std::filesystem::path& out);
+std::map<std::string, std::string> this_pc();
+void        bench_over();                                /* the game has ended: were there numbers to fetch? */
+bool        profile_set(const std::map<std::string, std::string>& change);      /* checked like a profile; the settings of now are kept as "Settings before" */
 void        set_root(const std::filesystem::path& p);
 std::optional<std::string> slurp(const std::filesystem::path& p, size_t most = 64u << 20);
 void        write_whole(const std::filesystem::path& p, const std::string& data);

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The file of a recorded match. It holds movements, shots and choices, nothing of the game and nothing about the player or the PC.
  *
  *   "SYREPLAY1\n", lines of key=value (the launcher shows them), an empty line, then
@@ -50,8 +50,8 @@ double scale(int k)      /* of word k of the body; 0: not needed */
 constexpr double CLOCK = 20000, HEALTH = 256;
 constexpr int POINTERS[] = { 2, 4, 6 };      /* who, target, weapon */
 
-/* The 17 vehicles of vehicle select, by their numbers in the title's table (900 Darkside ... 924), and the four of src/newcars (916, 925..927); the others are bosses, missiles and the like. */
-bool a_vehicle(uint32_t k) { return k >= 900 && k <= 927 && k != 903 && k != 906 && k != 907 && k != 911 && k != 920 && k != 922 && k != 923; }
+/* The 17 vehicles of vehicle select, by their numbers in the title's table (900 Darkside ... 924); the others are bosses, missiles and the like. */
+bool a_vehicle(uint32_t k) { return k >= 900 && k <= 924 && k != 903 && k != 906 && k != 907 && k != 911 && k != 916 && k != 920 && k != 922 && k != 923; }
 bool fine(float f) { return std::isfinite(f) && fabs(f) < 1e7f; }
 bool line_ok(const std::string& s) { return std::all_of(s.begin(), s.end(), [](char c) { return (unsigned char)c >= 32; }); }
 
@@ -130,7 +130,11 @@ std::string replay_read(const std::wstring& path, ReplayMatch& m)
 {
     HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return "it cannot be opened";
     LARGE_INTEGER size{}; GetFileSizeEx(f, &size); std::vector<uint8_t> all; DWORD did = 0; bool ok = size.QuadPart > 32 && size.QuadPart < (LONGLONG)MOST; if (ok) { all.resize((size_t)size.QuadPart); ok = ReadFile(f, all.data(), (DWORD)all.size(), &did, nullptr) && did == all.size(); } CloseHandle(f);
-    const char* bad = "it is damaged or not a replay"; if (!ok || memcmp(all.data(), MAGIC, sizeof MAGIC - 1)) return bad;
+    return ok ? replay_read(all, m) : "it is damaged or not a replay";
+}
+std::string replay_read(const std::vector<uint8_t>& all, ReplayMatch& m)
+{
+    const char* bad = "it is damaged or not a replay"; bool ok = all.size() > 32 && all.size() < MOST; if (!ok || memcmp(all.data(), MAGIC, sizeof MAGIC - 1)) return bad;
     size_t at = sizeof MAGIC - 1; for (;;) {
         size_t e = at; while (e < all.size() && e < HEAD && all[e] != '\n') e++; if (e >= all.size() || e >= HEAD) return bad;
         const std::string l((const char*)&all[at], e - at); at = e + 1; if (l.empty()) break; const size_t q = l.find('='); if (q == std::string::npos || !line_ok(l)) return bad; m.head[l.substr(0, q)] = l.substr(q + 1); }

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The HUD of a match, part by part.
  *
  * The title draws every part of its HUD in a function of its own (0x0A0000-0x0C9200; UK_HOOKS in tools/post_lift.py). Each
@@ -116,10 +116,6 @@ extern "C" void tm_hud_end(void* c)
     const unsigned n = s_depth < 32 ? s_stack[s_depth] : 0, out = s_depth > 0 && s_depth <= 32 ? s_stack[s_depth - 1] : 0;
     if (n != out) mark(ctx, out);
 }
-#if defined(_WIN32) && defined(TM_TITLE_BCES01400)
-void tm_newcars_killed_by(ppu_context*);      /* src/newcars: the title's 0C8AE8 with a new car's own row */
-#define func_000C8AE8_lifted tm_newcars_killed_by
-#endif
 #define X(a) void func_##a##_lifted(ppu_context*); void func_##a(ppu_context* ctx) { tm_hud_begin(ctx, 0x##a##u); func_##a##_lifted(ctx); tm_hud_end(ctx); }
 HUD_FUNCTIONS(X)
 #undef X

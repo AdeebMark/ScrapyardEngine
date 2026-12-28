@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* My Arena's editor in the game: F12 in a challenge match (or F1, page GAME). The match stands still and the photo camera (camera.cpp) flies; what
  * the middle of the picture points at can be taken, carried, turned and put down. docs/my-arena.md
  *

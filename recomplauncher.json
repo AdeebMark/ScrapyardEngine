@@ -18,22 +18,43 @@
     "options": [
       { "id": "rpcs3", "label": "Decrypt an encrypted copy", "note": "Only if your copy is encrypted: downloads RPCS3 from its makers, uses it once and deletes it again.", "os": ["windows"], "args": ["--rpcs3"] },
       { "id": "dlss", "label": "NVIDIA DLSS", "note": "Downloads NVIDIA's DLSS files from NVIDIA.", "gpu": "nvidia", "os": ["windows"], "args": ["--dlss", "--accept-nvidia-license"],
-        "license": { "name": "NVIDIA RTX SDKs license", "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt" } }
+        "license": { "name": "NVIDIA RTX SDKs license", "url": "https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt" } },
+      { "id": "fsr", "label": "AMD FSR 3", "note": "Downloads AMD's FSR files from AMD. For every graphics card.", "os": ["windows"], "args": ["--fsr"],
+        "license": { "name": "AMD FidelityFX SDK license", "url": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/v2.4.0/Kits/FidelityFX/docs/license.md" } },
+      { "id": "xess", "label": "Intel XeSS", "note": "Downloads Intel's XeSS files from Intel. For every graphics card.", "os": ["windows"], "args": ["--xess"],
+        "license": { "name": "Intel Simplified Software License", "url": "https://github.com/intel/xess/blob/v3.0.2/LICENSE.txt" } }
     ]
   },
   "start": { "program": ["engine/build/ScrapyardEngine.exe"], "args": ["--play"], "opens": "game" },
   "folders": { "game": [{ "path": "{install}/engine/input" }], "logs": [{ "path": "{install}/engine/meta" }], "mods": [{ "path": "{install}/engine/build/mods" }] },
-  "saves": ["{install}/engine/gamedata/dev_hdd0/home/00000001/savedata", "{install}/engine/build/settings.ini"],
+  "actions": [{ "id": "mods", "label": "Open Mods Folder", "open": "mods" }],
+  "saves": ["{install}/engine/gamedata/dev_hdd0/home/00000001/savedata", "{install}/engine/build/settings.ini", "{install}/engine/build/arenas", "{install}/engine/build/crosshairs", "{install}/engine/build/replays/kept", "{install}/engine/build/records.txt"],
   "config": [{ "id": "main", "format": "ini", "file": [{ "path": "{install}/engine/build/settings.ini" }] }],
   "settings": [
-    { "id": "resolution", "label": "Resolution", "help": "What the game draws at.", "group": "Picture", "defaults": { "RSX_RENDER_SCALE": "1" },
-      "choices": [{ "label": "720p", "set": { "RSX_RENDER_SCALE": "1" } }, { "label": "1440p", "set": { "RSX_RENDER_SCALE": "2" } }, { "label": "4K", "set": { "RSX_RENDER_SCALE": "3" } }] },
-    { "id": "borderless", "label": "Borderless full screen", "help": "F11 switches it in the game.", "group": "Picture", "defaults": { "PS3_BORDERLESS": "0" },
-      "choices": [{ "label": "Off", "set": { "PS3_BORDERLESS": "0" } }, { "label": "On", "set": { "PS3_BORDERLESS": "1" } }] },
-    { "id": "frame_limit", "label": "Frame limit", "group": "Picture", "defaults": { "TM_FPS": "0" },
-      "choices": [{ "label": "No limit", "set": { "TM_FPS": "0" } }, { "label": "30", "set": { "TM_FPS": "30" } }, { "label": "60", "set": { "TM_FPS": "60" } }, { "label": "120", "set": { "TM_FPS": "120" } }] },
-    { "id": "intro", "label": "Skip the first screens", "group": "Game", "defaults": { "TM_SKIP_INTRO": "1" },
-      "choices": [{ "label": "On", "set": { "TM_SKIP_INTRO": "1" } }, { "label": "Off", "set": { "TM_SKIP_INTRO": "0" } }] }
+    {"id": "play_opens", "label": "Play opens", "help": "Scrapyard Engine's own launcher has everything else: Arena Designer, keys and buttons, saves, replays, account and friends.", "group": "Start", "in": "args", "choices": [{"label": "The game", "args": []}, {"label": "Our launcher", "args": ["--launcher"]}]},
+    {"id": "resolution", "label": "Resolution", "help": "What the game draws at.", "group": "Picture", "defaults": {"RSX_RENDER_SCALE": "1"}, "choices": [{"label": "720p", "set": {"RSX_RENDER_SCALE": "1"}}, {"label": "1440p", "set": {"RSX_RENDER_SCALE": "2"}}, {"label": "4K", "set": {"RSX_RENDER_SCALE": "3"}}]},
+    {"id": "borderless", "label": "Borderless full screen", "help": "F11 switches it in the game.", "group": "Picture", "defaults": {"PS3_BORDERLESS": "1"}, "choices": [{"label": "On", "set": {"PS3_BORDERLESS": "1"}}, {"label": "Off", "set": {"PS3_BORDERLESS": "0"}}]},
+    {"id": "window", "label": "Window size", "group": "Picture", "when": {"PS3_BORDERLESS": "0"}, "defaults": {"PS3_WINDOW": "1280x720"}, "choices": [{"label": "1280 x 720", "set": {"PS3_WINDOW": "1280x720"}}, {"label": "1600 x 900", "set": {"PS3_WINDOW": "1600x900"}}, {"label": "1920 x 1080", "set": {"PS3_WINDOW": "1920x1080"}}, {"label": "2560 x 1440", "set": {"PS3_WINDOW": "2560x1440"}}, {"label": "3840 x 2160", "set": {"PS3_WINDOW": "3840x2160"}}]},
+    {"id": "frame_limit", "label": "Frame limit", "group": "Picture", "defaults": {"TM_FPS": "0"}, "choices": [{"label": "No limit", "set": {"TM_FPS": "0"}}, {"label": "30", "set": {"TM_FPS": "30"}}, {"label": "60", "set": {"TM_FPS": "60"}}, {"label": "120", "set": {"TM_FPS": "120"}}]},
+    {"id": "vsync", "label": "V-Sync", "group": "Picture", "defaults": {"RSX_VSYNC": "off"}, "choices": [{"label": "Off", "set": {"RSX_VSYNC": "off"}}, {"label": "On", "set": {"RSX_VSYNC": "on"}}, {"label": "Every second step", "set": {"RSX_VSYNC": "half"}}, {"label": "G-Sync / FreeSync", "set": {"RSX_VSYNC": "vrr"}}]},
+    {"id": "upscaler", "label": "Upscaler", "help": "Only one whose files were downloaded in Easy Setup.", "group": "Picture", "defaults": {"TM_UPSCALER": "off"}, "choices": [{"label": "Off", "set": {"TM_UPSCALER": "off"}}, {"label": "NVIDIA DLSS", "set": {"TM_UPSCALER": "dlss"}}, {"label": "AMD FSR 3", "set": {"TM_UPSCALER": "fsr"}}, {"label": "Intel XeSS", "set": {"TM_UPSCALER": "xess"}}]},
+    {"id": "upscale", "label": "Upscaler quality", "help": "Quality needs 4K, Performance 1440p or 4K.", "group": "Picture", "defaults": {"TM_UPSCALE": "native"}, "choices": [{"label": "Native", "set": {"TM_UPSCALE": "native"}}, {"label": "Quality", "set": {"TM_UPSCALE": "quality"}}, {"label": "Performance", "set": {"TM_UPSCALE": "performance"}}]},
+    {"id": "hdr", "label": "HDR", "group": "Picture", "defaults": {"TM_HDR": "auto"}, "choices": [{"label": "When Windows has it on", "set": {"TM_HDR": "auto"}}, {"label": "Off", "set": {"TM_HDR": "off"}}]},
+    {"id": "wide", "label": "Wide screen", "group": "Picture", "defaults": {"TM_WIDE": ""}, "choices": [{"label": "16:9", "set": {"TM_WIDE": ""}}, {"label": "The screen's shape", "set": {"TM_WIDE": "auto"}}, {"label": "21:9", "set": {"TM_WIDE": "21:9"}}, {"label": "32:9", "set": {"TM_WIDE": "32:9"}}]},
+    {"id": "fov", "label": "Field of view (%)", "group": "Picture", "defaults": {"TM_FOV": "100"}, "slider": {"key": "TM_FOV", "min": 60, "max": 160, "step": 5, "format": "%g"}},
+    {"id": "draw_distance", "label": "Draw distance", "group": "Picture", "advanced": true, "defaults": {"TM_DRAW_DISTANCE": "2"}, "choices": [{"label": "As on the PS3", "set": {"TM_DRAW_DISTANCE": "1"}}, {"label": "2x", "set": {"TM_DRAW_DISTANCE": "2"}}, {"label": "4x", "set": {"TM_DRAW_DISTANCE": "4"}}, {"label": "8x", "set": {"TM_DRAW_DISTANCE": "8"}}]},
+    {"id": "performance", "label": "Performance display", "help": "F10 switches it in the game.", "group": "Picture", "defaults": {"RSX_SHOW_FPS": "0"}, "choices": [{"label": "Off", "set": {"RSX_SHOW_FPS": "0"}}, {"label": "Frames a second", "set": {"RSX_SHOW_FPS": "1"}}, {"label": "Everything", "set": {"RSX_SHOW_FPS": "2"}}]},
+    {"id": "hud_size", "label": "Size (%)", "group": "HUD", "defaults": {"TM_HUD_SIZE": "100"}, "slider": {"key": "TM_HUD_SIZE", "min": 50, "max": 150, "step": 5, "format": "%g"}},
+    {"id": "hud_opacity", "label": "Opacity (%)", "group": "HUD", "defaults": {"TM_HUD_ALPHA": "100"}, "slider": {"key": "TM_HUD_ALPHA", "min": 10, "max": 100, "step": 5, "format": "%g"}},
+    {"id": "intro", "label": "Skip the first screens", "group": "Game", "defaults": {"TM_SKIP_INTRO": "1"}, "choices": [{"label": "On", "set": {"TM_SKIP_INTRO": "1"}}, {"label": "Off", "set": {"TM_SKIP_INTRO": "0"}}]},
+    {"id": "extra", "label": "Extra vehicle and paint packs", "help": "What is locked on the disc: Axel and eight paint packs.", "group": "Game", "defaults": {"TM_DLC": "1"}, "choices": [{"label": "On", "set": {"TM_DLC": "1"}}, {"label": "Off", "set": {"TM_DLC": "0"}}]},
+    {"id": "mood", "label": "Mood of the maps", "group": "Game", "defaults": {"TM_MOOD": ""}, "choices": [{"label": "As the maps are", "set": {"TM_MOOD": ""}}, {"label": "Another one every match", "set": {"TM_MOOD": "random"}}, {"label": "Night", "set": {"TM_MOOD": "Night"}}, {"label": "Sunset", "set": {"TM_MOOD": "Sunset"}}, {"label": "Thick fog", "set": {"TM_MOOD": "Thick fog"}}, {"label": "Winter morning", "set": {"TM_MOOD": "Winter morning"}}, {"label": "Blood moon", "set": {"TM_MOOD": "Blood moon"}}, {"label": "Toxic", "set": {"TM_MOOD": "Toxic"}}]},
+    {"id": "film", "label": "Film every match", "help": "F4 on the results screen plays it.", "group": "Game", "defaults": {"TM_REPLAY": "1"}, "choices": [{"label": "On", "set": {"TM_REPLAY": "1"}}, {"label": "Off", "set": {"TM_REPLAY": "0"}}]},
+    {"id": "names", "label": "Button names", "group": "Game", "defaults": {"TM_PAD_STYLE": "auto"}, "choices": [{"label": "By the controller", "set": {"TM_PAD_STYLE": "auto"}}, {"label": "PlayStation", "set": {"TM_PAD_STYLE": "ps"}}, {"label": "Xbox", "set": {"TM_PAD_STYLE": "xbox"}}]},
+    {"id": "vibration", "label": "Vibration (%)", "group": "Game", "defaults": {"PAD_VIBRATION": "100"}, "slider": {"key": "PAD_VIBRATION", "min": 0, "max": 200, "step": 10, "format": "%g"}},
+    {"id": "high_perf", "label": "High performance mode", "help": "Asks Windows and the NVIDIA driver for full speed for this game.", "group": "Game", "advanced": true, "defaults": {"TM_HIGH_PERF": "0"}, "choices": [{"label": "On", "set": {"TM_HIGH_PERF": "1"}}, {"label": "Off", "set": {"TM_HIGH_PERF": "0"}}]},
+    {"id": "online", "label": "Online play", "help": "On our server: QUICK ONLINE ACTION in the main menu, or LAN GAMES. Your name is set in our launcher.", "group": "Online", "defaults": {"TM_ONLINE": "0"}, "choices": [{"label": "Off", "set": {"TM_ONLINE": "0"}}, {"label": "On", "set": {"TM_ONLINE": "1"}}]}
   ],
-  "system": { "windows": { "version": "10", "graphics": { "d3d12": "12_0" }, "minimum": { "storage": "20 GB", "cpu_features": ["avx2"] } } }
+  "system": { "windows": { "version": "10", "graphics": { "d3d12": "12_0" }, "minimum": { "storage": "20 GB", "cpu_features": ["avx2"] } },
+    "notes": "Developed on PCs with 8 processor cores and a GeForce RTX 4060 Ti or 5060. Slower ones have hardly been tried." }
 }

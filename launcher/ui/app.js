@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // The pages. All words are in text.js, everything that touches the PC is asked of the program (ask).
 const $ = s => document.querySelector(s), host = window.chrome.webview;
@@ -10,7 +10,10 @@ const ask = (...what) => new Promise((ok, no) => { waiting.set(next_id, { ok, no
 host.addEventListener('message', e => {
   const m = e.data;
   if (m.event === 'job') { const was = S.job && S.job.on; S.job = m.job; draw_job(); if (was && !m.job.on) { ready = null; if (m.job.what === 'tools') tool_list = null; if (m.job.ok) toast(T.job.done[m.job.what]); refresh(); } return; }
-  if (m.event === 'game') { S.running = m.running; if (!m.running) { refresh(); if (m.code) toast(`${T.play.ended} (${(m.code >>> 0).toString(16)}).`, true, [T.play.log, () => act('open', 'log')]); } else if (page === 'play') show(); return; }
+  if (m.event === 'game') { S.running = m.running; if (!m.running) { refresh(); } else if (page === 'play' && S.version) show(); return; }
+  if (m.event === 'report') { if (S.version) tell_reports(); return; }
+  if (m.event === 'bench') { if (S.version) bench_changed(); return; }
+  if (m.event === 'trophies') { if (S.version) trophies_changed(); return; }
   const w = waiting.get(m.id); waiting.delete(m.id); if (w) 'error' in m ? w.no(new Error(m.error)) : w.ok(m.ok);
 });
 const act = async (...what) => { try { return await ask(...what); } catch (e) { toast(e.message, true); } };
@@ -102,7 +105,7 @@ function listen(box, words, start) {   // one box waits for a key or button at a
   if (stop_listening) stop_listening();
   const old = box.textContent; box.textContent = words; box.classList.add('wait');
   let over = false; const end = () => { if (over) return; over = true; stop_listening = null; undo(); box.classList.remove('wait'); box.textContent = old; };
-  const esc = e => { if (e.keyCode === 27) { e.preventDefault(); end(); } }, away = e => { if (e.target !== box) end(); };
+  const esc = e => { if (e.keyCode === 27) { e.preventDefault(); end(); } }, away = e => { if (e.target !== box && !e.button) end(); };
   addEventListener('keydown', esc, true); addEventListener('pointerdown', away, true); addEventListener('blur', end);
   const more = start(end); const undo = () => { removeEventListener('keydown', esc, true); removeEventListener('pointerdown', away, true); removeEventListener('blur', end); more(); };
   stop_listening = end;
@@ -114,6 +117,7 @@ function bind_key(box, action) {
     const on = async e => {
       if (e.keyCode === 27) return; e.preventDefault(); e.stopPropagation(); if (e.repeat) return;
       const k = key_name(e.keyCode); if (!k) return toast(T.controls.bad_key, true);
+      if (k === val('TM_VOICE_KEY', 'V') || k === val('TM_CHAT_KEY', 'T')) return toast(T.controls.taken + (k === val('TM_VOICE_KEY', 'V') ? T.controls.voice_key[0] : T.controls.chat_key[0]), true);
       end(); const now = binds('PAD_KEYS', KEYS);
       for (const a in now) if (a !== action) now[a] = now[a].split('+').filter(x => x !== k).join('+') || 'NONE';
       now[action] = k; await save_binds('PAD_KEYS', KEYS, now); again();
@@ -121,6 +125,24 @@ function bind_key(box, action) {
     addEventListener('keydown', on, true); return () => removeEventListener('keydown', on, true);
   });
 }
+// a key that is not a button of the controller: talking, the chat. MOUSE3 to 5: the wheel and the two side buttons
+const MOUSE = { 1: 'MOUSE3', 3: 'MOUSE4', 4: 'MOUSE5' };
+function bind_own(box, name, def, mouse) {
+  listen(box, mouse ? T.controls.press_any : T.controls.press_key, end => {
+    const take = async k => {
+      if (!k) return toast(T.controls.bad_key, true);
+      const now = binds('PAD_KEYS', KEYS), used = Object.keys(now).find(a => now[a].split('+').includes(k)), other = name === 'TM_VOICE_KEY' ? val('TM_CHAT_KEY', 'T') : val('TM_VOICE_KEY', 'V');
+      if (used || other === k) return toast(T.controls.taken + (used ? T.controls.names[used] : name === 'TM_VOICE_KEY' ? T.controls.chat_key[0] : T.controls.voice_key[0]), true);
+      end(); if (k === def) await unset(name); else await set(name, k); again();
+    };
+    const on = e => { if (e.keyCode === 27) return; e.preventDefault(); e.stopPropagation(); if (!e.repeat) take(key_name(e.keyCode)); };
+    const click = e => { if (!mouse || !MOUSE[e.button]) return; e.preventDefault(); e.stopPropagation(); take(MOUSE[e.button]); };
+    const quiet = e => { if (mouse && MOUSE[e.button]) { e.preventDefault(); e.stopPropagation(); } };
+    addEventListener('keydown', on, true); addEventListener('mousedown', click, true); addEventListener('mouseup', quiet, true);
+    return () => { removeEventListener('keydown', on, true); removeEventListener('mousedown', click, true); setTimeout(() => removeEventListener('mouseup', quiet, true), 500); };
+  });
+}
+const own_key = (words, name, def, mouse) => row(words, h('button', { className: 'key own', 'aria-label': words[0], onclick: e => bind_own(e.currentTarget, name, def, mouse) }, val(name, def) === 'NONE' ? T.controls.none : val(name, def)));
 function bind_pad(box, action) {
   const down = () => { const s = new Set(); for (const g of navigator.getGamepads()) if (g && g.mapping === 'standard') g.buttons.forEach((b, i) => { if (GAMEPAD[i] && (b.pressed || b.value > .5)) s.add(GAMEPAD[i]); }); return s; };
   listen(box, T.controls.press_pad, end => {
@@ -147,7 +169,7 @@ function upscaler_card(t) {
 // ---- pages ----
 const pages = {
   play() {
-    const t = T.play, own = val('PS3_BORDERLESS', '0') !== '0', scale = { 1: '720p', 2: '1440p', 3: '4K' }[val('RSX_RENDER_SCALE', '1')] ?? '';
+    const t = T.play, own = val('PS3_BORDERLESS', '1') !== '0', scale = { 1: '720p', 2: '1440p', 3: '4K' }[val('RSX_RENDER_SCALE', '1')] ?? '';
     const want = val('LD_GPU', '').toLowerCase(), gpu = (want && S.gpus.find(g => g.name.toLowerCase().includes(want))) || [...S.gpus].sort((a, b) => b.mb - a.mb)[0];
     const tile = (a, b, to) => h('button', { className: 'tile', onclick: () => go(to) }, h('span', { className: 'small' }, a), h('b', { title: b }, b));
     const big = S.installed ? h('button', { id: 'play', className: 'big' + (S.running ? ' on' : ''), disabled: !!S.running || job_alone(), onclick: start }, S.running ? t.running : t.button) : h('button', { className: 'big', onclick: () => go('game') }, t.setup);
@@ -158,8 +180,8 @@ const pages = {
   },
   graphics() {
     const t = T.graphics, sizes = ['1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160'];
-    return [head(T.pages.graphics, T.next_start),
-      card(t.display, toggle(t.borderless, 'PS3_BORDERLESS', false), select(t.window, 'PS3_WINDOW', '1280x720', sizes.map(s => [s, s.replace('x', ' x ')])), select(t.gpu, 'LD_GPU', '', [['', T.auto], ...S.gpus.map(g => [g.name, g.name])]), choice(t.fps, [['0', t.no_limit], ['30', t.fps30], ...[...new Set([40, 45, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240, +fps_limit()])].filter(n => n && n !== 30).sort((a, b) => a - b).map(n => [String(n), n + ' fps'])], fps_limit(), async v => { await set('TM_FPS', v); if (val('RSX_FPS_LIMIT', '0') !== '0') await set('RSX_FPS_LIMIT', '0'); }),
+    return [head(T.pages.graphics, T.next_start, btn(T.profiles.title, () => go('profiles'))),
+      card(t.display, toggle(t.borderless, 'PS3_BORDERLESS', true), select(t.window, 'PS3_WINDOW', '1280x720', sizes.map(s => [s, s.replace('x', ' x ')])), select(t.gpu, 'LD_GPU', '', [['', T.auto], ...S.gpus.map(g => [g.name, g.name])]), choice(t.fps, [['0', t.no_limit], ['30', t.fps30], ...[...new Set([40, 45, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240, +fps_limit()])].filter(n => n && n !== 30).sort((a, b) => a - b).map(n => [String(n), n + ' fps'])], fps_limit(), async v => { await set('TM_FPS', v); if (val('RSX_FPS_LIMIT', '0') !== '0') await set('RSX_FPS_LIMIT', '0'); }),
         select(t.vsync, 'RSX_VSYNC', 'off', Object.entries(t.vsyncs)), select(t.reflex, 'RSX_REFLEX', '0', [['0', T.off], ['1', T.on], ['2', t.boost]])),
       card(t.picture, choice(t.scale, [['1', t.scale1], ['2', t.scale2], ['3', t.scale3]], val('RSX_RENDER_SCALE', '1'), async v => { await set('RSX_RENDER_SCALE', v); again(); }), toggle(t.fsr, 'RSX_FSR', true), select(t.sharp, 'RSX_FSR_SHARPNESS', '0.2', Object.entries(t.sharps).sort((a, b) => a[0] - b[0])),
         flip(t.aa, !is_on('TM_NO_MLAA', false), on => set('TM_NO_MLAA', on ? 0 : 1)), select(t.distance, 'TM_DRAW_DISTANCE', '2', Object.entries(t.distances)),
@@ -178,11 +200,13 @@ const pages = {
       a in PADS ? h('button', { className: 'key' + (pads[a] === 'NONE' ? ' none' : ''), 'aria-label': `${t.names[a]}, ${t.pad}`, onclick: e => bind_pad(e.currentTarget, a) }, name(pads[a])) : h('button', { className: 'key fixed', disabled: true }, t.stick));
     const top = () => h('div', { className: 'bind top' }, h('span', {}, t.action), h('div', { className: 'key' }, t.keyboard), h('div', { className: 'key' }, t.pad));
     const pct = list => list.map(n => [String(n), n + '%']), dead = [...pct([0, 5, 10, 15, 20, 25, 30]), ['fine', t.fine]];
-    const restore = btn(t.restore, async () => { if (await dialog(t.restore, t.restore_ask, t.restore)) { for (const [n, d] of [['PAD_KEYS', KEYS], ['PAD_BUTTONS', PADS]]) await save_binds(n, d, { ...d }); show(); toast(t.restored); } });
+    const restore = btn(t.restore, async () => { if (await dialog(t.restore, t.restore_ask, t.restore)) { for (const [n, d] of [['PAD_KEYS', KEYS], ['PAD_BUTTONS', PADS]]) await save_binds(n, d, { ...d }); for (const n of ['TM_VOICE_KEY', 'TM_CHAT_KEY']) await unset(n); show(); toast(t.restored); } });
     return [head(T.pages.controls, t.sub, restore),
       h('div', { className: 'two' }, card(t.actions, top(), ['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'l2', 'r2', 'l3', 'r3', 'start', 'select'].map(line)), card(t.moves, top(), ['lup', 'ldown', 'lleft', 'lright', 'up', 'down', 'left', 'right', 'rup', 'rdown', 'rleft', 'rright'].map(line))),
       h('div', { className: 'small' }, t.hint),
       card(t.options, choice(t.style, [['auto', T.auto], ['ps', t.ps], ['xbox', t.xbox]], val('TM_PAD_STYLE', 'auto'), async v => { await set('TM_PAD_STYLE', v); again(); }), toggle(t.mouse, 'TM_MENU_MOUSE', true), select(t.players, 'PAD_PLAYERS', 'shared', Object.entries(t.player))),
+      card(t.talk, choice(t.voice, Object.entries(t.voices), ['open', 'off'].includes(val('TM_VOICE', 'ptt')) ? val('TM_VOICE', 'ptt') : 'ptt', async v => { await set('TM_VOICE', v); again(); }), val('TM_VOICE', 'ptt') === 'off' ? null : own_key(val('TM_VOICE', 'ptt') === 'open' ? t.voice_switch : t.voice_key, 'TM_VOICE_KEY', 'V', true),
+        val('TM_VOICE', 'ptt') === 'off' ? null : select(t.voice_volume, 'TM_VOICE_VOLUME', '100', pct([25, 50, 75, 100, 150, 200])), own_key(t.chat_key, 'TM_CHAT_KEY', 'T', false)),
       card(t.controller, select(t.vibration, 'PAD_VIBRATION', '100', [['0', T.off], ...pct([25, 50, 75, 100, 150, 200])]), select(t.dead_left, 'PAD_DEADZONE_LEFT', '0', dead), select(t.dead_right, 'PAD_DEADZONE_RIGHT', '0', dead), select(t.sens, 'PAD_SENS_RIGHT', '100', pct([50, 75, 100, 125, 150, 200])),
         toggle(t.invert, 'PAD_INVERT_RIGHT_Y', false), toggle(t.dash, 'PAD_DASH', true), toggle(t.light, 'PAD_LIGHT_BAR', true))];
   },
@@ -190,7 +214,7 @@ const pages = {
     const t = T.performance, w = val('TM_JQ_WORKERS'), x = val('TM_JQ_EXTRA', '0'), jobs = w === undefined ? '' : `${w}+${x}`;
     const state = h('span'), tell = () => { state.textContent = t.ready[ready] ?? ''; state.className = ready === 'ready' ? 'good' : 'warn'; };
     if (ready) tell(); else if (S.installed && !job_on()) ask('shaders_ready').then(r => { ready = r; if (r) again(); }, () => {});
-    return [head(T.pages.performance, T.next_start),
+    return [head(T.pages.performance, T.next_start, btn(T.bench.title, () => go('benchmark'))),
       card(t.pc, row([t.cpu, ''], h('span', { className: 'soft' }, `${S.cpu} · ${S.threads}${t.threads}`)), toggle(t.high, 'TM_HIGH_PERF', false)),
       card(t.game, choice([t.jobs[0], t.jobs[1] + S.auto_jobs], [['', T.auto], ['4+0', t.low], ['6+6', t.high_jobs]], jobs, async v => { const [a, b] = v.split('+'); if (v) { await set('TM_JQ_WORKERS', a); await set('TM_JQ_EXTRA', b); } else { await unset('TM_JQ_WORKERS'); await unset('TM_JQ_EXTRA'); } }),
         toggle(t.sound, 'TM_SOUND_CORE', S.threads >= 8), select(t.fps, 'RSX_SHOW_FPS', '0', [['0', T.off], ['1', t.fps_small], ['2', t.fps_full]]), select(t.corner, 'RSX_PERF_CORNER', 'tl', Object.entries(t.corners)), toggle(t.intro, 'TM_SKIP_INTRO', true)),
@@ -272,16 +296,18 @@ const pages = {
   },
 };
 async function start() { const b = $('#play'); b.disabled = true; b.classList.add('on'); stage.surge = 1.6; kindle(); if (!await act('play')) { b.disabled = false; b.classList.remove('on'); } }
+// pages without a button of their own in the dock; they stand behind the one named here
+const BEHIND = { profiles: 'graphics', benchmark: 'performance' }, dock_of = p => BEHIND[p] ?? p;
 function show() {
   if (S.setup) page = 'install'; document.querySelector('nav').hidden = !!S.setup;
   be_calm(!is_on('TM_LAUNCHER_MOTION', true));
   if (stop_listening) stop_listening();
-  for (const b of $('#links').children) b.dataset.page === page ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  for (const b of $('#links').children) b.dataset.page === dock_of(page) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
   $('#page').className = page; document.body.dataset.page = page; stage.want = page === 'play' ? 1 : 0;
   $('#page').replaceChildren(...pages[page]().filter(Boolean)); $('#page').scrollTop = 0; kindle();
 }
 function go(p) {   // the new page comes in from the side its button is on
-  const order = Object.keys(T.pages), side = Math.sign(order.indexOf(p) - order.indexOf(page)), b = $(`#links [data-page=${p}]`).getBoundingClientRect(); page = p; show(); refresh_quietly();
+  const order = Object.keys(T.pages), side = Math.sign(order.indexOf(dock_of(p)) - order.indexOf(dock_of(page)) || (BEHIND[p] ? 1 : BEHIND[page] ? -1 : 0)), b = $(`#links [data-page=${dock_of(p)}]`).getBoundingClientRect(); page = p; show(); refresh_quietly();
   if (!side || calm.matches) return; strike(b.left + b.width / 2, b.top, 16, .8);
   [...$('#page').children].forEach((e, i) => e.animate([{ opacity: 0, translate: `${side * 60}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 320, delay: Math.min(i, 6) * 40, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
 }
@@ -289,13 +315,13 @@ async function refresh_quietly() { try { S = await ask('state'); } catch { /* th
 
 // ---- the dock ----
 const ICONS = { play: 'M7 4l13 8-13 8z', hud: 'M3 5h18v14H3zM6.500 8h3v3h-3zM6 16h5M15 16h3M12 12h.01', graphics: 'M3 5h18v11H3zM8 20h8M12 16v4', controls: 'M7 7h10a5 5 0 0 1 4.6 7l-1 3.2a2 2 0 0 1-3.4.7L15 15H9l-2.200 2.900a2 2 0 0 1-3.400-.7l-1-3.200A5 5 0 0 1 7 7zM8 9.500v3M6.500 11h3M16 11h.01',
-  performance: 'M4.200 18a9 9 0 1 1 15.600 0M12 14l4-5.500M12 14h.01', saves: 'M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-6h8v6', replays: 'M4 12a8 8 0 1 0 2.600-5.900M4 4v4.500h4.500M10.500 9l5 3-5 3z', online: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', arena: 'M3 19l6-11 4 7 2.500-4L21 19zM17 5.500h.01', cheats: 'M12 3l2.600 5.600 6.100.700-4.500 4.200 1.200 6L12 16.500 6.600 19.500l1.200-6L3.300 9.300l6.100-.700z', mods: 'M10 4h4v3a2 2 0 1 0 4 0h2v13H4V7h3a1.500 1.500 0 1 0 3 0z', game: 'M3 6h6l2 2.500h10V19H3z' };
+  performance: 'M4.200 18a9 9 0 1 1 15.600 0M12 14l4-5.500M12 14h.01', saves: 'M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-6h8v6', replays: 'M4 12a8 8 0 1 0 2.600-5.900M4 4v4.500h4.500M10.500 9l5 3-5 3z', trophies: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1.500a3 3 0 0 0 3 3M17 6h3v1.500a3 3 0 0 1-3 3M12 14v4M8.500 20h7M10 18h4', online: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', arena: 'M3 19l6-11 4 7 2.500-4L21 19zM17 5.500h.01', cheats: 'M12 3l2.600 5.600 6.100.700-4.500 4.200 1.200 6L12 16.500 6.600 19.500l1.200-6L3.300 9.300l6.100-.700z', mods: 'M10 4h4v3a2 2 0 1 0 4 0h2v13H4V7h3a1.500 1.500 0 1 0 3 0z', game: 'M3 6h6l2 2.500h10V19H3z' };
 function icon(p) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), d = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); d.setAttribute('d', ICONS[p]); s.append(d); return s;
 }
 const touched = b => !b.disabled && b.matches(':hover,:focus-visible');
-$('#links').append(...Object.entries(T.pages).map(([p, name]) => { const b = h('button', { onclick: () => { if (p !== page) go(p); } }, icon(p), h('span', {}, T.dock[p] ?? name)); b.dataset.page = p; return b; }));
+$('#links').append(...Object.entries(T.pages).map(([p, name]) => { const b = h('button', { onclick: () => { if (p !== page) go(p); } }, icon(p), h('span', { 'data-bold': T.dock[p] ?? name }, T.dock[p] ?? name)); b.dataset.page = p; return b; }));
 $('#links').addEventListener('keydown', e => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], all = [...$('#links').children], b = step && all[all.indexOf(document.activeElement) + step];
   if (b) { e.preventDefault(); b.focus(); go(b.dataset.page); }
@@ -303,8 +329,8 @@ $('#links').addEventListener('keydown', e => {
 $('#links').addEventListener('pointerover', kindle); $('#links').addEventListener('pointerout', kindle);
 let runner = null;   // the flame that runs along the dock from the old button to the new one
 burn_licks($('#licks'), 50, 66, dt => {
-  const c = $('#licks').getBoundingClientRect(), list = [...$('#links').children].map(b => { const r = b.getBoundingClientRect(), here = b.dataset.page === page; return { x: r.left - c.left + r.width / 2, half: r.width / 2 - 8, top: c.bottom - r.top - 4, want: here ? 1 : touched(b) ? .5 : 0 }; });
-  const goal = list[Object.keys(T.pages).indexOf(page)]; runner ??= goal.x; runner = toward(runner, goal.x, dt, 9, 9); const far = Math.abs(goal.x - runner);
+  const c = $('#licks').getBoundingClientRect(), list = [...$('#links').children].map(b => { const r = b.getBoundingClientRect(), here = b.dataset.page === dock_of(page); return { x: r.left - c.left + r.width / 2, half: r.width / 2 - 8, top: c.bottom - r.top - 4, want: here ? 1 : touched(b) ? .5 : 0 }; });
+  const goal = list[Object.keys(T.pages).indexOf(dock_of(page))]; runner ??= goal.x; runner = toward(runner, goal.x, dt, 9, 9); const far = Math.abs(goal.x - runner);
   return [...list, { x: runner, half: 26, top: goal.top - 8, want: far > 24 ? 1 : 0 }];
 });
 const play_fire = h('canvas', { 'aria-hidden': 'true' });

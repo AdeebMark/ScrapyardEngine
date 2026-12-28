@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The replay's file without the game: written and read again, damaged and hostile files, and which ones are deleted.
  * clang-cl /std:c++20 /EHsc /O2 /Isrc tools\dev\replay_file_test.cpp src\replay_file.cpp; arguments: an empty folder, then real files to read (all optional but the first). */
 #include <windows.h>

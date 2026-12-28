@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Counts how often the places of meta/rate_scan.txt run in a match (measuring build, not for playing).
 rate_probe.py on     copies src/recomp to build/rate_recomp with a counter at each place -> meta/rate_sites.txt;
                      build with build_rate.bat (made in meta)

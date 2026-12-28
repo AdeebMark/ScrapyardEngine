@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The performance display (F10, RSX_SHOW_FPS): a small panel in the launcher's look, dark steel with a fire
  * edge and the Oswald letters. Drawn here on a thread of its own a few times a second; the renderer only lays
  * the finished picture over the frame (ps3recomp rsx_overlay.h).
@@ -14,6 +15,7 @@
 #include <pdhmsg.h>
 #include <psapi.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +26,7 @@
 #include <vector>
 #include "hud_font.h"
 #include "perf_panel.h"
+#include "voice.h"
 #include "game_menu.h"
 #include "editor.h"
 #pragma comment(lib, "gdi32.lib")
@@ -242,6 +245,38 @@ PerfPicture photo_panel_draw(const PhotoPanel& p, int screen_w, int screen_h)
     return o;
 }
 
+/* A trophy (trophies.cpp): its picture, a cup in the colour of its grade, its name. */
+PerfPicture trophy_draw(const TrophyCard& c, int screen_h)
+{
+    const float k = std::max(.8f, screen_h / 900.f); auto S = [k](float v) { return (int)std::lround(v * k); };
+    const Rgb metal = c.grade == 'P' ? hex(0xb9d3ea) : c.grade == 'G' ? hex(0xf2c14e) : c.grade == 'S' ? hex(0xc3cad1) : c.grade ? hex(0xc47a43) : BAD;
+    const auto colour = [&](float t) { return mix(mix(metal, WHITE, .35f), mix(metal, hex(0x101214), .25f), t); };
+    const std::string small = c.grade == 'P' ? "PLATINUM TROPHY" : c.grade == 'G' ? "GOLD TROPHY" : c.grade == 'S' ? "SILVER TROPHY" : c.grade ? "BRONZE TROPHY" : "NO TROPHIES IN THIS MATCH";
+    Canvas probe(1, 1); int size = S(21); const auto wide = [&] { return text(probe, c.name, 0, 0, size, true, false, [](float) { return WHITE; }); };
+    int w = wide(); while (w > S(430) && size > S(13)) { size--; w = wide(); }
+    const int left = c.grade ? S(118) : S(22), H = S(78); Canvas cv(std::max(left + std::min(w, S(430)) + S(26), S(320)), H); const float cut = 10 * k, line = std::max(1.f, k);
+    for (int y = 0; y < cv.h; y++) for (int x = 0; x < cv.w; x++) {
+        const float px = x + .5f, py = y + .5f, t = (float)y / cv.h, out = cut_box(px, py, 0, 0, (float)cv.w, (float)cv.h, cut), in = cut_box(px, py, line, line, cv.w - line, cv.h - line, cut);
+        cv.put(x, y, EDGE, out * .8f); if (in > 0) { cv.put(x, y, mix(hex(0x24282c), hex(0x101214), std::min(1.f, t * 1.3f)), in * .94f); cv.put(x, y, metal, in * .16f * std::max(0.f, 1 - px / (170 * k))); }
+        if (px < 4 * k) cv.put(x, y, c.grade ? colour(t) : fire(t), out); }
+    if (c.grade) {
+        const int x0 = S(14), y0 = S(11), n = S(56);       /* its picture, averaged down to this size */
+        for (int y = -1; y <= n; y++) for (int x = -1; x <= n; x++) if (x < 0 || y < 0 || x == n || y == n) cv.put(x0 + x, y0 + y, metal, .8f);
+        if (c.pw > 0 && c.ph > 0) for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            const int ax = x * c.pw / n, bx = std::max(ax + 1, (x + 1) * c.pw / n), ay = y * c.ph / n, by = std::max(ay + 1, (y + 1) * c.ph / n); float s[4] = {}; const float all = 255.f * (bx - ax) * (by - ay);
+            for (int j = ay; j < by; j++) for (int i = ax; i < bx; i++) for (int q = 0; q < 4; q++) s[q] += c.picture[((size_t)j * c.pw + i) * 4 + q];
+            const float a = s[3] / all; if (a > 0) cv.put(x0 + x, y0 + y, { s[0] / all / a, s[1] / all / a, s[2] / all / a }, a); }
+        /* the cup: bowl, handles, stem, foot; four samples to a pixel's side */
+        const float cx = 94 * k, top = 24 * k, u = k; for (int y = 0; y < cv.h; y++) for (int x = (int)(cx - 18 * k); x < (int)(cx + 18 * k); x++) { int hit = 0;
+            for (int s = 0; s < 16; s++) { const float px = (x + (s % 4 + .5f) / 4 - cx) / u, py = (y + (s / 4 + .5f) / 4 - top) / u, ax = fabsf(px);
+                const bool bowl = py >= 0 && py <= 15 && ax < 9 * sqrtf(std::max(0.f, 1 - (py / 15.5f) * (py / 15.5f) * .94f)), stem = py > 14 && py < 23 && ax < 1.7f + (py > 20 ? (py - 20) : 0), foot = py >= 23 && py < 27 && ax < 7;
+                const float d = hypotf(ax - 9.2f, py - 5); hit += bowl || stem || foot || (d > 2.9f && d < 5.2f && ax > 8); }
+            cv.put(x, y, colour(std::clamp((y - top) / (27 * k), 0.f, 1.f)), hit / 16.f); } }
+    text(cv, small, left, S(28), S(12), false, false, c.grade ? metal : SOFT); text(cv, c.name, left, S(57), size, true, false, [](float) { return WHITE; });
+    PerfPicture o; o.w = cv.w; o.h = cv.h; o.rgba.resize(cv.px.size()); for (size_t i = 0; i < cv.px.size(); i++) o.rgba[i] = (uint8_t)std::lround(std::clamp(cv.px[i], 0.f, 1.f) * 255);
+    return o;
+}
+
 /* The settings menu (game_menu.cpp). */
 PerfPicture menu_draw(const MenuView& v, int screen_w, int screen_h, std::vector<MenuHit>* hits)
 {
@@ -316,7 +351,7 @@ PerfPicture menu_draw(const MenuView& v, int screen_w, int screen_h, std::vector
 PerfPicture entry_draw(const EntryView& v, int screen_w, int screen_h, std::vector<EntryHit>* hits)
 {
     const float k = std::max(.5f, std::min(screen_w / 1280.f, screen_h / 720.f)); auto S = [k](float x) { return (int)std::lround(x * k); };
-    Canvas cv(S(680), S(372)); const float line = std::max(1.f, k), cut = 10 * k; const Rgb DARK = hex(0x140a04); if (hits) hits->clear();
+    Canvas cv(S(680), S(v.line ? 128 : 372)); const float line = std::max(1.f, k), cut = 10 * k; const Rgb DARK = hex(0x140a04); if (hits) hits->clear();
     for (int y = 0; y < cv.h; y++) for (int x = 0; x < cv.w; x++) {
         const float out = cut_box(x + .5f, y + .5f, 0, 0, (float)cv.w, (float)cv.h, cut), in = cut_box(x + .5f, y + .5f, line, line, cv.w - line, cv.h - line, cut);
         cv.put(x, y, EDGE, out); cv.put(x, y, mix(hex(0x24282c), hex(0x101214), std::min(1.f, 1.3f * y / cv.h)), in); if (x < 4 * k) cv.put(x, y, fire((float)y / cv.h), out); }
@@ -338,13 +373,38 @@ PerfPicture entry_draw(const EntryView& v, int screen_w, int screen_h, std::vect
         box(x0, y0, x1, y1, 5 * k, [&](float t) { return on ? fire(t) : lit ? mix(hex(0x7a5a3a), hex(0x54391f), t) : mix(hex(0x434950), hex(0x2a2f34), t); }, 1);
         text(cv, s, (x0 + x1 - wide(s, px, true)) / 2, y0 + S(row == 4 ? 25 : 26), px, true, false, [on, &DARK](float) { return on ? DARK : WHITE; }); if (hits) hits->push_back({ row, col, x0, y0, x1, y1 }); };
     const int gap = S(5);
-    for (int r = 0; r < 4; r++) for (int c = 0; c < ENTRY_WIDE; c++) { const int all = right - left + gap; key(r, c, left + all * c / ENTRY_WIDE, left + all * (c + 1) / ENTRY_WIDE - gap, std::wstring(1, ENTRY_KEYS[v.shift][r][c]), false); }
-    { const wchar_t* names[ENTRY_LAST] = { L"CANCEL", L"SHIFT", L"SPACE", L"DELETE", L"OK" }; const float at[ENTRY_LAST + 1] = { 0, .18f, .34f, .66f, .82f, 1 }; const int all = right - left + gap;
+    if (!v.line) for (int r = 0; r < 4; r++) for (int c = 0; c < ENTRY_WIDE; c++) { const int all = right - left + gap; key(r, c, left + all * c / ENTRY_WIDE, left + all * (c + 1) / ENTRY_WIDE - gap, std::wstring(1, ENTRY_KEYS[v.shift][r][c]), false); }
+    if (!v.line) { const wchar_t* names[ENTRY_LAST] = { L"CANCEL", L"SHIFT", L"SPACE", L"DELETE", L"OK" }; const float at[ENTRY_LAST + 1] = { 0, .18f, .34f, .66f, .82f, 1 }; const int all = right - left + gap;
       for (int c = 0; c < ENTRY_LAST; c++) key(4, c, left + (int)(all * at[c]), left + (int)(all * at[c + 1]) - gap, names[c], c == 1 && v.shift); }
-    { int x = left; const int base = S(352); const auto word = [&](const char* a, const char* what) { const std::string s = a; const std::wstring n(s.begin(), s.end()); const int w = wide(n, S(12), true) + S(12);
+    { int x = left; const int base = S(v.line ? 115 : 352); const auto word = [&](const char* a, const char* what) { const std::string s = a; const std::wstring n(s.begin(), s.end()); const int w = wide(n, S(12), true) + S(12);
         box(x, base - S(14), x + w, base + S(4), 3 * k, [](float t) { return mix(hex(0x5b636b), hex(0x32383e), t); }, 1); text(cv, s, x + S(6), base, S(12), true, false, WHITE); x += w + S(6); x += text(cv, what, x, base, S(13), false, false, SOFT) + S(16); };
       if (v.keys) { word("ENTER", "OK"); word("ESC", "CANCEL"); word("CTRL V", "PASTE"); }
       else { word(v.xbox ? "A" : "CROSS", "TYPE"); word(v.xbox ? "X" : "SQUARE", "DELETE"); word(v.xbox ? "Y" : "TRIANGLE", "SPACE"); word(v.xbox ? "LB" : "L1", "SHIFT"); word("START", "OK"); word(v.xbox ? "B" : "CIRCLE", "CANCEL"); } }
+    const int above = v.line ? S(420) : 0; const size_t skip = (size_t)above * cv.w * 4;      /* the picture lies in the middle of the screen: nothing above it moves the line down */
+    PerfPicture o; o.w = cv.w; o.h = cv.h + above; o.rgba.resize(skip + cv.px.size()); for (size_t i = 0; i < cv.px.size(); i++) o.rgba[skip + i] = (uint8_t)(std::clamp(cv.px[i], 0.f, 1.f) * 255 + .5f);
+    return o;
+}
+
+/* Chat and voices over the match (chat.cpp): the newest line lowest, under it who speaks and our own microphone. */
+PerfPicture talk_draw(const TalkView& v, int screen_w, int screen_h)
+{
+    const float k = std::max(.6f, std::min(screen_w / 1280.f, screen_h / 720.f)); auto S = [k](float x) { return (int)std::lround(x * k); };
+    const auto wide = [](const std::wstring& s, int px, bool bold) { Canvas probe(1, 1); return text(probe, s, 0, 0, px, bold, false, [](float) { return WHITE; }); }; const auto plain = [](Rgb c) { return [c](float) { return c; }; };
+    struct Row { std::wstring name, text; Rgb colour; bool voice; }; std::vector<Row> rows; const int px = S(17), most = S(520), step = S(27);
+    for (const auto& l : v.lines) {      /* a long one goes on in the next row */
+        std::wstring rest = l.text, name = l.name; int room = most - S(26) - (name.empty() ? 0 : wide(name, px, true) + S(10));
+        while (!rest.empty()) { size_t n = rest.size(); while (n > 1 && wide(rest.substr(0, n), px, false) > room) { const size_t s = rest.rfind(L' ', n - 1); n = s != std::wstring::npos && s > 0 ? s : n - 1; } rows.push_back({ name, rest.substr(0, n), l.mine ? FIRE1 : FIRE0, false }); while (n < rest.size() && rest[n] == L' ') n++; rest.erase(0, n); name.clear(); room = most - S(26); } }
+    for (const auto& s : v.speakers) rows.push_back({ s, L"SPEAKS", FIRE0, true });
+    { const std::wstring key(v.key.begin(), v.key.end()); const Rgb c = v.mic == VOICE_SENDS ? FIRE0 : SOFT; const wchar_t* w = v.mic == VOICE_SENDS ? L"YOU SPEAK" : v.mic == VOICE_NONE ? L"NO MICROPHONE" : nullptr;
+      if (w) rows.push_back({ L"", w, c, true }); else if (v.mic == VOICE_MUTED) rows.push_back({ L"", L"MICROPHONE OFF" + (key.empty() ? L"" : L", " + key + L" SWITCHES IT ON"), c, true });
+      else if (v.mic == VOICE_READY && (v.open || !key.empty())) rows.push_back({ L"", v.open ? L"MICROPHONE ON" + (key.empty() ? L"" : L", " + key + L" SWITCHES IT OFF") : L"HOLD " + key + L" TO TALK", c, true }); }
+    Canvas cv(most, std::max(1, (int)rows.size() * step));
+    for (size_t i = 0; i < rows.size(); i++) {
+        const Row& r = rows[i]; const int y0 = (int)i * step, y1 = y0 + step - S(3), base = y0 + S(18); int x = S(12);
+        const int w = std::min(most, x + (r.voice ? S(18) : 0) + (r.name.empty() ? 0 : wide(r.name, px, true) + S(10)) + wide(r.text, px, false) + S(12));
+        for (int y = y0; y < y1; y++) for (int i2 = 0; i2 < w; i2++) { const float in = cut_box(i2 + .5f, y - y0 + .5f, 0, 0, (float)w, (float)(y1 - y0), 5 * k); cv.put(i2, y, hex(0x101214), in * .72f); if (i2 < S(3)) cv.put(i2, y, r.colour, in); }
+        if (r.voice) { for (int j = 0; j < 3; j++) { const int high = S(5 + 4.f * j); for (int y = 0; y < high; y++) for (int q = 0; q < S(3); q++) cv.put(x + S(5.f * j) + q, base - y, r.colour, 1); } x += S(18); }      /* three bars that grow */
+        if (!r.name.empty()) x += text(cv, r.name, x, base, px, true, false, plain(r.colour)) + S(10); text(cv, r.text, x, base, px, false, false, plain(r.voice && r.name.empty() ? r.colour : WHITE)); }
     PerfPicture o; o.w = cv.w; o.h = cv.h; o.rgba.resize(cv.px.size()); for (size_t i = 0; i < cv.px.size(); i++) o.rgba[i] = (uint8_t)(std::clamp(cv.px[i], 0.f, 1.f) * 255 + .5f);
     return o;
 }
@@ -413,6 +473,9 @@ static double cpu_load()
     return all ? 1. - (double)idle / (double)all : -1;
 }
 
+/* The loads the display shows (it asks once a second, page "everything"): for bench.cpp. Below 0: not known. */
+static std::atomic<double> s_cpu_now{ -1 }, s_gpu_now{ -1 };
+extern "C" void tm_perf_loads(double* cpu, double* gpu) { *cpu = s_cpu_now; *gpu = s_gpu_now; }
 static double card_memory()      /* the largest card, in GB */
 {
     IDXGIFactory1* f = nullptr; IDXGIAdapter1* a = nullptr; double most = 0;
@@ -444,7 +507,7 @@ static DWORD WINAPI panel_thread(LPVOID arg)
         n.low = t > 0 ? 1000. * worst / t : 0;
         n.frames.assign(ms.begin(), ms.begin() + std::min(got, 150u));
         if (level > 1 && now - slow > 1000) {
-            slow = now; n.cpu = cpu_load(); n.gpu = gpu_load();
+            slow = now; n.cpu = cpu_load(); n.gpu = gpu_load(); s_cpu_now = n.cpu; s_gpu_now = n.gpu;
             uint64_t used = 0; if (rsx_live_draw_video_memory(&used)) n.vram = used / 1073741824.;
             PROCESS_MEMORY_COUNTERS pm = { sizeof pm }; if (GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm)) n.ram = pm.WorkingSetSize / 1073741824.;
             MEMORYSTATUSEX ms_all = { sizeof ms_all }; if (GlobalMemoryStatusEx(&ms_all)) n.ram_all = ms_all.ullTotalPhys / 1073741824.;

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Every function that draws a part of the HUD, and the part. Included by hud.cpp and read by tools/post_lift.py (UK_HOOKS).
  * Seen alone in pictures of a match: 0A9ED0, 0A0D68, 0A1930, 0A1350, 0A3E78, 0A3220 (map), 0A07A8, 0B54A8, 0B3B20, 0B5108, 0AF1D8 (opponents, pick-ups),
  * 0C1B88, 0C0528 (weapons), 288358 (clock), 153970 (opponents left), 0C8568 (where a hit came from). The others go by their code and their neighbours. */

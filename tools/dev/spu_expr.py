@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """SPU code as readable expressions: spu_expr.py <raw SPU binary, base 0> [first hex] [last hex]
 Per basic block: values used once are folded into their user, dead ones are left out, float constants
 and constant-pool loads are shown as numbers. For reading what a job computes (docs/postfx.md), not

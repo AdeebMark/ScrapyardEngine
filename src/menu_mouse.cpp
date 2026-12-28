@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The mouse in the menus, while the keyboard is the device in use: the selection
  * follows the pointer, the left button confirms (cross), the right one goes back
  * (circle), the wheel steps up and down. TM_MENU_MOUSE=0 turns it off.

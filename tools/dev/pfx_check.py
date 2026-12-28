@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Bloom steps and the final picture of the post-FX pass as plain formulas, compared with the title's own result:
 pfx_check.py [capture folder, default meta/pfx] (record one with drive_match.py --capture).
 The reference for the shaders (docs/postfx.md). Colours are RGB x multiplier in A.

@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved. Not under this repository's MIT License: see LICENSE-SCRAPYARD.md.
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Puts the source into the local copy of the public repository: the same files as in a release (tools/make_release.py), as they are in git.
 
     python tools/publish_public.py D:\\ScrapyardEngine-public      copies, then shows what changed. Look at it, then commit and push there.

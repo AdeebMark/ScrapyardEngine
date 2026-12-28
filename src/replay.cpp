@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The replay: every match is filmed as it is seen and heard, and can be watched on its results screen (F4, SELECT or a click).
  *
  * The card gives a picture for every 1/60 s of play as NV12 (ps3recomp rsx_tape.h), a thread here packs it with the card's own
@@ -30,8 +30,10 @@
 #include <thread>
 #include <vector>
 #include "perf_panel.h"
+#include "bench.h"
 #include "replay_film.h"
 #include "replay_world.h"
+bool tm_online_page(std::string* title, std::string* note); void tm_online_cancel(void);      /* online_go.cpp */
 extern "C" int tm_story_match(void); extern "C" void tm_replay_story_page(void); extern "C" int tm_menu_mouse_focus(void); extern "C" void tm_menu_mouse_page(char* name, int size); extern "C" void tm_camera_pad(const uint16_t* b);
 
 extern "C" {
@@ -188,19 +190,23 @@ void test_keys()
 std::atomic<int> s_edit{ 0 }, s_edit_right{ 0 }; int s_edit_map; std::string s_edit_about;
 /* The editor has saved: 1 = Restart is being chosen in the pause menu (editor_press), 2 = the match is being loaded, 0 = it runs. */
 std::atomic<int> s_again{ 0 }; std::mutex s_again_lock; std::string s_again_about;
+std::atomic<bool> s_covered{ false };
 /* What lies over the picture now; true = the page is up. */
 bool cover()
 {
+    std::string go_title, go_note; const bool online = tm_online_page(&go_title, &go_note);
     static int was = NO_COVER, chosen = -1; static double began, drawn; static int step, focus = -1, keys = -1; static uint32_t w, h; static bool done;      /* done: this end has been answered */
-    const bool editing = s_edit != 0, loading = editing || s_again || world_opening() || world_wanted() || (world_playing() && !world_running()); const double n = now(); static bool ran; if (world_running()) { if (!ran) done = false; ran = true; } else if (!world_kept()) ran = false;
+    const bool editing = s_edit != 0, loading = online || editing || s_again || world_opening() || world_wanted() || (world_playing() && !world_running()); const double n = now(); static bool ran; if (world_running()) { if (!ran) done = false; ran = true; } else if (!world_kept()) ran = false;
     int want = s_leave ? LEAVING : loading ? LOADING : (world_over() || (ran && world_kept())) && !done ? OVER : NO_COVER;
     if (want == OVER) {
         const std::vector<int> all = choices(); const int a = was == OVER ? s_ask.exchange(0) : (s_ask = 0); if (was != OVER) { s_focus = 0; chosen = -1; }
         if (chosen < 0) { if (a & UP) s_focus = (s_focus + (int)all.size() - 1) % (int)all.size(); if (a & DOWN) s_focus = (s_focus + 1) % (int)all.size(); if (a & (OK | WORLD)) { chosen = a & WORLD ? AGAIN : all[(size_t)s_focus % all.size()]; fprintf(stderr, "[replay] at the end: %s\n", chosen == AGAIN ? "again" : chosen == RESULTS ? "the results" : chosen == MENU ? "main menu" : "quit"); } }
+        if (tm_bench_on() && chosen == -1) { chosen = tm_bench_more() ? MENU : -2; if (chosen == -2) tm_bench_stop("done"); }
         if (chosen == QUIT) { chosen = -2; ps3_host_quit("replay"); std::thread([] { Sleep(20000); TerminateProcess(GetCurrentProcess(), 0); }).detach(); }
         if (chosen >= 0 && world_kept() && s_page) {      /* the title has opened its results: it can be left now */
             if (chosen == AGAIN) { world_play(); want = LOADING; } else if (chosen == MENU) { s_leave = true; want = LEAVING; } else want = NO_COVER;
             done = true; ran = false; chosen = -1; }
+    } else if (want == LOADING && online) { if (s_ask.exchange(0) & CLOSE) tm_online_cancel();
     } else if (want == LOADING && editing) { int menus = 1; if (s_ask.exchange(0) & CLOSE && s_edit.compare_exchange_strong(menus, 0)) { fprintf(stderr, "[editor] opening the map was cancelled\n"); s_leave = true; want = LEAVING; }
     } else if (want == LOADING && s_again) s_ask = 0;
     else if (want == LOADING && s_ask.exchange(0) & CLOSE && !world_running()) { if (world_opening() || world_wanted()) { world_forget(); fprintf(stderr, "[replay] opening the replay was cancelled\n"); s_leave = !s_page; want = s_leave ? LEAVING : NO_COVER; if (s_page) done = true; } }
@@ -209,10 +215,12 @@ bool cover()
     const bool wait = want != OVER || chosen != -1; if (want && (n - drawn > .4 || (!wait && focus != s_focus) || keys != cellPad_keyboard_active())) {
         uint32_t ow = 0, oh = 0; rsx_live_draw_output_size(&ow, &oh); if (!oh) ow = 1280, oh = 720; oh = std::min({ oh, ow * 9 / 16, 1440u }) & ~1u; ow = (oh * 16 / 9 + 1) & ~1u;
         const bool moves = wait || focus != s_focus || keys != cellPad_keyboard_active() || w != ow || h != oh; w = ow; h = oh; focus = s_focus; keys = cellPad_keyboard_active(); step++;
-        if (moves) { ReplayPage p; p.keys = keys; p.xbox = xbox(); p.step = step; p.focus = focus; p.about = want == LEAVING ? "" : editing ? s_edit_about : world_about();
-            if (want == LEAVING) { p.title = "MAIN MENU"; p.note = " "; } else if (want == LOADING) p.title = editing ? "OPENING THE MAP" : s_again ? "LOADING YOUR DESIGN" : "LOADING REPLAY"; else if (wait) { p.title = chosen == -2 ? "GOODBYE" : "ONE MOMENT"; p.note = " "; }
+        if (moves) { ReplayPage p; p.keys = keys; p.xbox = xbox(); p.step = step; p.focus = focus; p.about = want == LEAVING || online ? "" : editing ? s_edit_about : world_about();
+            if (tm_bench_on()) { p.title = "BENCHMARK"; p.about = tm_bench_about(); p.note = "ESC  STOP"; }
+            else if (want == LEAVING) { p.title = "MAIN MENU"; p.note = " "; } else if (want == LOADING) p.title = online ? go_title : editing ? "OPENING THE MAP" : s_again ? "LOADING YOUR DESIGN" : "LOADING REPLAY"; else if (wait) { p.title = chosen == -2 ? "GOODBYE" : "ONE MOMENT"; p.note = " "; }
             else { p.title = "REPLAY OVER"; for (int c : choices()) p.items.push_back(c == AGAIN ? "WATCH AGAIN" : c == RESULTS ? "MATCH RESULTS" : c == MENU ? "MAIN MENU" : "QUIT GAME"); }
-            if (s_again) { std::lock_guard<std::mutex> l(s_again_lock); p.about = s_again_about; p.note = " "; }
+            if (online && want == LOADING) p.note = go_note;
+            else if (s_again) { std::lock_guard<std::mutex> l(s_again_lock); p.about = s_again_about; p.note = " "; }
             else if (editing) { if (s_edit == 2) p.note = " "; }
             else if (world_opening() || want != LOADING || !world_playing() || world_wanted()) ; else p.note = " ";      /* the match is being loaded: too late to cancel */
             const std::vector<uint8_t> px = replay_page_draw(p, (int)w, (int)h); if (!rsx_live_draw_screen_set(px.data(), w, h, w)) { drawn = 0; focus = -1; was = want; s_cover = want; return true; } }
@@ -249,14 +257,14 @@ void host()
     bool on = false, s_world_was = false; int keys = -1, badge = -1 /* the second it shows */;
     for (;; Sleep(30)) {
         test_keys(); story_pages(); const bool film = s_offer && can_open(), world = s_page && world_kept(), offer = film || world;
-        if (cover()) { on = false; keys = -1; s_world_was = true; badge = -1; continue; }
+        if (cover()) { s_covered = true; on = false; keys = -1; s_world_was = true; badge = -1; continue; }
         if (world_playing()) {
             if (const int a = s_ask.exchange(0)) { int w = 0; const struct { int from, to; } t[] = { { PAUSE, WORLD_PAUSE }, { SLOWER, WORLD_SLOWER }, { FASTER, WORLD_FASTER }, { NEXT, WORLD_NEXT }, { BEFORE, WORLD_BEFORE }, { WORLD, WORLD_FREE }, { CLOSE, WORLD_CLOSE } }; for (const auto& e : t) if (a & e.from) w |= e.to; world_ask(w); s_touched = now(); }
             ReplayPanel p; world_panel(p); const bool show = !world_wanted() && (p.paused || now() - s_touched < 4); if (show) { p.offer = false; p.world = true; p.keys = cellPad_keyboard_active(); p.xbox = xbox(); show_panel(p); badge = -1; }
             else if (badge != (int)p.at) { badge = (int)p.at; p.badge = true; show_panel(p); }      /* always to be seen that this is no match */
             rsx_live_draw_screen_on(0, show ? 1 : 2); on = false; keys = -1; s_world_was = true; if (!show) s_panel_w = 0; continue;
         }
-        if (s_world_was) { s_world_was = false; rsx_live_draw_screen_on(0, 0); s_panel_w = 0; }
+        if (s_world_was) { s_world_was = false; rsx_live_draw_screen_on(0, 0); s_panel_w = 0; } s_covered = false;
         if (offer) { const int k = cellPad_keyboard_active() | (film ? 2 : 0) | (world ? 4 : 0); if (!on || k != keys) { ReplayPanel p; p.film = film; p.world = world; p.keys = k & 1; p.xbox = xbox(); show_panel(p); keys = k; } }
         if (offer != on) { on = offer; rsx_live_draw_screen_on(0, on); if (!on) s_panel_w = 0; }
         const int a = s_ask.exchange(0); if (a & OPEN && can_open()) { on = false; watch(); } else if (a & WORLD && s_page && world_kept()) { s_touched = now() + 8; world_play(); }
@@ -264,9 +272,10 @@ void host()
 }
 
 /* A file or a map to edit is opened: from the main menu to the match as a player goes, ONE PLAYER, CHALLENGE, the match's own choices (replay_world.cpp puts them in), any vehicle. */
+bool s_open_again;      /* the benchmark's next one: in the main menu already */
 void open_file(uint16_t* b)
 {
-    static std::string at; static double since, pressed, began; static uint32_t hold; char name[40]; tm_menu_mouse_page(name, sizeof name); const double n = now();
+    static std::string at; static double since, pressed, began; static uint32_t hold; if (s_open_again) { s_open_again = false; at = "?"; began = 0; } char name[40]; tm_menu_mouse_page(name, sizeof name); const double n = now();
     if (at != name) { at = name; since = n; hold = 0; fprintf(stderr, "[replay] page \"%s\"\n", name); if (!began && at == "MainMenu") began = n; }
     const bool edit = s_edit != 0;
     if (began && n - began > 60) { if (edit) s_edit = 0; else world_forget(); fprintf(stderr, "[replay] the replay could not be opened: it stopped at \"%s\"\n", name); return; }
@@ -283,7 +292,7 @@ void open_file(uint16_t* b)
 void leave(uint16_t* b)
 {
     static double began, pressed; static uint32_t hold; static std::string at, results; char name[40]; tm_menu_mouse_page(name, sizeof name); const double n = now(); if (!began || n - pressed > 60) { began = n; hold = 0; at = "?"; results = name; }
-    if (at != name) { at = name; pressed = n; fprintf(stderr, "[replay] leaving: page \"%s\", focus %d\n", name, tm_menu_mouse_focus()); if (at == "MainMenu") { began = 0; s_leave = false; return; } }
+    if (at != name) { at = name; pressed = n; fprintf(stderr, "[replay] leaving: page \"%s\", focus %d\n", name, tm_menu_mouse_focus()); if (at == "MainMenu") { began = 0; if (tm_bench_on() && tm_bench_next()) s_open_again = true; s_leave = false; return; } }
     if (hold && n - pressed < .1) { b[2] = (uint16_t)(hold & 255); b[3] = (uint16_t)(hold >> 8); b[hold == 0x4000 ? 14 : hold == 0x20 ? 8 : hold == 0x80 ? 9 : 13] = 255; return; }
     if (n - pressed < .5) return;
     const int focus = tm_menu_mouse_focus(); hold = s_page ? at == results ? focus >= 0 && focus < 2 ? 0x20u : 0x4000u : focus > 0 ? 0x80u : 0x4000u /* "are you sure": yes is the first */ : at.empty() ? 0 : 0x2000u; if (hold) pressed = n;
@@ -291,6 +300,7 @@ void leave(uint16_t* b)
 int (*s_key_next)(int); void (*s_pad_next)(uint32_t, uint16_t*);
 int on_key(int k)
 {
+    if (tm_bench_on()) { if (k == VK_ESCAPE) tm_bench_stop("stopped"); return 1; }
     if (s_cover) {
         const struct { int key, ask; } keys[] = { { VK_UP, UP }, { 'W', UP }, { VK_DOWN, DOWN }, { 'S', DOWN }, { VK_RETURN, OK }, { VK_SPACE, OK }, { VK_F3, WORLD }, { VK_ESCAPE, CLOSE }, { VK_BACK, CLOSE } }; for (const auto& e : keys) if (e.key == k) { s_ask |= e.ask; return 1; }
         if (k != VK_F9 && k != VK_F10 && k != VK_F11) return 1;
@@ -312,6 +322,7 @@ int on_key(int k)
 void on_pad(uint32_t port, uint16_t* b)          /* the keyboard comes this way too, as a controller */
 {
     static uint32_t was[8]; const uint32_t is = b[2] | b[3] << 8, fresh = port < 8 ? is & ~was[port] : 0; if (port < 8) was[port] = is;
+    if (tm_online_page(nullptr, nullptr)) { if (s_pad_next) s_pad_next(port, b); return; }      /* online_go.cpp presses, and blanks what the player does */
     if (s_cover == OVER || s_leave) {
         if (!cellPad_keyboard_active()) { const struct { uint32_t b; int ask; } keys[] = { { 0x10, UP }, { 0x40, DOWN }, { 0x4000, OK }, { 0x1000, WORLD } }; for (const auto& e : keys) if (fresh & e.b) s_ask |= e.ask; }
         b[2] = b[3] = 0; b[4] = b[5] = b[6] = b[7] = 128; for (int i = 8; i < 20; i++) b[i] = 0; s_swallow = true; if (s_leave && port == 0) leave(b); return;
@@ -320,7 +331,7 @@ void on_pad(uint32_t port, uint16_t* b)          /* the keyboard comes this way 
     if (s_again) { b[2] = b[3] = 0; b[4] = b[5] = b[6] = b[7] = 128; for (int i = 8; i < 20; i++) b[i] = 0; s_swallow = true; if (s_again == 1 && s_pad_next) s_pad_next(port, b); return; }
     if (world_playing()) {
         tm_camera_pad(b); static double since, pressed; const double n = now();
-        if (!cellPad_keyboard_active()) { const struct { uint32_t b; int ask; } keys[] = { { 0x4000, PAUSE }, { 0x400, BEFORE }, { 0x800, NEXT }, { 0x1000, WORLD }, { 0x80, SLOWER }, { 0x20, FASTER }, { 0x2000, CLOSE } }; for (const auto& e : keys) if (fresh & e.b) s_ask |= e.ask; }
+        if (!cellPad_keyboard_active()) { const struct { uint32_t b; int ask; } keys[] = { { 0x4000, PAUSE }, { 0x400, BEFORE }, { 0x800, NEXT }, { 0x1000, WORLD }, { 0x80, SLOWER }, { 0x20, FASTER }, { 0x2000, CLOSE } }; if (!tm_bench_on()) for (const auto& e : keys) if (fresh & e.b) s_ask |= e.ask; }
         b[2] = b[3] = 0; b[4] = b[5] = b[6] = b[7] = 128; for (int i = 8; i < 20; i++) b[i] = 0; s_swallow = true;
         if (world_opening()) { if (port == 0) open_file(b); return; }
         if (!world_wanted()) { since = 0; if (port == 0) world_pad(b, false); return; }
@@ -356,7 +367,7 @@ extern "C" int tm_replay_mouse(unsigned msg, int x, int y, int w, int h)
     return 1;
 }
 extern "C" void tm_replay_load(int match) { if (int menus = 1; match) { s_edit.compare_exchange_strong(menus, 2); menus = 1; s_again.compare_exchange_strong(menus, 2); } if (!s_on) return; s_page = false; s_story_page = 0; if (s_playing) s_ask |= CLOSE; s_offer = false; if (match == 2) return; if (!s_filming && s_armed) send({ Job::CLOSE, -1, nullptr, 0, 0, 0, {} });
-    stop_filming(); s_armed = match != 0; if (!s_armed) return;
+    stop_filming(); s_armed = match != 0 && !tm_bench_on(); if (!s_armed) return;
     uint32_t w = 0, h = 0; rsx_live_draw_output_size(&w, &h); std::lock_guard<std::mutex> l(s_clock_lock); s_w = s_h = 0; if (w && h) film_size(w, h); s_ready = false; send({ Job::BEGIN, -1, nullptr, s_w, s_h, 0, {} });
 }      /* WorldLoader::loadGame / loadUi */
 extern "C" void tm_replay_moved(void)            /* the match moves on (records.cpp), on the title's thread */
@@ -382,6 +393,7 @@ void tm_edit_setup(uint32_t page)
     if (vm_read8(sel + 0x30u) == s_edit_map) s_edit_right++; else { s_edit_right = 0; vm_write8(sel + 0x30u, (uint8_t)s_edit_map); }
 }
 /* camera.cpp: 1 = the match for the editor is there or comes; the editor is open now. */
+bool tm_replay_covered() { return s_covered; }
 int tm_edit_wanted() { return s_edit == 2 ? 1 : s_again == 2 ? 2 : 0; }      /* 2: only the loading page is to go */
 void tm_edit_opened() { s_edit = 0; s_again = 0; }
 void tm_edit_again(const char* design)
@@ -393,8 +405,8 @@ extern "C" void tm_replay_init(void)
 {
     static const char* const maps[9][2] = { {}, { "city", "DIESEL CITY" }, { "canals", "WATKYNS HARBOR" }, { "chase", "DIABLO PASS" }, { "times", "METRO SQUARE" }, { "arena", "BLACK ROCK STADIUM" }, { "suburbs", "SUNSPRINGS" }, { "park", "THRILLS AND SPILLS PARK" }, { "rooftops", "SKYLINE" } };
     if (const char* m = getenv("TM_EDIT_MAP"); m && *m) for (int i = 1; i < 9; i++) if (!strcmp(m, maps[i][0])) { s_edit_map = i; s_edit_about = maps[i][1]; const char* d = getenv("TM_ARENA"); if (d && *d) { std::string n = d; for (char& c : n) c = (char)toupper((unsigned char)c); s_edit_about += "   " + n; } s_edit = 1; fprintf(stderr, "[editor] going to %s\n", m); }
-    const char* e = getenv("TM_REPLAY"); const wchar_t* f = _wgetenv(L"TM_REPLAY_OPEN"); if (f && !*f) f = nullptr; const bool on = !e || *e != '0' || f;
-    if (f) world_open(wcschr(f, L':') ? f : folder() + L"\\" + f);
+    const char* e = getenv("TM_REPLAY"); const wchar_t* f = _wgetenv(L"TM_REPLAY_OPEN"); if (f && !*f) f = nullptr; const bool on = !e || *e != '0' || f || tm_bench_on();
+    if (f && !tm_bench_on()) world_open(wcschr(f, L':') ? f : folder() + L"\\" + f);
     s_on = on; s_key_next = g_rsx_window_key_hook; g_rsx_window_key_hook = on_key; s_pad_next = cellPad_taken_hook; cellPad_taken_hook = on_pad;
     if (on) { cellAudio_beside(beside); rsx_live_draw_tape(want, got); std::thread(pack).detach(); } std::thread(host).detach();
 }

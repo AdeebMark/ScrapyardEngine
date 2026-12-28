@@ -1,5 +1,5 @@
 # Places where the title does something once a picture and means once in 1/30 s: the work of Simon SAR, who found and measured
-# them, and of the Calypso contributors (https://github.com/TheEvilMF/Calypso, twistedmetal/tools/rate_places.txt; MIT licence,
+# them, and of the Calypso contributors (their tools/rate_places.txt; MIT licence,
 # docs/licenses/Calypso-MIT.txt). Their list is for the US version 1.06; here are the places that our own list (rate_places_uk.txt)
 # did not have, moved to the addresses of BCES01400. This file stays under their licence.
 #

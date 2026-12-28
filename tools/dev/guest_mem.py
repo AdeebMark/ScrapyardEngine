@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Reads the memory of a running game from outside: Guest(pid).floats(address, n). The guest's 4 GB are found by the EBOOT's first bytes."""
 import ctypes as C, struct
 from ctypes import wintypes as W

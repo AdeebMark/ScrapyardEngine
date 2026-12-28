@@ -37,6 +37,7 @@
 #define TM_US_ADDRESS_HOOKS 1
 #endif
 
+extern "C" int sceNpTrophyAbortHandle(int);
 extern "C" {
 void     ps3_hle_register_ctx(uint32_t nid, const char* name, void (*fn)(ppu_context*));
 void     vm_write32(uint64_t a, uint32_t v);
@@ -190,10 +191,12 @@ static void tm_apply_no_mlaa(void)
 }
 #endif
 
+void tm_voice_register(void);      /* voice.cpp */
 extern "C" void tm_hle_register_extra(void)
 {
     tm_apply_no_mlaa();   /* the ELF is loaded; no guest thread runs yet */
     tm_vdec_register();
+    tm_voice_register();
     ps3_hle_register_ctx(0xA3E3BE68u, "sys_ppu_thread_once",      sys_ppu_thread_once);
     ps3_hle_register_ctx(0x42B23552u, "sys_prx_register_library", sys_prx_register_library);
     ps3_hle_register_ctx(0x626E8518u, "cellGcmMapEaIoAddressWithFlags",
@@ -248,6 +251,7 @@ extern "C" void tm_hle_register_extra(void)
 #endif
     ps3_hle_register(0x7FDF4FEFu, "cellSpursBarrierInitialize",
                      (void*)cellSpursBarrierInitialize);
+    ps3_hle_register(0x48BD97C7u, "sceNpTrophyAbortHandle", (void*)sceNpTrophyAbortHandle);
     ps3_hle_register(0x9FCB567Bu, "cellSpursGetTasksetInfo", (void*)cellSpursGetTasksetInfo);
 }
 
@@ -332,7 +336,7 @@ static void cellSpursTasksetAttribute2Initialize(ppu_context* ctx)
 /* cellSpursJoinTask2(taskset, taskId, s32* exitCode): block until the task has exited. It was not
  * implemented and answered CELL_OK at once, so Havok's PPU side went on while the SPU task it thought it
  * had joined was still at work on the same job queue and agent tracks. Found by Calypso
- * (github.com/TheEvilMF/Calypso, MIT), as was the next one. */
+ * (MIT), as was the next one. */
 extern "C" int spu_taskset2_join(uint32_t taskset_ea, uint32_t task, uint32_t timeout_ms, uint32_t* code);
 static void cellSpursJoinTask2(ppu_context* ctx)
 {
@@ -1215,8 +1219,8 @@ void func_004AA5D8(ppu_context* ctx)
 }
 extern "C" uint32_t tm_key_prompt_text(uint32_t ea);   /* src/key_prompts.cpp */
 void func_0034F060_lifted(ppu_context* ctx);
-bool tm_newcars_text(ppu_context* ctx);   /* src/newcars */
 uint32_t tm_online_room_text(ppu_context* ctx);   /* src/online_people.cpp */
+uint32_t tm_main_menu_text(ppu_context* ctx);     /* src/main_menu.cpp */
 /* stringTable::get(table, id). IntroMovie::onEnter asks it for ids 0x400 and
  * 0x401 and hands both to Movie::c, which is what would name the file to play.
  * Both come back empty, so print the id, the returned pointer and its first
@@ -1226,7 +1230,7 @@ void func_0034F060(ppu_context* ctx)
     const uint32_t tbl = (uint32_t)ctx->gpr[3], id = (uint32_t)ctx->gpr[4];
 #if defined(_WIN32) && defined(TM_TITLE_BCES01400)
     if (const uint32_t t = tm_online_room_text(ctx)) { ctx->gpr[3] = t; return; }      /* place and ping in a room */
-    if (tm_newcars_text(ctx)) return;                      /* a name or a tip of the new cars */
+    if (const uint32_t t = tm_main_menu_text(ctx)) { ctx->gpr[3] = t; return; }
 #endif
     func_0034F060_lifted(ctx);
     ctx->gpr[3] = tm_key_prompt_text((uint32_t)ctx->gpr[3]);   /* key names while the keyboard plays */
@@ -1278,12 +1282,7 @@ void func_001DB604(ppu_context* ctx) { tm_trace("playMovieFile", func_001DB604_l
 void func_002B8F38_lifted(ppu_context* ctx);
 void func_002B8F38(ppu_context* ctx) { tm_trace("scriptFactory", func_002B8F38_lifted, ctx); }
 void func_0020C7F8_lifted(ppu_context* ctx);
-#if defined(_WIN32) && defined(TM_TITLE_BCES01400)
-void tm_newcars_world(ppu_context* ctx);   /* src/newcars: the new cars' models for the menus, then the title's own */
-void func_0020C7F8(ppu_context* ctx) { tm_trace("world::0020C7F8", tm_newcars_world, ctx); }
-#else
 void func_0020C7F8(ppu_context* ctx) { tm_trace("world::0020C7F8", func_0020C7F8_lifted, ctx); }
-#endif
 void func_003A82C8_lifted(ppu_context* ctx);
 /* The world constructor. It receives the world's script factory in r9 --
  * WorldLoader::loadGame stores that pointer at +0x3F8 and func_0020C7F8 passes
@@ -3618,7 +3617,7 @@ static bool tm_jq_port_idle(uint64_t port);
  * makes 500 or more: wait for the end of a job instead. */
 extern "C" int (*g_sys_usleep_hook)(ppu_context* ctx, uint64_t usec);
 
-/* The way of the sound (idea and parts from Calypso, github.com/TheEvilMF/Calypso, MIT).
+/* The way of the sound (idea and parts from Calypso, MIT).
  * Which of the title's threads belong to it: the driver and client of its audio engine, Sony's mixer for
  * the films, and the ones that read songs and speech. They go before the frame's work, as on the console
  * (AUDIO_CHAIN_PRIO=0: they do not). */

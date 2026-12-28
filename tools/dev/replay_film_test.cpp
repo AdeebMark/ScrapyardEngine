@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Writes a film with replay_film.cpp, reads it again and compares: picture, sound, times, seeking.
  * With a film as argument: its pictures, the gaps between them, and its sound into <film>.f32 (48 kHz, two channels).
  * clang-cl /std:c++20 /EHsc /O2 tools\dev\replay_film_test.cpp src\replay_film.cpp /Fe:build\film_test.exe */

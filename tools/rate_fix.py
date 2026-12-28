@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Puts the corrections of the 60 mode (src/rate_fix.h) into the lifted UK code: rate_fix.py [recomp folder]
 The places are in tools/rate_places_uk.txt; all must be found, or nothing is changed. May be run again.
 moment, pause: a store of a float register. smooth: a call of the title's smoothing (share in f3, least step in f4).

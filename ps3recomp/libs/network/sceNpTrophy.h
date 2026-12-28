@@ -18,22 +18,25 @@ extern "C" {
 /* ---------------------------------------------------------------------------
  * Error codes
  * -----------------------------------------------------------------------*/
-#define SCE_NP_TROPHY_ERROR_NOT_INITIALIZED         0x80551601
-#define SCE_NP_TROPHY_ERROR_ALREADY_INITIALIZED     0x80551602
-#define SCE_NP_TROPHY_ERROR_INVALID_ARGUMENT        0x80551603
-#define SCE_NP_TROPHY_ERROR_OUT_OF_MEMORY           0x80551604
-#define SCE_NP_TROPHY_ERROR_INVALID_CONTEXT         0x80551605
-#define SCE_NP_TROPHY_ERROR_INVALID_HANDLE          0x80551606
-#define SCE_NP_TROPHY_ERROR_CONTEXT_NOT_REGISTERED  0x80551607
-#define SCE_NP_TROPHY_ERROR_ALREADY_EXISTS          0x80551608
-#define SCE_NP_TROPHY_ERROR_NOT_FOUND               0x80551609
-#define SCE_NP_TROPHY_ERROR_ALREADY_UNLOCKED        0x8055160A
-#define SCE_NP_TROPHY_ERROR_PLATINUM_CANNOT_UNLOCK  0x8055160B
-#define SCE_NP_TROPHY_ERROR_CONTEXT_ALREADY_REG     0x8055160C
-#define SCE_NP_TROPHY_ERROR_INSUFFICIENT_SPACE      0x8055160D
-#define SCE_NP_TROPHY_ERROR_PROCESSING              0x8055160E
-#define SCE_NP_TROPHY_ERROR_ABORT                   0x8055160F
-#define SCE_NP_TROPHY_ERROR_UNKNOWN                 0x805516FF
+/* The firmware's own values. Titles compare with them: 0x80022910 (ABORT), 0x80022913 (HIDDEN) and
+ * 0x80022915 (ALREADY_UNLOCKED) stand in Twisted Metal's trophy code; the others are not confirmed by a title yet. */
+#define SCE_NP_TROPHY_ERROR_ALREADY_INITIALIZED     0x80022901
+#define SCE_NP_TROPHY_ERROR_NOT_INITIALIZED         0x80022902
+#define SCE_NP_TROPHY_ERROR_CONTEXT_NOT_REGISTERED  0x80022904
+#define SCE_NP_TROPHY_ERROR_OUT_OF_MEMORY           0x80022905
+#define SCE_NP_TROPHY_ERROR_INVALID_ARGUMENT        0x80022906
+#define SCE_NP_TROPHY_ERROR_EXCEEDS_MAX             0x80022907
+#define SCE_NP_TROPHY_ERROR_INSUFFICIENT_SPACE      0x80022909
+#define SCE_NP_TROPHY_ERROR_UNKNOWN_CONTEXT         0x8002290A
+#define SCE_NP_TROPHY_ERROR_INVALID_CONTEXT         0x8002290E
+#define SCE_NP_TROPHY_ERROR_ABORT                   0x80022910
+#define SCE_NP_TROPHY_ERROR_INVALID_HANDLE          0x80022911
+#define SCE_NP_TROPHY_ERROR_HIDDEN                  0x80022913
+#define SCE_NP_TROPHY_ERROR_PLATINUM_CANNOT_UNLOCK  0x80022914
+#define SCE_NP_TROPHY_ERROR_ALREADY_UNLOCKED        0x80022915
+#define SCE_NP_TROPHY_ERROR_INVALID_TROPHY_ID       0x80022917
+#define SCE_NP_TROPHY_ERROR_CONTEXT_ALREADY_REG     0x8002291C
+#define SCE_NP_TROPHY_ERROR_UNKNOWN                 0x800229FF
 
 /* ---------------------------------------------------------------------------
  * Constants
@@ -44,7 +47,7 @@ extern "C" {
 
 #define SCE_NP_TROPHY_MAX_NUM_TROPHIES      128
 #define SCE_NP_TROPHY_NAME_MAX_SIZE         128
-#define SCE_NP_TROPHY_DESC_MAX_SIZE         256
+#define SCE_NP_TROPHY_DESC_MAX_SIZE         1024
 #define SCE_NP_TROPHY_GAME_TITLE_MAX_SIZE   128
 #define SCE_NP_TROPHY_GAME_DESC_MAX_SIZE    1024
 
@@ -75,7 +78,7 @@ typedef struct SceNpTrophyDetails {
 } SceNpTrophyDetails;
 
 typedef struct SceNpTrophyData {
-    u64  timestamp;     /* UNIX timestamp when unlocked, 0 if locked */
+    u64  timestamp;     /* CellRtcTick: microseconds since 0001-01-01, 0 if locked */
     u32  trophyId;
     u8   unlocked;
     u8   padding[3];
@@ -166,8 +169,31 @@ s32 sceNpTrophyGetGameProgress(SceNpTrophyContext context,
                                SceNpTrophyHandle handle,
                                s32* percentage);
 
+s32 sceNpTrophyAbortHandle(SceNpTrophyHandle handle);
+
 /* Set the trophy storage directory (defaults to "gamedata/trophies") */
 void sceNpTrophySetStoragePath(const char* path);
+
+/* ---------------------------------------------------------------------------
+ * The host's side
+ * -----------------------------------------------------------------------*/
+
+/* What the set holds (TROPDIR/<id>/TROPHY.TRP, read by the host): UTF-8, host byte order. */
+typedef struct SceNpTrophySet {
+    u32 count;
+    u8  grade[SCE_NP_TROPHY_MAX_NUM_TROPHIES];        /* SCE_NP_TROPHY_GRADE_* */
+    u8  hidden[SCE_NP_TROPHY_MAX_NUM_TROPHIES];
+    s32 platinum[SCE_NP_TROPHY_MAX_NUM_TROPHIES];     /* the platinum trophy it counts for, -1 = none */
+    const char* name[SCE_NP_TROPHY_MAX_NUM_TROPHIES];
+    const char* detail[SCE_NP_TROPHY_MAX_NUM_TROPHIES];
+    const char *title, *about;
+} SceNpTrophySet;
+/* Asked once for every context. Without it, or when it answers NULL: 128 bronze trophies without names, no platinum. */
+extern const SceNpTrophySet* (*sceNpTrophy_set_hook)(const char* commId);
+/* 0 = this one is not awarded now (cheats). The title hears that all went well, or it would ask again and again. */
+extern int (*sceNpTrophy_allow_hook)(const char* commId, s32 trophyId);
+/* One was unlocked and is written down; the platinum comes by itself, behind the last one it needs. */
+extern void (*sceNpTrophy_unlocked_hook)(const char* commId, s32 trophyId);
 
 #ifdef __cplusplus
 }

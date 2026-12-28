@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* One job's converted blocks against their original form (tools/dev/spu_fastloop_test.py):
  * random registers and local store, then every register, the local store, pc and the next
  * function must be equal. With "time": TSC cycles of both forms on ordinary data. */

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """How the sound engine (BRB, SPURS policy module) keeps up in a PS3_FTRACE recording: ftrace_brb.py <file> [first s] [last s]
 
 BRB mixes 512 samples (10.7 ms) per kick, ~94 kicks a second, and does not start

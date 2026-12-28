@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The settings menu in the game: F1, or L3 and R3 together. Everything the launcher's pages Graphics, Controls, Performance and
  * Cheats offer that can sensibly be changed while playing, each with a word whether it counts at once or from the next start,
  * and buttons that start the game again or close it. A match with nobody from outside stands still meanwhile (camera.cpp).
@@ -20,13 +21,16 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 #include "hud.h"
 #include "crosshair.h"
 #include "game_menu.h"
 #include "settings_file.h"
+#include "voice.h"
 
 extern "C" {
+void tm_trophy_note(int how);      /* trophies.cpp */
 extern int (*g_rsx_window_key_hook)(int key); extern void (*g_rsx_window_mouse_hook)(unsigned msg, int x, int y, int w, int h, int wheel);      /* rsx_null_backend.c */
 extern volatile int g_rsx_window_menu; void rsx_null_ask_borderless(int on); int rsx_null_borderless(void);
 extern void (*cellPad_taken_hook)(uint32_t port, uint16_t* button); int cellPad_keyboard_active(void); int cellPad_port_on_keyboard(uint32_t port); void cellPad_settings_changed(void);      /* cellPad.c */
@@ -94,7 +98,7 @@ void make_pages()
 {
     static std::string dlss_before = env("TM_DLSS", ""); if (dlss_before == "off" || dlss_before == "0") dlss_before.clear(); if (dlss_before == "1") dlss_before = "native";      /* the setting of older versions */
     std::vector<Choice> rates = { { "0", "NO LIMIT" }, { "30", "30 (AS ON THE PS3)" } }; for (int n : { 40, 45, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240 }) rates.push_back({ std::to_string(n), std::to_string(n) + " FPS" });
-    Item border{ "FULL SCREEN", "Without a frame, over the whole screen. Also F11.", "PS3_BORDERLESS", "0", SWITCH, [](const std::string& v) { rsx_null_ask_borderless(v == "1"); } }; border.read = [] { return yes(rsx_null_borderless()); };
+    Item border{ "FULL SCREEN", "Without a frame, over the whole screen. Also F11.", "PS3_BORDERLESS", "1", SWITCH, [](const std::string& v) { rsx_null_ask_borderless(v == "1"); } }; border.read = [] { return yes(rsx_null_borderless()); };
     Item fps{ "FRAME LIMIT", "Without a limit the game draws as many frames as this PC can. It runs at the same speed with all of them.", "TM_FPS", "0", rates, [](const std::string& v) { rsx_live_draw_set_fps_limit(atof(v.c_str())); }, [] { return !tm_fps_mode(); } };
     Item show{ "PERFORMANCE DISPLAY", "Frames a second, or everything. Also F10.", "RSX_SHOW_FPS", "0", { { "0", "OFF" }, { "1", "FRAMES A SECOND" }, { "2", "EVERYTHING" } }, [](const std::string& v) { rsx_live_draw_overlay_set_level(atoi(v.c_str())); } }; show.read = [] { return std::to_string(rsx_live_draw_overlay_level()); };
     Item fsr{ "FSR 1", "A sharper picture when it is enlarged to the screen. Also F9.", "RSX_FSR", "1", SWITCH, [](const std::string& v) { rsx_live_draw_set_fsr(v == "1"); } }; fsr.read = [] { return yes(rsx_live_draw_fsr_enabled()); };
@@ -128,6 +132,7 @@ void make_pages()
         dlc, { "UNLOCK EVERYTHING", "All vehicles and weapons, only while this is on. The save is not changed.", "TM_UNLOCK_ALL", "0", SWITCH },
         { "FILM EVERY MATCH", "F4 on the results screen plays it.", "TM_REPLAY", "1", SWITCH }, { "SAVE 3D REPLAYS", "Challenge matches, kept on the launcher's page Replays.", "TM_REPLAY_SAVE", "1", SWITCH },
         { "SKIP THE LEGAL SCREENS", "At the start of the game.", "TM_SKIP_INTRO", "1", SWITCH }, { "HIGH PERFORMANCE MODE", "Asks Windows and the NVIDIA driver for full speed for this game.", "TM_HIGH_PERF", "0", SWITCH },
+        { "TROPHY MESSAGES", "When you unlock one. With cheats, or with other rules than the game's own, there are none.", "TM_TROPHY_NOTE", "1", { { "1", "WITH A SOUND" }, { "2", "WITHOUT A SOUND" }, { "0", "OFF" } }, [](const std::string& v) { tm_trophy_note(atoi(v.c_str())); } },
         { "ONE CORE FOR SOUND", "Prevents breaks in the sound in big fights.", "TM_SOUND_CORE", "1", SWITCH } } });
     s_pages.push_back({ "CHEATS", { cheat("health", "HEALTH DOES NOT GO DOWN", "Nothing can hurt your vehicle. Cheats do nothing in a match with other PCs, and earn no medals."), cheat("turbo", "ENDLESS TURBO", "The turbo gauge stays full."), cheat("damage", "KILLER WEAPONS", "Your first hit destroys an opponent."),
         cheat("ammo", "ENDLESS WEAPONS", "No missile is ever used up."), cheat("guns", "MEGA GUNS", "Your guns do about four times the damage."), cheat("special", "SPECIAL WEAPON ALWAYS READY", "No waiting for it to load again.") } });
@@ -138,7 +143,7 @@ void make_pages()
         { "RIGHT STICK SPEED", "How fast the camera turns.", "PAD_SENS_RIGHT", "100", percent({ 50, 75, 100, 125, 150, 200 }), pad }, { "RIGHT STICK UP AND DOWN", "Swapped: pushing it forward looks down.", "PAD_INVERT_RIGHT_Y", "0", { { "0", "NORMAL" }, { "1", "SWAPPED" } }, pad },
         { "LIGHT OF THE CONTROLLER", "In the player's colour, on a DualShock 4 or DualSense.", "PAD_LIGHT_BAR", "1", SWITCH, pad },
         { "TURBO DASH WITH THE STICK", "Push the left stick forward twice, quickly.", "PAD_DASH", "1", SWITCH }, { "BUTTON NAMES", "On the screen. Automatic goes by the controller connected at the start.", "TM_PAD_STYLE", "auto", { { "auto", "AUTOMATIC" }, { "ps", "PLAYSTATION" }, { "xbox", "XBOX" } } },
-        { "MOUSE IN MENUS", "In the menus of the game itself.", "TM_MENU_MOUSE", "1", SWITCH },
+        { "MOUSE IN MENUS", "In the menus of the game itself.", "TM_MENU_MOUSE", "1", SWITCH }, { "VOICE CHAT", "In online rooms and matches. The key and the volume: launcher, page Controls.", "TM_VOICE", "ptt", { { "ptt", "PUSH TO TALK" }, { "open", "ALWAYS OPEN" }, { "off", "OFF" } }, [](const std::string& v) { tm_voice_set(v.c_str()); } },
         { "KEYBOARD AND CONTROLLER", "Two players: split screen on one PC.", "PAD_PLAYERS", "shared", { { "shared", "THE SAME PLAYER" }, { "keyboard1", "KEYBOARD IS PLAYER 1" }, { "keyboard2", "KEYBOARD IS PLAYER 2" } } } } });
     const auto hud = [](int option, const char* name, const char* about, const char* var, const char* def, std::vector<Choice> c) {      /* src/hud.cpp; F2 can change the first one too */
         Item i{ name, about, var, def, std::move(c), [option](const std::string& v) { tm_hud_set(option, atoi(v.c_str())); } }; i.read = [option] { return std::to_string(tm_hud_get(option)); }; return i; };
@@ -189,14 +194,15 @@ void change(int by) { const Item& i = s_pages[s_tab].items[s_row]; const int at 
 int waiting() { int n = 0; for (auto& p : s_pages) for (auto& i : p.items) n += waits(i); return n; }
 
 /* The same command line and environment as this copy had, without what was changed here: that is in settings.ini now. */
-bool start_again()
+bool start_again(const char* go = "")
 {
     std::vector<wchar_t> block; const auto add = [&](const std::wstring& s) { block.insert(block.end(), s.begin(), s.end()); block.push_back(0); };
     for (const wchar_t* p = s_env.data(); *p; p += wcslen(p) + 1) {
-        const wchar_t* q = wcschr(p + 1, L'='); std::wstring n(p, q ? q - p : wcslen(p)); bool out = !_wcsicmp(n.c_str(), L"TM_WAIT_PID") || !_wcsicmp(n.c_str(), L"TM_REPLAY_OPEN") || !_wcsicmp(n.c_str(), L"TM_EDIT_MAP");
+        const wchar_t* q = wcschr(p + 1, L'='); std::wstring n(p, q ? q - p : wcslen(p)); bool out = !_wcsicmp(n.c_str(), L"TM_WAIT_PID") || !_wcsicmp(n.c_str(), L"TM_REPLAY_OPEN") || !_wcsicmp(n.c_str(), L"TM_EDIT_MAP") || !_wcsicmp(n.c_str(), L"TM_ONLINE_GO");
         for (const auto& c : s_changed) out |= !_wcsicmp(n.c_str(), std::wstring(c.begin(), c.end()).c_str());
         if (!out) add(p);
     }
+    if (*go) add(L"TM_ONLINE_GO=" + std::wstring(go, go + strlen(go)));
     add(L"TM_WAIT_PID=" + std::to_wstring(GetCurrentProcessId())); block.push_back(0);
     /* the log goes on in the same file; no other handle (sockets, the cache) goes along */
     HANDLE h[3] = { GetStdHandle(STD_INPUT_HANDLE), GetStdHandle(STD_OUTPUT_HANDLE), GetStdHandle(STD_ERROR_HANDLE) }; std::vector<HANDLE> pass;
@@ -313,6 +319,13 @@ void on_mouse(unsigned msg, int x, int y, int w, int h, int wheel)
 }
 
 extern "C" int tm_game_menu_open(void) { return s_open; }
+/* These settings are written down and the game starts again; go = where it goes by itself (TM_ONLINE_GO, online_go.cpp). false = it could not. */
+bool tm_game_restart(const char* const (*settings)[2], int n, const char* go)
+{
+    for (int i = 0; i < n; i++) { if (!tm_setting_keep(settings[i][0], settings[i][1])) { fprintf(stderr, "[menu] settings.ini could not be written\n"); return false; } s_changed.insert(settings[i][0]); }
+    if (!start_again(go)) return false;
+    std::thread([] { leave("menu: start again"); }).detach(); return true;
+}
 extern "C" void tm_game_menu_boot(void)
 {
     const char* e = getenv("TM_WAIT_PID");      /* the copy that started this one still holds its files and the window's place */

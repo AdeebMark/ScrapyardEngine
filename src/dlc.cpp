@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The game's extra content (DLC): on unless TM_DLC=0; the settings menu in the game (F1) and the launcher switch it.
  * One switch for all of it: whatever is added later asks tm_dlc_get() too.
  *
@@ -19,14 +20,12 @@
 void func_001826D8_lifted(ppu_context* ctx);
 void func_001827A8_lifted(ppu_context* ctx);
 void func_00182A1C_lifted(ppu_context* ctx);
-bool tm_newcars_locked(ppu_context* ctx);                         /* src/newcars */
 
 static std::atomic<int> s_on{ 1 };
 static bool pack(uint32_t item) { return item >= 50 && item <= 57; }
 
 void func_00182A1C(ppu_context* ctx)
 {
-    if (tm_newcars_locked(ctx)) return;      /* one of the four new cars */
     const uint32_t id = (uint32_t)ctx->gpr[3];
     func_00182A1C_lifted(ctx);
     if (s_on && id == 900 + 21) ctx->gpr[3] = 0;

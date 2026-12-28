@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """The chase camera in drives of rate_drive.py, side by side: rate_camera.py <tag at 30> <tag> [tag ...]   (needs numpy, the same RATE_TESTS)
 Every half second from the moment the car moves off: how far behind the car, how high above it, degrees between the two headings, field of view.
 A camera is recorded two frames after the car it was made for: compared without that, it seems to stay further behind at 30."""

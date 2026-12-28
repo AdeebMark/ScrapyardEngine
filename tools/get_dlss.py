@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """The upscalers for this PC: fetches the makers' own files from the makers' repositories on GitHub into sdk\\<name>.
 
     python tools/get_dlss.py [dlss] [fsr] [xess]     fetch what is missing, check all of it (nothing named: dlss)

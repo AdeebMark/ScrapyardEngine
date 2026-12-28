@@ -51,12 +51,13 @@ uint64_t np_sip(uint64_t k0, uint64_t k1, const uint8_t* b, uint32_t n)
 
 /* ---- words for the log ------------------------------------------------------------------------------------------------ */
 
-static const char* const KIND[] = { "own network", "router door", "IPv6", "public", "found", "the host" };
+static const char* const KIND[] = { "own network", "router door", "IPv6", "public", "found", "the host", "the server" };
 /* Logs get shown around: an address out there loses its second half unless PS3_NET_LOG=1. */
 static const char* text(const np_net* n, const np_addr* a, char* t, size_t cap)
 {
     const uint8_t* i = a->ip; const int home = i[0] == 10 || i[0] == 127 || (i[0] == 192 && i[1] == 168) || (i[0] == 172 && (i[1] & 0xF0) == 16) || (i[0] == 169 && i[1] == 254);
-    if (!a->fam) snprintf(t, cap, "10.77.%u.%u", i[0], i[1]);
+    if (!a->fam && !(i[0] | i[1])) snprintf(t, cap, "(relayed)");
+    else if (!a->fam) snprintf(t, cap, "10.77.%u.%u", i[0], i[1]);
     else if (a->fam == 6 && n->talk) snprintf(t, cap, "[%x:%x:%x:%x:%x:%x:%x:%x]:%u", g16(i), g16(i + 2), g16(i + 4), g16(i + 6), g16(i + 8), g16(i + 10), g16(i + 12), g16(i + 14), a->port);
     else if (a->fam == 6) snprintf(t, cap, "[%x:%x:*]:%u", g16(i), g16(i + 2), a->port);
     else if (home || n->talk) snprintf(t, cap, "%u.%u.%u.%u:%u", i[0], i[1], i[2], i[3], a->port);
@@ -88,7 +89,9 @@ static int active(const np_path* p) { for (int i = 0; i < NP_MEETS; i++) if (p->
 static uint32_t low(const np_way* w) { uint32_t v = 0; for (uint32_t i = 0; i < w->n && i < 12; i++) if (!i || w->rtt[i] < v) v = w->rtt[i]; return v; }
 /* A ping that has not been answered for this long is lost. */
 static uint64_t patience(const np_way* w) { return MS(500) + (w->n ? (uint64_t)low(w) * 3 / 2 : MS(300)); }
-static int through_host(const np_path* p) { const int a = active(p); return a >= 0 && p->m[a].w[p->m[a].best].kind == NP_HOST; }
+/* Somebody else carries the packets: the host of the room or the server. */
+static int indirect(int kind) { return kind == NP_HOST || kind == NP_RELAY; }
+static int carried(const np_path* p) { const int a = active(p); const int k = a >= 0 ? p->m[a].w[p->m[a].best].kind : 0; return indirect(k) ? k : 0; }
 
 static np_buf* take(np_net* n) { if (!n->free_first) return NULL; np_buf* b = &n->buf[n->free_first - 1]; n->free_first = b->next; b->next = 0; return b; }
 static uint16_t number(const np_net* n, const np_buf* b) { return (uint16_t)(b - n->buf + 1); }
@@ -123,10 +126,11 @@ static void seal(const np_meet* m, uint8_t* b, uint32_t len, int kind, uint32_t 
     const uint64_t t = np_sip(m->k0, m->k1, b, len); memcpy(b + 8, &t, 8);
 }
 static void out(np_net* n, const np_addr* to, const void* b, uint32_t len) { n->tx += len; n->tx_sec += len; n->txp++; n->out(n->user, to, b, len); }
-/* A sealed packet for p to one of his addresses. Through the host: wrapped, on the way we have to him. */
+/* A sealed packet for p to one of his addresses. Through the host: wrapped, on the way we have to him. Through the server: it wraps it itself (np_vlan.c). */
 static void emit(np_net* n, const np_path* p, const np_addr* to, const uint8_t* b, uint32_t len)
 {
     if (to->fam) { out(n, to, b, len); return; }
+    if (!g16(to->ip)) { if (n->relayed && n->relay) { n->tx += len; n->tx_sec += len; n->txp++; n->relay(n->user, p->ip, b, len); } return; }
     np_path* h = find(n, (uint16_t)g16(to->ip)); const int a = h && h != p ? active(h) : -1; uint8_t w[NP_WIRE_MAX]; if (a < 0 || len > sizeof w - NP_HEAD - 2) return;
     np_meet* m = &h->m[a]; p16(w + NP_HEAD, p->ip); memcpy(w + NP_HEAD + 2, b, len); seal(m, w, NP_HEAD + 2 + len, FORWARD, ++m->out[0]);
     if (m->w[m->best].a.fam) out(n, &m->w[m->best].a, w, NP_HEAD + 2 + len);
@@ -184,10 +188,18 @@ static void quiet(np_net* n, uint64_t now, np_path* p)
 {
     n->nup--; p->up = p->fail = p->settled = 0; p->since = p->round_at = p->was_up = now; p->rounds = 0; p->asks = 3; knock(n, now, p);
 }
+/* The server is one to everybody, but the last to be tried: it is far away and has all the others as well. */
+static void relay_way(np_net* n, uint64_t now, np_path* p)
+{
+    np_addr t; memset(&t, 0, sizeof t); if (!n->relayed) return;
+    for (int k = 0; k < NP_MEETS; k++) { np_meet* m = &p->m[k]; if (!m->live || way_of(m, &t) >= 0) continue;
+        const int i = add_way(n, m, now, NP_RELAY, &t); if (i < 0) continue;
+        if (m->knock == DONE) ping(n, now, p, m, i); else { m->knock = 0; m->knock_at = now; } }
+}
 /* The host is a way to everybody but himself. */
 static void host_way(np_net* n, uint64_t now, np_path* p)
 {
-    const int want = n->host && n->me && n->host != n->me && p->ip != n->host; int lost = 0; np_addr t; memset(&t, 0, sizeof t); p16(t.ip, n->host);
+    const int want = n->host && n->me && n->host != n->me && p->ip != n->host && n->only != 1; int lost = 0; np_addr t; memset(&t, 0, sizeof t); p16(t.ip, n->host);
     for (int k = 0; k < NP_MEETS; k++) { np_meet* m = &p->m[k]; if (!m->live) continue;
         for (int i = 0; i < m->nw; i++) if (m->w[i].on && m->w[i].kind == NP_HOST && (!want || memcmp(&m->w[i].a, &t, sizeof t))) { m->w[i].on = 0; if (m->best == i) { m->best = -1; lost = 1; } }
         if (want) add_way(n, m, now, NP_HOST, &t); }
@@ -195,7 +207,7 @@ static void host_way(np_net* n, uint64_t now, np_path* p)
     else if (!p->up && want) knock(n, now, p);
 }
 
-static uint32_t extra(int kind) { return kind == NP_HOST ? 10000000u : kind == NP_LAN ? 0 : 3000u; }
+static uint32_t extra(int kind) { return kind == NP_HOST ? 10000000u : kind == NP_RELAY ? 10005000u : kind == NP_LAN ? 0 : 3000u; }
 /* A way has just answered: is it the one to use from now on? */
 static int better(const np_meet* m, int i, uint64_t now)
 {
@@ -205,7 +217,8 @@ static int better(const np_meet* m, int i, uint64_t now)
     if (w->kind == NP_LEARNED && b->heard < w->born + MS(30) && w->born > m->up + S(2)) return 1;      /* he turned up here and is gone from there: his router gave him another address */
     const uint32_t x = low(w) + extra(w->kind), o = low(b) + extra(b->kind);
     if (now < m->up + S(2)) return x + 1000 < o;                                 /* the first look round */
-    return w->streak >= 3 && x + (b->kind == NP_HOST ? 0 : o / 5 > 10000 ? o / 5 : 10000) < o;
+    const uint32_t clear = indirect(b->kind) ? indirect(w->kind) ? low(b) / 5 : 0 : o / 5;
+    return w->streak >= 3 && x + (indirect(b->kind) && !indirect(w->kind) ? 0 : clear > 10000 ? clear : 10000) < o;
 }
 
 /* ---- how good it is ---------------------------------------------------------------------------------------------------- */
@@ -365,9 +378,9 @@ static void answered(np_net* n, uint64_t now, np_path* p, int k, int i, uint32_t
         p->fail = 0; p->asks = 3; p->alt_at = now + S(10); p->settled = 0; p->rounds = 0; if (!p->was_up) { p->hn = 0; p->hsec = (uint32_t)(now / S(1)); }
         while (p->nwait) { np_buf* b = waiting(n, p); if (now < b->t + WAIT_T) data(n, now, p, b->b, b->len); else p->dropped++; give(n, b); } }
     else if (m->best != was && was >= 0 && k == active(p)) {
-        p->moved++; if (p->settled || n->talk || (kind == NP_HOST) != (w->kind == NP_HOST)) say(n, p, "goes another way now: %s %s, %u.%u ms (before: %s)", KIND[w->kind], text(n, &w->a, t, sizeof t), rtt / 1000, rtt / 100 % 10, KIND[kind]); }
+        p->moved++; if (p->settled || n->talk || (indirect(kind) || indirect(w->kind))) say(n, p, "goes another way now: %s %s, %u.%u ms (before: %s)", KIND[w->kind], text(n, &w->a, t, sizeof t), rtt / 1000, rtt / 100 % 10, KIND[kind]); }
     if (k == active(p) && i == m->best) p->anew = 0;
-    if (!through_host(p)) p->round_at = NP_NEVER; else if (p->round_at == NP_NEVER || p->round_at > now + S(300)) { p->round_at = now + (kind != NP_HOST && was >= 0 ? S(2) : S(10)); p->rounds = 0; }      /* only the host carries it: look for a way without him */
+    if (!carried(p)) p->round_at = NP_NEVER; else if (p->round_at == NP_NEVER || p->round_at > now + S(300)) { p->round_at = now + (!indirect(kind) && was >= 0 ? S(2) : S(10)); p->rounds = 0; }      /* somebody carries it: look for a way without him */
     if (w->n < 12) rate_path(p, now);
     wake(n, now);
 }
@@ -399,7 +412,8 @@ static void pong(np_net* n, np_path* p, np_meet* m, const np_addr* to, const uin
 }
 int np_net_packet(np_net* n, uint64_t now, const np_addr* from, uint8_t* b, uint32_t len, np_got* got)
 {
-    uint64_t tag; int k; now = clock_in(n, now); if (from->fam) { n->rx += len; n->rxp++; }
+    uint64_t tag; int k; now = clock_in(n, now); const int served = !from->fam && !g16(from->ip); if (from->fam && n->only) return 0;
+    if (from->fam || served) { n->rx += len; n->rxp++; }
     if (len < NP_HEAD || len > NP_WIRE_MAX || b[0] != MAGIC) return 0;
     np_path* p = find(n, (uint16_t)g16(b + 2)); if (!p) return 0;
     memcpy(&tag, b + 8, 8); memset(b + 8, 0, 8);
@@ -408,7 +422,7 @@ int np_net_packet(np_net* n, uint64_t now, const np_addr* from, uint8_t* b, uint
     np_meet* m = &p->m[k]; const int kind = b[1] & 0x7F; if (again(p, m, g32(b + 4), !(b[1] & AGAIN))) return 0;
     /* He is there, and this is where he is. */
     p->heard = now; int i = way_of(m, from), fresh = 0; char t[64];
-    if (i < 0 && (i = add_way(n, m, now, from->fam ? NP_LEARNED : NP_HOST, from)) >= 0) { fresh = 1; if (p->up && k == active(p) && from->fam) p->shake = most(p->shake, now + S(1)); if (n->talk) say(n, p, "is also at %s", text(n, from, t, sizeof t)); }
+    if (i < 0 && (i = add_way(n, m, now, from->fam ? NP_LEARNED : served ? NP_RELAY : NP_HOST, from)) >= 0) { fresh = 1; if (p->up && k == active(p) && from->fam) p->shake = most(p->shake, now + S(1)); if (n->talk) say(n, p, "is also at %s", text(n, from, t, sizeof t)); }
     if (i >= 0) { m->w[i].heard = now; m->w[i].owed = 2; }
     if (fresh && kind != BYE) ping(n, now, p, m, i);            /* does it work in the other direction, too? */
     switch (kind) {
@@ -425,7 +439,7 @@ int np_net_packet(np_net* n, uint64_t now, const np_addr* from, uint8_t* b, uint
         if (w < m->nw && o->on && o->gen == b[20] >> 4 && ours && rtt < 10000000u) answered(n, now, p, k, w, rtt);
         if (!m->told && b[25] == 4 && len >= NP_HEAD + 16) { m->told = 1; np_addr a; memset(&a, 0, sizeof a); a.fam = 4; memcpy(a.ip, b + 26, 4); a.port = (uint16_t)g16(b + 30); if (n->talk) say(n, p, "sees us at %s", text(n, &a, t, sizeof t));
             if (n->seen.fam && !n->strict && !memcmp(a.ip, n->seen.ip, 4) && a.port != n->seen.port) {
-                n->strict = 1; say(n, NULL, "our router shows us at port %u to the server and at %u to others: with players whose router is strict, too, it only works through the host (or a door in the router)", n->seen.port, a.port); } }
+                n->strict = 1; say(n, NULL, "our router shows us at port %u to the server and at %u to others: with players whose router is strict, too, it only works through the host or the server (or a door in the router)", n->seen.port, a.port); } }
         return 0; }
     case DATA:
         if (len < NP_HEAD + 8 || len > NP_HEAD + 8 + NP_DATA_MAX) return 0;
@@ -457,7 +471,7 @@ void np_net_meet(np_net* n, uint64_t now, uint16_t ip, const uint8_t secret[16],
 {
     now = clock_in(n, now); np_path* p = find(n, ip); if (!ip || ip == n->me || (!p && !(p = make(n, now, ip)))) return;
     uint64_t k0, k1; memcpy(&k0, secret, 8); memcpy(&k1, secret + 8, 8); p->theirs = now;      /* also when it is said that we asked: the server repeats a meeting when an address of the other one changes, and he may still want it */
-    np_meet* m = NULL; for (int i = 0; i < NP_MEETS; i++) if (p->m[i].live && p->m[i].k0 == k0 && p->m[i].k1 == k1) m = &p->m[i];      /* the same meeting again: maybe with more addresses */
+    const int last_way = carried(p); np_meet* m = NULL; for (int i = 0; i < NP_MEETS; i++) if (p->m[i].live && p->m[i].k0 == k0 && p->m[i].k1 == k1) m = &p->m[i];      /* the same meeting again: maybe with more addresses */
     if (!m) {
         /* behind the new one: the one that works (or worked last), then the newest of the others */
         const int a = active(p); int k = 0, from[NP_MEETS]; np_addr last; int last_kind = -1; memset(&last, 0, sizeof last);
@@ -468,7 +482,8 @@ void np_net_meet(np_net* n, uint64_t now, uint16_t ip, const uint8_t secret[16],
         m = &p->m[0]; memset(m, 0, sizeof *m); m->k0 = k0; m->k1 = k1; m->live = 1; m->best = -1; m->me = n->me; m->born = now; m->until = NP_NEVER;
         if (last_kind >= 0 && last.fam) m->w[add_way(n, m, now, last_kind == NP_LAN || last_kind == NP_V6 ? last_kind : NP_LEARNED, &last)].sure = 1; }
     int open = 0; char t[400]; size_t l = 0; t[0] = 0;
-    for (int i = 0; i < nc; i++) {
+    if (last_way == NP_RELAY || n->only == 1) relay_way(n, now, p);
+    for (int i = 0; i < nc && n->only != 1; i++) {
         if (!c[i].a.port || (c[i].a.fam == 4 && (!c[i].a.ip[0] || c[i].a.ip[0] >= 224))) continue;
         char x[64]; add_way(n, m, now, c[i].kind, &c[i].a); open |= c[i].kind == NP_SEEN || c[i].kind == NP_DOOR; if (l < sizeof t - 90) l += (size_t)snprintf(t + l, sizeof t - l, ", %s %s", KIND[c[i].kind <= NP_SEEN ? c[i].kind : NP_LEARNED], text(n, &c[i].a, x, sizeof x)); }
     m->knock = 0; m->knock_at = now; host_way(n, now, p);
@@ -540,7 +555,7 @@ int np_net_quality(np_net* n, uint64_t now, uint16_t ip, np_quality* q)
 {
     now = clock_in(n, now); memset(q, 0, sizeof *q); q->bars = q->rtt_us = q->jitter_us = -1; if (ip && ip == n->me) { q->state = 2; q->bars = 5; q->rtt_us = q->jitter_us = 0; return 1; }
     const np_path* p = find(n, ip); if (!p) return 0;
-    q->state = p->up ? through_host(p) ? 3 : 2 : p->fail ? 4 : 1; q->bars = p->up ? p->bars : p->fail ? 0 : -1; if (!p->up) return 1;
+    q->state = p->up ? carried(p) ? 3 : 2 : p->fail ? 4 : 1; q->bars = p->up ? p->bars : p->fail ? 0 : -1; if (!p->up) return 1;
     const int a = active(p); uint32_t r, j, i, o; if (a >= 0 && measure(&p->m[a].w[p->m[a].best], now, &r, &j)) { q->rtt_us = (int)r; q->jitter_us = (int)j; }
     losses(p, &i, &o); q->loss_pm = (int)((i > o ? i : o) + 5) / 10; return 1;
 }
@@ -576,17 +591,17 @@ static uint64_t tick_up(np_net* n, uint64_t now, np_path* p)
         due = least(due, w->pinged + every);
         if (!worry) { if (w->wait) due = least(due, w->wait + patience(w) + 1); if (p->sent + S(1) > now && p->data + S(3) > now) due = least(due, most(p->heard + MS(700) + 1, now + MS(10))); }
         if (in_use && !worry && now >= p->alt_at) {      /* are the others still there, has one become quicker? */
-            const int by_host = w->kind == NP_HOST;
-            for (int i = 0; i < m->nw; i++) if (i != m->best && m->w[i].on && m->w[i].kind != NP_HOST && (m->w[i].n || (by_host && now / S(1) % 5 == 0 && knocks(&m->w[i])))) ping(n, now, p, m, i);
+            const int by_host = indirect(w->kind);
+            for (int i = 0; i < m->nw; i++) if (i != m->best && m->w[i].on && (by_host || !indirect(m->w[i].kind)) && (m->w[i].n || (by_host && now / S(1) % 5 == 0 && knocks(&m->w[i])))) ping(n, now, p, m, i);
             p->alt_at = now + (by_host ? S(1) : S(10)); }
         if (in_use && !worry) due = least(due, p->alt_at); }
     if (!p->settled && now >= m->up + S(2)) {
-        p->settled = 1; numbers(p, now, t, sizeof t); say(n, p, "%s: %s %s, %s, %d bars", w->kind == NP_HOST ? "only through the host" : "direct", KIND[w->kind], text(n, &w->a, x, sizeof x), t, p->bars); }
+        p->settled = 1; numbers(p, now, t, sizeof t); say(n, p, "%s: %s %s, %s, %d bars", w->kind == NP_HOST ? "only through the host" : w->kind == NP_RELAY ? "only through the server" : "direct", KIND[w->kind], text(n, &w->a, x, sizeof x), t, p->bars); }
     if (!p->settled) due = least(due, m->up + S(2));
     return due;
 }
-/* The host has the others to carry as well: once the way through him works he is not knocked at any more but asked once a second, like any way in use. */
-static int carries(const np_path* p, const np_way* w, uint64_t now) { return p->up && w->kind == NP_HOST && w->n > 2 && now < w->pinged + S(1) && !(w->wait && now - w->wait > patience(w)); }
+/* The host (and the server) has the others to carry as well: once the way through him works he is not knocked at any more but asked once a second, like any way in use. */
+static int carries(const np_path* p, const np_way* w, uint64_t now) { return p->up && indirect(w->kind) && w->n > 2 && now < w->pinged + S(1) && !(w->wait && now - w->wait > patience(w)); }
 static uint64_t tick(np_net* n, uint64_t now, np_path* p)
 {
     uint64_t due; const uint64_t end = need(p) + (p->up ? S(60) : S(10));
@@ -596,14 +611,16 @@ static uint64_t tick(np_net* n, uint64_t now, np_path* p)
     second(p, now); due = least(end, p->up ? ((uint64_t)p->hsec + 1) * S(1) : NP_NEVER);
     for (int i = 1; i < NP_MEETS; i++) if (p->m[i].live) { if (now >= p->m[i].until) { p->m[i].live = 0; p->m[i].best = -1; } else due = least(due, p->m[i].until); }
 
-    /* a new round of asking: nothing works, or only the way through the host does */
+    /* a new round of asking: nothing works, or only a way through somebody else does */
     const int in_use = used(p, now), a = active(p); const np_way* w = p->up && a >= 0 ? &p->m[a].w[p->m[a].best] : NULL;
     const int trouble = w && ((w->wait && now - w->wait > MS(1500)) || (p->sent + S(1) > now && p->data + S(3) > now && now - p->heard > MS(1500)));
     if (trouble && !p->anew) { p->anew = 1; p->asks = 3; p->round_at = now; }      /* not waiting for the 3 s to be over: his address may be another one now */
-    if (in_use && (!p->up || trouble || through_host(p))) {
+    if (in_use && (!p->up || trouble || carried(p))) {
         if (now >= p->round_at && p->asks >= 3) { p->asks = p->more = 0; p->ask_at = now; p->round_at = now + (trouble ? S(7) : p->up ? S(60) << (p->rounds < 3 ? p->rounds : 2) : p->was_up && now < p->was_up + S(60) ? S(7) : S(8) << (p->rounds < 3 ? p->rounds : 3)); if (p->rounds < 9) p->rounds++; }
         if (p->asks < 3 && n->online && now >= p->ask_at) { n->ask(n->user, p->ip); p->asks++; p->ask_at = now + MS(1500); }
         if (p->asks < 3) { if (n->online) due = least(due, p->ask_at); } else due = least(due, p->round_at); }
+    if (n->relayed && (trouble || (!p->up && p->m[0].live))) {      /* a second to find each other without the server; not even that when it worked a moment ago */
+        const uint64_t t = trouble || n->only == 1 ? now : p->m[0].born + S(1); if (now >= t) relay_way(n, now, p); else due = least(due, t); }
     if (!p->up && !p->fail) {
         if (now >= p->since + S(4)) {
             int w = 0, h = 0; for (int i = 0; i < p->m[0].nw && p->m[0].live; i++) { w += p->m[0].w[i].on; h += p->m[0].w[i].on && p->m[0].w[i].heard; }
@@ -612,7 +629,7 @@ static uint64_t tick(np_net* n, uint64_t now, np_path* p)
 
     for (int i = 0; i < NP_MEETS; i++) {
         np_meet* m = &p->m[i]; if (!m->live || m->knock == DONE) continue;
-        if (p->up && (m->best >= 0 && m->w[m->best].kind != NP_HOST ? now >= m->up + S(1) : m->knock >= KNOCKS)) { m->knock = DONE; continue; }
+        if (p->up && (m->best >= 0 && !indirect(m->w[m->best].kind) ? now >= m->up + S(1) : m->knock >= KNOCKS)) { m->knock = DONE; continue; }
         if (now >= m->knock_at) {
             if (m->knock < KNOCKS) { for (int k = 0; k < m->nw; k++) if (m->w[k].on && knocks(&m->w[k]) && !carries(p, &m->w[k], now)) ping(n, now, p, m, k); m->knock_at = now + (m->knock < 2 ? MS(50) : m->knock < 4 ? MS(100) : MS(200)); m->knock++; }
             else { if (in_use) ping_all(n, now, p, m, -1); m->knock_at = now + S(1); } }
@@ -633,7 +650,7 @@ void np_net_tick(np_net* n, uint64_t now)
     if (now >= n->sum_at) {      /* every 30 s one line about all that is in use */
         char t[600], x[120]; size_t l = 0; int k = 0;
         for (int i = 0; i < n->np; i++) { const np_path* p = &n->p[i]; if (!n->ip[i] || !p->up || now >= p->use + S(5)) continue;
-            numbers(p, now, x, sizeof x); k++; if (l < sizeof t - 170) l += (size_t)snprintf(t + l, sizeof t - l, " | %u.%u %s%s%s", p->ip >> 8, p->ip & 255, x, p->dup ? ", twice" : "", through_host(p) ? ", through the host" : ""); }
+            numbers(p, now, x, sizeof x); k++; if (l < sizeof t - 170) l += (size_t)snprintf(t + l, sizeof t - l, " | %u.%u %s%s%s", p->ip >> 8, p->ip & 255, x, p->dup ? ", twice" : "", !carried(p) ? "" : carried(p) == NP_HOST ? ", through the host" : ", through the server"); }
         if (k && n->sum_at) say(n, NULL, "%d players, out %u in %u packets, %u and %u KB/s, timers up to %u.%u ms late%s", k, n->txp, n->rxp, n->tx / 30 / 1024, n->rx / 30 / 1024, n->late / 1000, n->late / 100 % 10, t);
         n->tx = n->rx = n->txp = n->rxp = n->late = 0; n->sum_at = now + S(30); }
     if (n->nup) due = least(due, least(n->sum_at, n->sec_at));

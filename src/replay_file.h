@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #pragma once
 /* A recorded match (replay_world.cpp) and its file, <name>.syreplay (replay_file.cpp). */
 #include <cstdint>
@@ -19,5 +19,6 @@ struct ReplayMatch {
 /* Both say what went wrong, or "". A file may come from anybody: every number in it is checked, and no guest address is taken from it. */
 std::string replay_write(const std::wstring& path, const ReplayMatch& m);
 std::string replay_read(const std::wstring& path, ReplayMatch& m);
+std::string replay_read(const std::vector<uint8_t>& all, ReplayMatch& m);
 /* Leaves the newest `most` of the files the game named itself in this folder (0: all of them); how many are gone. */
 int replay_thin(const std::wstring& folder, int most);

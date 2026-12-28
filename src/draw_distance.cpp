@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Draw distance: TM_DRAW_DISTANCE=<factor> (1 = as on the PS3, up to 8; default 2).
  *
  * The title's scene trees have a node per object, "HierLod" (func_0020CD54 prints them):

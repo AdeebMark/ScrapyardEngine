@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Everything from your own copy of the game to a playable build, in one go (the launcher runs this too).
 
     python tools/setup_game.py --source "D:\\Twisted Metal (UK).iso" --rpcs3
@@ -19,8 +20,7 @@
 UK release BCES01400 only. A step that is done is skipped the next time, so it can be stopped and started again.
 All that comes out is made from your files, on this PC, and stays out of git.
 Progress on stdout, for the launcher: "@step <n> <all> <name>", "@part <done> <all>", "@done", "@failed <why>".
-How to do the steps by hand, and what they do: docs/building.md. That the SPU programs can be cut straight out of the
-EBOOT was learned from Calypso (https://github.com/TheEvilMF/Calypso, MIT)."""
+How to do the steps by hand, and what they do: docs/building.md."""
 import argparse, ctypes, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, time, urllib.request, zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -320,7 +320,11 @@ def step_build_runtime(a):
     build('build_runtime.bat', a)
 def step_build_game(a):
     # an update may hook more of the translated functions; writes nothing when they are in place
-    if os.path.exists(r'src\recomp\ppu_recomp.h'): own('post_lift.py', '--region', 'uk')
+    if os.path.exists(r'src\recomp\ppu_recomp.h'):
+        r = subprocess.run([PY, os.path.join('tools', 'post_lift.py'), '--region', 'uk'], capture_output=True, text=True, creationflags=NO_WINDOW)
+        if r.returncode == 3:            # it holds hooks this version does not have (LIFT_AGAIN there)
+            say('This update needs a new translation of the game code.'); step_ppu(a)
+        elif r.returncode: say((r.stdout + r.stderr)[-1500:]); raise Failed('post_lift.py ended with an error')
     if not KIT: return build('build_game.bat', a)
     import player_build
     try: player_build.build(part, say, a.jobs); player_build.engine(say)

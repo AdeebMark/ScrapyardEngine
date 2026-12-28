@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* A crosshair of the player's own: TM_CROSSHAIR=<name> of a ready-made one (src/crosshair_draw.h) or of build\crosshairs\<name>.crosshair,
  * TM_CROSSHAIR_SIZE=<percent>. Unset: the title's own.
  *

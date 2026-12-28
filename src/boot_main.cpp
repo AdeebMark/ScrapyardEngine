@@ -20,6 +20,7 @@
  */
 #include "ppu_recomp.h"
 #include "region.h"
+#include <thread>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -231,6 +232,7 @@ extern "C" unsigned rsx_live_draw_get_frames(void);  /* rsx_live_draw.c */
 extern "C" void cellGcm_poke_vblank_handler(void);   /* cellGcmSys.c */
 extern "C" void cellGcm_set_flip_period(unsigned long long ns);
 #include "rate_fix.h"
+#include "../launcher/version.h"   /* SCRAPYARD_SERVER */
 extern "C" uint64_t ppu_timebase_now(void);          /* sys_timer.c */
 /* Mark a vblank+flip tick pending WITHOUT running guest code -- the handlers are
  * delivered on the main guest thread (ppu_gcm_pump at HLE boundaries), serialized
@@ -437,12 +439,15 @@ extern "C" void cellPad_early(void);
 extern "C" void tm_arena_init(void);      /* src/arena.cpp */
 extern "C" void tm_cheats_init(void);     /* src/cheats.cpp */
 extern "C" void tm_replay_init(void);     /* src/replay.cpp */
+extern "C" void tm_bench_init(void);      /* src/bench.cpp */
+extern "C" void tm_trophies_init(const char* vfs_root);      /* src/trophies.cpp */
 int tm_ping(void); extern "C" void tm_online_people_init(void);   /* src/online_people.cpp */
 extern "C" void tm_online_go_init(void);  /* src/online_go.cpp */
 extern "C" void tm_camera_init(void);     /* src/camera.cpp */
 extern "C" void tm_hud_init(void);        /* src/hud.cpp */
 extern "C" void tm_dlc_init(void);        /* src/dlc.cpp */
 extern "C" void tm_text_entry_init(void);  /* src/text_entry.cpp */
+extern "C" void tm_chat_init(void);  /* src/chat.cpp */
 extern "C" { void tm_game_menu_boot(void); void tm_game_menu_init(void); }      /* src/game_menu.cpp */
 extern "C" void tm_perf_panel_start(int fps);
 extern "C" void rsx_live_draw_title_fps(double fps);
@@ -1208,7 +1213,7 @@ int main(int argc, char** argv)
           /* TM_ONLINE=1 with TM_ONLINE_SERVER=host[:port] (launcher: Online): the LAN mode over the players' network
            * (ps3recomp np_vlan.h). Without it the LAN mode stays in the PC's own network. */
           { const char *on = getenv("TM_ONLINE"), *server = getenv("TM_ONLINE_SERVER");
-            if (on && *on == '1' && server && *server && !getenv("PS3_NET_LAN")) _putenv_s("PS3_NET_LAN", server);
+            if (on && *on == '1' && !getenv("PS3_NET_LAN")) _putenv_s("PS3_NET_LAN", server && *server ? server : SCRAPYARD_SERVER);
             /* Among others the game must run at the same speed on every PC, whatever its frame rate. */
             if (const char* lan = getenv("PS3_NET_LAN"); lan && *lan) _putenv_s("TM_RATE_FIX", "1"); }
           tm_high_perf_init();
@@ -1237,6 +1242,7 @@ int main(int argc, char** argv)
           static const char* defs[][2] = {
               {"RSX_LIVE_DRAW", "1"}, {"GCM_SUBCH1_3D", "1"}, {"TM_LOADDONE", "60"},
               {"PS3_NET_ONLINE", "1"},
+              {"PS3_BORDERLESS", "1"},           /* over the whole screen; F11 */
               {"PAD_KEYBOARD_LAYOUT", "twin"},   /* WASD drives, arrows = d-pad only */
               /* The title moves through its command ring by itself; the runtime's
                * rescue for rings that do not threw away the end of a frame. */
@@ -1284,6 +1290,8 @@ int main(int argc, char** argv)
       } }
     /* TM_PING=1: only measure the way to other players (the launcher's list of rooms). */
     { const char* p = getenv("TM_PING"); if (p && *p == '1') return tm_ping(); }
+    /* testing what the launcher makes of it: TM_TEST_CRASH=crash|abort|end:<seconds> */
+    if (const char* e = getenv("TM_TEST_CRASH")) if (const char* t = strchr(e, ':')) std::thread([e, t] { Sleep(1000 * atoi(t + 1)); if (*e == 'c') *(volatile int*)16 = 1; else if (*e == 'a') abort(); else TerminateProcess(GetCurrentProcess(), 5); }).detach();
     /* TM_PREPARE=1: make every shader ahead and end; =check: only say whether that is done. */
     { const char* p = getenv("TM_PREPARE");
       if (p && *p && *p != '0') { derive_vfs_root(argv[1]); return tm_prepare(ppu_vfs_root, argv[1], !strcmp(p, "check")); } }
@@ -1392,7 +1400,8 @@ int main(int argc, char** argv)
     tm_cache_init();
 #endif
     tm_key_prompts_init();   /* button prompts follow the device in use */
-    tm_cheats_init(); tm_camera_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_game_menu_init(); tm_text_entry_init();
+    tm_cheats_init(); tm_camera_init(); tm_bench_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_chat_init(); tm_game_menu_init(); tm_text_entry_init();
+    tm_trophies_init(ppu_vfs_root);
     tm_arena_init();         /* a design of the Arena Designer: how the map looks, the numbers of the match */
 
 #ifdef TM_ENGINE_ONLY
@@ -1400,9 +1409,6 @@ int main(int argc, char** argv)
 #endif
     fprintf(stderr,"[boot-dbg] before ppu_recomp_register\n"); fflush(stderr);
     ppu_recomp_register();   /* lifted function table -> address map */
-#if defined(_WIN32) && defined(TM_TITLE_BCES01400)
-    { void tm_newcars_install(void); void tm_newcars_pictures(void); tm_newcars_install(); tm_newcars_pictures(); }   /* src/newcars: needs the table; behind the mods, which go before it */
-#endif
     fprintf(stderr,"[boot-dbg] after ppu_recomp_register; before ps3_load_prx_modules\n"); fflush(stderr);
     ps3_load_prx_modules();  /* real system PRX (libsre) -> guest RAM + exports */
     fprintf(stderr,"[boot-dbg] after prx; before ppu_hle_init\n"); fflush(stderr);

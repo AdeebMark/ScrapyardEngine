@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The runtime entry points a lifted job refers to: enough to link spu_fastloop_test.c. */
 #include "spu_context.h"
 SPU_THREAD_LOCAL void (*g_spu_trampoline_fn)(spu_context*);

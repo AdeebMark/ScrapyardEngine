@@ -153,6 +153,8 @@ int  rsx_live_draw_overlay_level(void);
 int  rsx_live_draw_overlay_set(const void* rgba, u32 w, u32 h, int corner);
 u32  rsx_live_draw_frame_times(float* out, u32 most);
 int  rsx_live_draw_video_memory(u64* used);
+u32  rsx_live_draw_frame_count(void);              /* frames shown since the start */
+u64  rsx_live_draw_card(void);                     /* LUID of the card that draws, 0 = none yet */
 void rsx_live_draw_output_size(u32* w, u32* h);
 /* Flip snapshots: the FIFO walker records a copy of the flipped display
  * buffer at each flip (no wait); the host presents the newest one. See

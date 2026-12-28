@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #pragma once
 #include <cstdint>
 #include <string>
@@ -16,9 +17,16 @@ std::vector<uint8_t> replay_page_draw(const ReplayPage& p, int w, int h);
 /* The photo mode's bar (camera.cpp); on = false: only the note, as a message. */
 struct PhotoPanel { bool on = true, keys = true, xbox = false; std::string note; bool operator==(const PhotoPanel&) const = default; };
 PerfPicture photo_panel_draw(const PhotoPanel& p, int screen_w, int screen_h);
+/* A trophy was unlocked (trophies.cpp). grade: P G S B, 0 = none was given, name says why. */
+struct TrophyCard { std::wstring name; char grade = 0; int pw = 0, ph = 0; std::vector<uint8_t> picture; /* RGBA, colour times alpha */ };
+PerfPicture trophy_draw(const TrophyCard& c, int screen_h);
 /* The keyboard for a line of text (text_entry.cpp): four rows of keys, and CANCEL, SHIFT, SPACE, DELETE, OK under them. */
 constexpr int ENTRY_WIDE = 10, ENTRY_LAST = 5;
 constexpr const wchar_t* ENTRY_KEYS[2][4] = { { L"1234567890", L"qwertyuiop", L"asdfghjkl'", L"zxcvbnm,.?" }, { L"!@#$%&*()-", L"QWERTYUIOP", L"ASDFGHJKL\"", L"ZXCVBNM_:+" } };
-struct EntryView { std::wstring title, text; size_t cursor = 0, limit = 0; int row = -1, col = 0 /* the key chosen with a controller or the mouse, row -1: none */; bool shift = false, keys = true, xbox = false, blink = true; bool operator==(const EntryView&) const = default; };
+struct EntryView { std::wstring title, text; size_t cursor = 0, limit = 0; int row = -1, col = 0 /* the key chosen with a controller or the mouse, row -1: none */; bool shift = false, keys = true, xbox = false, blink = true, line = false /* only the line, low on the screen: in a match */; bool operator==(const EntryView&) const = default; };
 struct EntryHit { int row, col, x0, y0, x1, y1; };      /* pixels of the picture */
+/* Lines of chat and who speaks (chat.cpp). */
+struct TalkLine { std::wstring name, text; bool mine = false; bool operator==(const TalkLine&) const = default; };
+struct TalkView { std::vector<TalkLine> lines; std::vector<std::wstring> speakers; int mic = 0 /* voice.h */; bool open = false; std::string key; bool operator==(const TalkView&) const = default; };
+PerfPicture talk_draw(const TalkView& v, int screen_w, int screen_h);
 PerfPicture entry_draw(const EntryView& v, int screen_w, int screen_h, std::vector<EntryHit>* hits);

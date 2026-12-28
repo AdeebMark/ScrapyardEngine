@@ -38,8 +38,8 @@ extern "C" {
 #define NP_NEVER    UINT64_MAX
 
 /* An address on the real network. Compared as bytes: always start from zero. */
-typedef struct { uint8_t ip[16]; uint16_t port; uint8_t fam; uint8_t pad; } np_addr;       /* fam 4, 6 or 0 = through the host */
-enum { NP_LAN = 0, NP_DOOR = 1, NP_V6 = 2, NP_SEEN = 3, NP_LEARNED = 4, NP_HOST = 5 };       /* kinds of ways; 0-3 as in LAN_PEER */
+typedef struct { uint8_t ip[16]; uint16_t port; uint8_t fam; uint8_t pad; } np_addr;       /* fam 4, 6 or 0 = through the host (his two bytes in ip) or, nothing in ip, through the server */
+enum { NP_LAN = 0, NP_DOOR = 1, NP_V6 = 2, NP_SEEN = 3, NP_LEARNED = 4, NP_HOST = 5, NP_RELAY = 6 };       /* kinds of ways; 0-3 as in LAN_PEER */
 
 typedef struct {
     np_addr  a; uint8_t kind, on, gen, streak;      /* streak: answers in a row */
@@ -82,6 +82,8 @@ typedef struct np_net {
     void (*out)(void* user, const np_addr* to, const void* b, uint32_t len);       /* a datagram */
     void (*ask)(void* user, uint16_t ip);                                          /* LAN_MEET */
     void (*say)(void* user, const char* line);                                     /* a line for the log */
+    void (*relay)(void* user, uint16_t to, const void* b, uint32_t len);           /* a datagram for this player, through the server */
+    int  relayed, only;                             /* relayed: the server passes packets on, for two who find no other way; only (tests): 1 never any other way, 2 the others are tried but nothing comes in on them */
     np_addr seen;                                   /* how the server sees us, fam 0 = not known */
     uint64_t key[2];                                /* by chance, after np_net_init: without it others could guess what is in our pings */
     int  dup_force, talk;                           /* -1 = as the line needs it, 0 never, 1 always; talk: more lines, whole addresses */

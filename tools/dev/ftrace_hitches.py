@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Single long frames in a PS3_FTRACE recording: ftrace_hitches.py <file> [first s] [last s] [min ms]
 
 ftrace_dips.py averages groups; this lists each gap between two presented

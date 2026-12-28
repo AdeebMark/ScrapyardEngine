@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #include <winresrc.h>
 #include "version.h"
 1 ICON "launcher.ico"
@@ -11,6 +12,9 @@ MAPEDIT.JS     RCDATA "ui/mapedit.js"
 HUD.JS         RCDATA "ui/hud.js"
 CROSSHAIR.JS   RCDATA "ui/crosshair.js"
 GOALS.JS       RCDATA "ui/goals.js"
+TROPHIES.JS    RCDATA "ui/trophies.js"
+PROFILES.JS    RCDATA "ui/profiles.js"
+BENCH.JS       RCDATA "ui/bench.js"
 ACCOUNT.JS     RCDATA "ui/account.js"
 ROOMS.JS       RCDATA "ui/rooms.js"
 EXTRAS.JS      RCDATA "ui/extras.js"

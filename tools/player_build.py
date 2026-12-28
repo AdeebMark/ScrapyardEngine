@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Compiles the translated game code to build\\game_code.dll with the kit that comes in the download (tools/make_kit.py): clang and its
-linker, no Visual Studio, no CMake, no Ninja, nothing installed. The idea of a kit is Calypso's (https://github.com/TheEvilMF/Calypso, MIT).
+linker, no Visual Studio, no CMake, no Ninja, nothing installed.
 
 A part that is made is kept under build\\code by a hash over everything it is made of, so a stopped build goes on and an update makes only
 what changed. Used by tools/setup_game.py; alone: python tools/player_build.py [--jobs N]"""

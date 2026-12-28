@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Helpers of tools/dev/spu_fastloop.py: the single-precision SPU operations of one block with
  * ONE range check at the end of the block instead of a test and a cold call in each operation.
  *

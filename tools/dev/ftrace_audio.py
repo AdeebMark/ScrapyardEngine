@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Gaps in the sound against long frames in a PS3_FTRACE recording: ftrace_audio.py <file> [first s] [last s] [min ms]
 
 Kind 17 = cellAudio blocks (5.3 ms) the game left empty between two with sound,

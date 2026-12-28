@@ -433,6 +433,10 @@ def patch(path, changed):
 # UK addresses, wrapped like TRACE by src/menu_mouse.cpp; not mapped to US ones.
 UK_HOOKS = {
     '005CD270': 'Menu::updateFocus(this, index)',
+    '005E00F0': 'makes a list of rows (how many): src/main_menu.cpp',
+    '005E0A4C': 'puts a row into a list: src/main_menu.cpp',
+    '0048009C': 'the main menu, which rows can be chosen: src/main_menu.cpp',
+    '004809A0': 'the main menu, a row is chosen: src/main_menu.cpp',
     '005B37E8': "the menu movie's fscommand handler (.., .., command, arguments)",
     '005BD56C': 'Widget::draw(this, place): in-game menus (pause, quit, ...)',
     '001147CC': 'files a tuning number (registry, name, where, default): whole number, src/arena.cpp',
@@ -461,66 +465,9 @@ UK_HOOKS = {
     '003BF560': 'the pager of detailed textures, once a frame: src/tex_pages.cpp',
     '00167440': "another player's gunner: src/online.cpp",
     '00167658': 'the same, the second kind: src/online.cpp',
-    # src/newcars: Crazy 8, Yellow Jacket, Twister, Dragula
-    '0005AB88': 'training script: is it the same car',
-    '00086090': 'which node receives the paint',
-    '00086150': 'the same, read',
-    '00086170': 'paint files',
-    '000861F8': 'the same',
-    '00086320': 'names of colours and skins',
-    '000863A0': 'the same',
-    '00086404': 'the same',
-    '00086468': 'the same',
-    '000864CC': 'paint files',
-    '00086FBC': 'can it be painted',
-    '00086FF4': 'is a skin allowed',
-    '000870D8': 'default looks',
-    '00087210': 'the look that was chosen',
-    '000C8AE8': 'the picture beside KILLED BY',
-    '000DAB64': 'a computer driver gets a car',
-    '00155098': 'the next opponent',
-    '0015A034': 'paint records',
-    '0015A05C': 'the same',
-    '0015A088': 'the same',
-    '0018301C': 'portraits',
-    '001ACD80': 'trophies that count kills by car',
-    '001BE4E8': "a car's weapons",
-    '001C5BC0': 'a ram, on the PC of the victim',
-    '001C94E8': 'match rules: a car is lost',
-    '001CB900': 'health',
-    '001E4470': "KILLED BY: a computer driver's car",
-    '0026587C': 'the look in the request to the host',
-    '00265B04': 'a ram, on the PC of the attacker',
-    '0028D760': "a computer driver's name",
-    '002A1928': 'match rules: is the car free',
-    '002AA25C': 'match rules: is there a limit for this car',
-    '002AF300': "a player's car is written down: its look",
-    '0038AA60': 'the people of a car are made',
-    '00262038': 'the announcer names a car that was destroyed',
-    '0039C6DC': 'who leans out for a special',
-    '003C3DEC': 'menu cars: which rows ours use',
-    '003C4B40': 'the same',
-    '003C6E9C': 'names for the menus',
-    '003C74C0': 'a menu car gets its paint',
-    '003C78E8': 'menu cars: their paint is ordered',
-    '003C9900': 'menu cars: where they stand',
-    '003CD1A8': 'menu cars: which rows ours use',
-    '003CD4E4': 'the same',
-    '003CD76C': 'the same',
-    '00437A14': 'game room: may this car stay',
-    '004ADED4': 'respawn page: the same',
-    '004D9058': 'story garage: is it the same car',
-    '005C244C': 'lists of cars: room for 28',
-    '005E08B4': 'lists of cars: which one comes next',
-    '00602FE0': "sounds of launchers: the donor's name",
-    '0060319C': 'the same',
-    '00603680': 'the same',
-    '0060383C': 'the same',
-    '0060FFE0': 'sound files of a car',
-    '006140EC': "voices: no gunner's voice for Twister",
-    '006142C0': 'the same',
-    '00614480': 'the same',
-    '009B3740': "a sound bank comes into memory: the engine's pitch",
+    '001AC5B0': 'the end of a match for the trophies: src/ranked.cpp',
+    '001ACD80': 'a kill for the trophies: src/ranked.cpp',
+    '0026E388': 'a line of chat from another PC: src/chat.cpp',
 }
 with open(os.path.join(os.path.dirname(__file__), '..', 'src', 'hud_parts.h'), encoding='utf-8') as _f:
     UK_HOOKS.update({a: 'draws a part of the HUD: src/hud.cpp' for a in re.findall(r'X\(([0-9A-F]{8})\)', _f.read())})
@@ -569,6 +516,9 @@ def apply_region(changed):
     open(marker, 'w').write(REGION)
 
 
+LIFT_AGAIN = 3      # what this program ends with then
+
+
 def main():
     global OVERRIDES, TRACE, FALLTHROUGH, ADDRESS_PATCHES, REGION
     ap = argparse.ArgumentParser(description=__doc__,
@@ -599,6 +549,12 @@ def main():
         apply_region(changed)
     if REGION == 'uk':
         TRACE.update(UK_HOOKS)
+        # A hook that is not there any more cannot be taken out of a lift: it has to be made again (tools/setup_game.py does).
+        with open(f'{RECOMP}/ppu_recomp.h', encoding='utf-8', errors='surrogateescape') as f:
+            gone = set(re.findall(r'^void func_([0-9A-F]{8})_lifted\(', f.read(), re.M)) - set(OVERRIDES) - set(TRACE)
+        if gone:
+            print(f'post_lift: {RECOMP} has {len(gone)} hooks of an older version ({min(gone)} ...): translate the game code again', file=sys.stderr)
+            return LIFT_AGAIN
     for f in files:
         patch(f, changed)
 
@@ -627,10 +583,6 @@ def main():
         n = rate_fix.apply(RECOMP)
         if n:
             changed.append(f'{RECOMP}: {n} places of the 60 mode corrected (tools/rate_fix.py)')
-        import newcars_patch                # 28 cars instead of 25, tools/newcars_places_uk.txt
-        n = newcars_patch.apply(RECOMP)
-        if n:
-            changed.append(f'{RECOMP}: {n} places of the new cars (tools/newcars_patch.py)')
 
     for c in changed:
         print(c)

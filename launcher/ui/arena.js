@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // The Arena Designer: how a map looks and the numbers of the match. The game reads the same lines (src/arena.cpp); every
 // percentage is of the map's own value, and what is not in a design stays as the map has it.

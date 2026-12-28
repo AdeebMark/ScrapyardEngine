@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The map editor's work on the files. What they hold is written down in tools/arena_map.py, which does the same (tools/dev/arena_same_test.py
  * compares the two). Everything is made on this PC from the player's own files; the result is a map of the game: never share it. */
 #include "arena_map.h"

@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Cheats for the players of this PC: TM_CHEATS=<name>|<name>..., the launcher's page Cheats.
  *
  * The title has cheats of its own, opened by button combinations in a match: func_001CC2B8, once a frame for every
@@ -10,7 +11,7 @@
  * and of our own:
  *   turbo    the gauge (vehicle + 0x4DA0, 1 = full) stays full
  *   special  the special weapon is loaded again at once (the first weapon of the vehicle's list)
- * Nothing is done in a match with players on other machines. The weapon list's layout: Calypso's tm_pad_feel.cpp (MIT). */
+ * Nothing is done in a match with players on other machines. */
 #if defined(TM_TITLE_BCES01400)
 #include "ppu_recomp.h"
 extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on other machines */

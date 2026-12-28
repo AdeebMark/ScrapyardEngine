@@ -62,8 +62,14 @@ void rsx_live_draw_screen_on(int f, int p) { (void)f; (void)p; }
 int  rsx_live_draw_overlay_set(const void* p, u32 w, u32 h, int c) { (void)p; (void)w; (void)h; (void)c; return 0; }
 int  rsx_live_draw_menu_set(const void* p, u32 w, u32 h, float s) { (void)p; (void)w; (void)h; (void)s; return 0; }
 void rsx_live_draw_menu_on(int on) { (void)on; }
+int  rsx_live_draw_talk_set(const void* p, u32 w, u32 h) { (void)p; (void)w; (void)h; return 0; }
+void rsx_live_draw_talk_on(int on) { (void)on; }
+int  rsx_live_draw_award_show(const void* p, u32 w, u32 h, float s) { (void)p; (void)w; (void)h; (void)s; return 0; }
+int  rsx_live_draw_award_on(void) { return 0; }
 u32  rsx_live_draw_frame_times(float* o, u32 n) { (void)o; (void)n; return 0; }
 int  rsx_live_draw_video_memory(u64* u) { (void)u; return 0; }
+u32  rsx_live_draw_frame_count(void) { return 0; }
+u64  rsx_live_draw_card(void) { return 0; }
 void rsx_live_draw_output_size(u32* w, u32* h) { *w = *h = 0; }
 void rsx_live_draw_flip_snapshot(u32 b) { (void)b; }
 int  rsx_live_draw_present_snapshot(void) { return 0; }
@@ -280,6 +286,7 @@ typedef struct {
     u64 last_write_serial;    /* production ordering across same-address views */
     u64 view_serial;          /* last_write_serial already copied into the picture it is part of (ld_view_flush) */
     u64 picture_serial;       /* that picture's last_write_serial when the two were last equal */
+    u8  window;               /* a part of a bigger picture, only there to be sampled (ld_split_window) */
     u8  ct0_ghost;            /* only ever the nominal target of colourless (RT_ENABLE 0) draws, see ld_ct_no_colour */
 #if !defined(YZ_PERF_CLEAN)
     u32 resource_serial;
@@ -1760,7 +1767,7 @@ static void ld_step_twins(int on, int on_a)
 static u32 s_over_from;                        /* the frame (s_ld_flips) whose view is finished */
 static int g_ld_over_view;                     /* this draw lies over it */
 static volatile LONG s_over_hidden;
-void rsx_live_draw_hide_over(int on) { InterlockedExchange(&s_over_hidden, on != 0); }      /* photo mode: the view alone */
+void rsx_live_draw_hide_over(int on) { InterlockedExchange(&s_over_hidden, on); }      /* 1: photo mode, the view alone; 2: the performance display stays */
 /* A wide view (after Calypso, MIT): the title's 1280x704 picture holds a view wider than 16:9, squeezed; it is shown drawn out
  * again, and what lies over it is squeezed towards the middle first. 1 = 16:9, less = wider. */
 static volatile float s_wide = 1.0f;
@@ -4715,7 +4722,7 @@ static int ld_guest_surface(u32 location, u32 abs, u32 pitch, u32 w, u32 h,
     int best = -1, best_exact = 0;
     for (u32 i = 0; i < g.n_surfaces; i++) {
         const surface_t* s = &g.surfaces[i];
-        if (!s->tex || s->location != location || abs < s->offset) continue;
+        if (!s->tex || s->window || s->location != location || abs < s->offset) continue;
         if (s->pitch && s->pitch != pitch) continue;
         const u32 bpt = s->fmt == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8u : 4u;
         const u32 d = abs - s->offset, y = d / pitch, xb = d % pitch;
@@ -5731,6 +5738,20 @@ static void hdr_light(void* tex, u32 si);      /* rsx_hdr.h */
 #include "rsx_live_ups.h"
 
 static void ld_mlaa_run(u32 si, u32 h);
+/* The second player's view at vehicle select has been finished on the card inside the whole picture, and the
+ * title samples it by the address of its first pixel there (Twisted Metal: 0x01190000 + 352 rows + 256 pixels).
+ * No surface begins there, so the draw read guest memory, which only has the title's own unfinished copy: the view
+ * stood still in the wrong colours. It gets a surface of its own, a copy of that part. */
+static void ld_split_window(u32 si, u32 x, u32 y, u32 w, u32 h)
+{
+    const surface_t* s = &g.surfaces[si];
+    if ((!x && !y) || !s->pitch || (s->w == w && s->h == h)) return;
+    const u32 pitch = s->pitch, v = surface_get(s->location, s->offset + y * pitch + x * 4u, w, h, s->fmt);
+    if (v == LD_INVALID_SURFACE || v == si) return;
+    if (!g.surfaces[v].last_write_serial) g.surfaces[v].window = 1;
+    g.surfaces[v].pitch = pitch;
+    ld_view_pull(v, 0);
+}
 /* A rectangle of surface `si` has just been filled from guest memory (src_ea).
  * The title uploads its picture in strips: run the picture's own passes once
  * they reach from the left edge to the right one. */
@@ -5749,6 +5770,7 @@ static void ld_picture_uploaded(u32 si, u32 x, u32 y, u32 w, u32 h, u32 src_ea)
           u32 ox, oy;
           const int whole = ld_view_parent(si, &ox, &oy);
           ld_view_flush(si);
+          if (whole < 0) ld_split_window(si, x, y, w, h);
           const u32 pic = whole >= 0 ? (u32)whole : si;
           if ((u32)v + 1u == s_pf.p_lay->views && g.surfaces[pic].h >= PF_H) ld_mlaa_run(pic, PF_H);
           return;
@@ -14001,7 +14023,9 @@ void rsx_live_draw_present_rgba(const uint8_t* rgba, u32 w, u32 h)
     g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
 
     ld_draw_overlay(bbi);
+    ld_draw_talk(bbi);
     ld_draw_menu(bbi);
+    ld_draw_award(bbi);
     ld_draw_notice(bbi);
     hdr_finish(bbi, 0);
     ld_flush(LD_FLUSH_MOVIE_PRESENT);
@@ -14687,7 +14711,9 @@ void rsx_live_draw_present(u32 buffer_id)
     tape_take(bbi);
     ld_draw_screen(bbi);
     ld_draw_overlay(bbi);
+    ld_draw_talk(bbi);
     ld_draw_menu(bbi);
+    ld_draw_award(bbi);
     ld_draw_notice(bbi);
     hdr_finish(bbi, 1);
     ld_flush(LD_FLUSH_PRESENT);

@@ -189,6 +189,28 @@ extern void spu_begin_image(int image_id);
         message(STATUS "twistedmetal: ${TM_JOB_COUNT} lifted SPU job(s) and ${TM_PM_COUNT} policy module(s) registered for ${TM_TITLE}")
     endif()
 
+    # Opus packs the voices (BSD licence, docs/licenses/Opus.txt); fetched once from its own page. Without it: no voice chat.
+    option(TM_OPUS "Voice chat" ON)
+    if(TM_OPUS AND WIN32)
+        set(TM_OPUS_DIR "${CMAKE_CURRENT_BINARY_DIR}/opus-src")
+        if(NOT EXISTS "${TM_OPUS_DIR}/opus-1.5.2/CMakeLists.txt")
+            file(DOWNLOAD "https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz" "${TM_OPUS_DIR}/opus.tar.gz" STATUS TM_OPUS_GOT TLS_VERIFY ON INACTIVITY_TIMEOUT 30)
+            file(SHA256 "${TM_OPUS_DIR}/opus.tar.gz" TM_OPUS_SUM)
+            if(TM_OPUS_SUM STREQUAL "65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1")
+                file(ARCHIVE_EXTRACT INPUT "${TM_OPUS_DIR}/opus.tar.gz" DESTINATION "${TM_OPUS_DIR}")
+            else()
+                message(WARNING "twistedmetal: Opus could not be fetched (${TM_OPUS_GOT}): built without voice chat")
+            endif()
+        endif()
+        if(EXISTS "${TM_OPUS_DIR}/opus-1.5.2/CMakeLists.txt")
+            set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+            set(OPUS_DISABLE_INTRINSICS ON CACHE BOOL "" FORCE)      # its SSE4 files need switches clang-cl is not given; voices need little
+            set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+            set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+            add_subdirectory("${TM_OPUS_DIR}/opus-1.5.2" "${CMAKE_CURRENT_BINARY_DIR}/opus" EXCLUDE_FROM_ALL)
+        endif()
+    endif()
+
     # The engine without the game code, which is a DLL made on the player's PC (src/code_link.h, tools/make_kit.py).
     option(TM_ENGINE_ONLY "The engine alone, for the download" OFF)
     set(TM_ENGINE_SOURCES
@@ -197,6 +219,7 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_inflate.cpp"    # host DEFLATE for the SPU decompressor
         "${CMAKE_CURRENT_SOURCE_DIR}/src/key_prompts.cpp"   # key names instead of PS3 buttons on the keyboard
         "${CMAKE_CURRENT_SOURCE_DIR}/src/menu_mouse.cpp"    # the mouse in the menus
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/main_menu.cpp"     # EXIT, quick online play, the server's state
         "${CMAKE_CURRENT_SOURCE_DIR}/src/online_go.cpp"     # into a room by itself, results of online matches
         "${CMAKE_CURRENT_SOURCE_DIR}/src/online_people.cpp" # places and pings of the others, TM_PING
         "${CMAKE_CURRENT_SOURCE_DIR}/src/online.cpp"        # other players' vehicles at any frame rate
@@ -215,17 +238,14 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tex_pages.cpp"     # the pager of detailed textures
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mods.cpp"          # mods: other files and numbers
         "${CMAKE_CURRENT_SOURCE_DIR}/src/dlc.cpp"           # the extra content on the disc
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars_menu.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars_movie.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars_paint.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars_crew.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars_sound.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/tm_newcars_special.cpp"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/newcars/newcars_draw.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bench.cpp"         # the benchmark: three recorded matches, measured
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/trophies.cpp"      # the title's trophies: message, who gets none
         "${CMAKE_CURRENT_SOURCE_DIR}/src/perf_panel.cpp"    # the performance display (F10)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/game_menu.cpp"     # the settings menu in the game (F1)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/text_entry.cpp"    # the console's keyboard: names, chat
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/chat.cpp"          # text chat with a key, in a match too
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/ranked.cpp"        # online matches count for the trophies of ranked ones
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/voice.cpp"         # voice chat, with Opus
         "${CMAKE_CURRENT_SOURCE_DIR}/src/settings_file.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_fix.cpp"      # the 60 mode with the pace of 30
         "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_calypso.cpp"  # more places of the same kind, after Calypso and Simon SAR
@@ -246,6 +266,10 @@ extern void spu_begin_image(int image_id);
         add_library(engine_objects OBJECT ${TM_ENGINE_SOURCES} ${GEN_SOURCES} "${CMAKE_CURRENT_SOURCE_DIR}/src/code_link.cpp")
         tm_configure_target(engine_objects "${TM_RECOMP_DIR}")
         target_compile_definitions(engine_objects PRIVATE TM_ENGINE_ONLY=1 TM_TITLE_${TM_TITLE}=1 TM_US_ADDRESS_HOOKS=1)
+        if(TARGET opus)
+            target_link_libraries(engine_objects PRIVATE opus)
+            target_compile_definitions(engine_objects PRIVATE TM_HAVE_OPUS=1)
+        endif()
         target_compile_options(engine_objects PRIVATE "-Dfunction_table=(*tm_code_functions)" "-Dfunction_table_count=(*tm_code_function_count)")
         find_program(TM_NM llvm-nm REQUIRED)
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -260,12 +284,29 @@ extern void spu_begin_image(int image_id);
         add_executable(twistedmetal ${TM_ENGINE_SOURCES} ${GEN_SOURCES} ${SPU_SOURCES} ${RECOMP_SOURCES})
     endif()
     tm_configure_target(twistedmetal "${TM_RECOMP_DIR}")
+    if(TARGET opus)
+        target_link_libraries(twistedmetal PRIVATE opus)
+        target_compile_definitions(twistedmetal PRIVATE TM_HAVE_OPUS=1)
+    endif()
     # The list of pipelines the game asks for (hashes and render states, nothing of the game: tools/shader_list.py).
     set(TM_SHADER_LIST "${CMAKE_CURRENT_SOURCE_DIR}/data/shaders.spl")
     if(WIN32 AND EXISTS "${TM_SHADER_LIST}")
         file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_list.rc" CONTENT "SHADER_LIST RCDATA \"@TM_SHADER_LIST@\"\n" @ONLY)
         target_sources(twistedmetal PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shader_list.rc")
         set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/shader_list.rc" PROPERTIES OBJECT_DEPENDS "${TM_SHADER_LIST}")
+    endif()
+    # The benchmark's recordings (movements and shots of matches of ours, nothing of the game: src/bench.cpp).
+    set(TM_BENCH_RC "")
+    foreach(n 1 2 3)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/data/bench/${n}.syreplay")
+            string(APPEND TM_BENCH_RC "BENCH_${n} RCDATA \"${CMAKE_CURRENT_SOURCE_DIR}/data/bench/${n}.syreplay\"\n")
+            list(APPEND TM_BENCH_FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/bench/${n}.syreplay")
+        endif()
+    endforeach()
+    if(WIN32 AND TM_BENCH_RC)
+        file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bench.rc" CONTENT "${TM_BENCH_RC}" @ONLY)
+        target_sources(twistedmetal PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/bench.rc")
+        set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/bench.rc" PROPERTIES OBJECT_DEPENDS "${TM_BENCH_FILES}")
     endif()
     # The exe's icon, made here from the player's own files (game art: it stays in
     # the build directory). No files or no Python: no icon.

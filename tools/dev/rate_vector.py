@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Places that take a share of the way with vector instructions: old * (1 - s) + target * s, s the same in all four parts.
 Prints where 1 - s is made, the register s is in, and where s came from (a constant, the title's memory or a float worked out before); and where a vector
 of memory is made longer or shorter by such a factor and put back ("put back at").

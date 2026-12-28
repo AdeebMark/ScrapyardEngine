@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // Everything that moves: the scrapyard at night behind the pages (stage), the flames round the dock's buttons and the Play button
 // (licks), and the sparks. One clock drives them, about 30 times a second. It stops while the window is hidden, and while the game

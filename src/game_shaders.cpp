@@ -1,7 +1,7 @@
 /*
  * The game's shader programs, out of the player's own files, and TM_PREPARE: every shader made before play.
  *
- * The reader (everything down to tm_gamefiles_programs) is Calypso's tm_gamefiles.cpp, https://github.com/TheEvilMF/Calypso,
+ * The reader (everything down to tm_gamefiles_programs) is Calypso's tm_gamefiles.cpp,
  * MIT, Copyright (c) 2026 Calypso contributors (docs/licenses/Calypso-MIT.txt); only the hashes are our renderer's.
  *
  * They lie in the model files (.ngp) inside the archives (.psarc) of the disc and in the game's program file, as Cg wrote them. Only the 64 KB blocks that hold a

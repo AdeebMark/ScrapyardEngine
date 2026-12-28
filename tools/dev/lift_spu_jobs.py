@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Lift every SPURS job the game dumped with SPU_DUMP_MISS (meta/spu_miss) that
 is not lifted yet into src/spu_gen/job_<fp> (pm_<fp> for the policy module,
 which runs at LS 0xA00). Run from the repo root, then rebuild: CMake registers

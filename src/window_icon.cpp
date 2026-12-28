@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The game window's icon (title bar, taskbar, Alt+Tab), read at run time from the
  * player's own files: the first trophy's picture (the "TM" skull, readable at 16
  * pixels), else PS3_GAME/ICON0.PNG (the wide logo). Nothing of the game is built

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Start the game, go through the menus into a Challenge match, and run a check there.
 drive_match.py <tag> [--map N] [--wait S] [--stay S] [--capture] [--exe build\\x.exe]
 Every menu is checked in the log before the next click, so a run never measures the wrong place.
@@ -79,7 +80,7 @@ def keys():
         name, secs = step.split(','); post_key(VK.get(name) or ord(name)); time.sleep(float(secs)); shot('k%d' % i)
 def post_key(v): h = hwnd()[0]; u.PostMessageW(w.HWND(h), 0x100, w.WPARAM(v), w.LPARAM(1)); time.sleep(.05); u.PostMessageW(w.HWND(h), 0x101, w.WPARAM(v), w.LPARAM(0xC0000001))
 env = dict(os.environ, TM_EXE=A.exe, TM_LOG=LOG, PAD_FILE=PAD, TM_MENU_MOUSE='log', TM_GAMELOG='1')
-env.setdefault('TM_FPS', '60'); REPLAY = env['TM_REPLAY_TEST'] = os.path.join(R, 'meta', 'drive_replay_%s.txt' % A.tag); open(REPLAY, 'w').write('0')
+env.setdefault('TM_FPS', '60'); env.setdefault('PS3_BORDERLESS', '0'); REPLAY = env['TM_REPLAY_TEST'] = os.path.join(R, 'meta', 'drive_replay_%s.txt' % A.tag); open(REPLAY, 'w').write('0')
 if 'RSX_VSYNC' not in env: env.setdefault('LD_PRESENT_INTERVAL', '0')
 open(PAD, 'w').close()
 if A.capture: os.makedirs(PFX, exist_ok=True); env['TM_PFX_CAPTURE'] = PFX

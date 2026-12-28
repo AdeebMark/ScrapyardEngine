@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #pragma once
 /* The replay in the world (replay_world.cpp), as replay.cpp and camera.cpp see it. */
 #include <cstdint>
@@ -12,7 +12,7 @@ void world_play(); void world_forget();
 bool world_running();                    /* its vehicles are there: loading is done */
 bool world_over();                       /* the last recorded moment has passed; the title's own results come some seconds later */
 bool world_from_file(); std::string world_about();      /* map, result, opponents, time */
-bool world_open(const std::wstring& path); bool world_opening();      /* a file: true while the menus are gone through */
+bool world_open(const std::wstring& path); bool world_open_bytes(const uint8_t* p, size_t n); std::string world_map(); bool world_opening();      /* a file: true while the menus are gone through */
 bool world_setup_right(); void world_go(); const std::string& world_look();      /* the page has the file's choices; the vehicle page is left; mood=<name> or a design's lines with ; */
 std::string tm_arena_look();             /* arena.cpp: the same words for the match that runs */
 void world_save(const char* map, const char* result, int kills, int deaths);

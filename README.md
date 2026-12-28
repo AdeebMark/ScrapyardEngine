@@ -1,12 +1,14 @@
 <p align="center">
   <img src="docs/images/readme/poster.webp" alt="Scrapyard Engine. Native PC recompilation. Bring your own game. Play online." width="100%">
 </p>
-<p align="center"><a href="#features"><img src="docs/images/readme/button_features.webp" alt="Features" width="16%"></a><a href="#play-online-under-your-own-name"><img src="docs/images/readme/button_online.webp" alt="Online" width="16%"></a><a href="#install"><img src="docs/images/readme/button_install.webp" alt="Install" width="16%"></a><a href="#controls"><img src="docs/images/readme/button_controls.webp" alt="Controls" width="16%"></a><a href="#found-a-problem"><img src="docs/images/readme/button_report.webp" alt="Report a problem" width="16%"></a><a href="https://discord.gg/f2k4etQpSM"><img src="docs/images/readme/button_discord.webp" alt="Discord" width="16%"></a></p>
+<p align="center"><a href="#features"><img src="docs/images/readme/badge_features.webp" alt="Features" width="16%"></a><a href="#play-online-under-your-own-name"><img src="docs/images/readme/badge_online.webp" alt="Online" width="16%"></a><a href="#install"><img src="docs/images/readme/badge_install.webp" alt="Install" width="16%"></a><a href="#controls"><img src="docs/images/readme/badge_controls.webp" alt="Controls" width="16%"></a><a href="#found-a-problem"><img src="docs/images/readme/badge_report.webp" alt="Report a problem" width="16%"></a><a href="https://discord.gg/f2k4etQpSM"><img src="docs/images/readme/badge_discord.webp" alt="Discord" width="16%"></a></p>
 
-**Scrapyard Engine runs *Twisted Metal* (2012, PS3) as a native Windows program.** It turns your own copy of the
+**Scrapyard Engine runs Twisted Metal (2012, PS3) as a native Windows program.** It turns your own copy of the
 game into a PC game, on your PC, with a launcher that sets everything up. It is not an emulator.
 
 ### [Download the latest version](https://github.com/AdeebMark/ScrapyardEngine/releases/latest)
+
+<a href="https://recomplauncher.com/game/scrapyardengine"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 > [!IMPORTANT]
 > **BRING YOUR OWN GAME.** There are no game files here: no program, pictures, sounds or keys. You need your own
@@ -28,6 +30,7 @@ The game's original servers are closed, so Scrapyard Engine has a server of its 
 - **Quick play:** finds a room that is waiting, or opens one for you.
 - **Rooms:** make your own, choose the map and the rules, and send a friend the invitation link.
 - **Friends and ranking:** see who is online, join their room, and climb the table of the season.
+- **Voice and text chat:** talk in the room and during the match, by key or with an open microphone, and write with `T`.
 - **At home too:** LAN and split screen.
 
 Everybody in a match needs the same version of Scrapyard Engine. *(The names in the picture are examples.)*
@@ -66,13 +69,16 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 
 ### And also
 
-| | |
+| Part | What it does |
 |---|---|
 | **HUD** | Hide, resize, fade and move its parts |
 | **Replays** | Watch your match again as a film, or in 3D from any vehicle or a free camera, and share it |
 | **Photo mode** | Stop the match and fly the camera (`F5`) |
 | **Picture** | 1440p and 4K, wide screens, HDR, HD textures made from your own copy, DLSS, FSR and XeSS |
+| **Trophies** | The game's own set, platinum included, with a message in the game and a page in the launcher; online matches count for the ranked ones |
 | **Saves** | Back up, swap and edit saves, unlock everything |
+| **Benchmark** | One press plays three matches, shows what holds your PC back, and recommends settings |
+| **Settings profiles** | Save your settings, switch between them, share them as a code or a file |
 | **Mods and cheats** | Your own files, numbers and textures; cheats for you only, never online |
 | **Settings in the game** | `F1` opens them during a match |
 
@@ -96,7 +102,7 @@ Nothing else is needed with a decrypted copy. If the game program inside is stil
 | File | For |
 |---|---|
 | **`ScrapyardEngine-Setup.exe`** | The installer: choose a folder, and it makes a shortcut on the desktop |
-| **`ScrapyardEngine-<version>-windows-x64.zip`** | No installation: unpack it and start `Start Scrapyard Engine.cmd` |
+| **`ScrapyardEngine-VERSION-windows-x64.zip`** | No installation: unpack it and start `Start Scrapyard Engine.cmd` |
 
 Use a short folder path in English letters, outside OneDrive, for example `D:\ScrapyardEngine`.
 
@@ -124,8 +130,9 @@ push the left stick (or `W`) forward twice, quickly.
 
 In the menus the mouse works too: point to select, left click to confirm, right click to go back.
 
-| In the game | |
+| In the game | What it does |
 |---|---|
+| `V`, held / `T` | Talk / write to the others, in an online match |
 | `F1`, or both sticks pressed | Settings menu; can also restart or close the game |
 | `F2` | HUD on and off |
 | `F5` | Photo mode |
@@ -154,31 +161,16 @@ in `bug-tracker` on [Discord](https://discord.gg/f2k4etQpSM). Ideas are welcome 
   runs on.
 - **Kurtisone** and **pclapida**: upstream PRs #1 and #2, and pclapida's
   ps3recomp live-draw branch.
-- [Calypso](https://github.com/TheEvilMF/Calypso) (MIT, notice in
-  `docs/licenses/`): the sound output, and the fixes to the physics tasks' join,
-  the per-level clean-up and the SPU reservations, and the reading of PlayStation
-  and Switch controllers, the players' network (LAN mode over the internet, `np_vlan.c`
-  and its neighbours in ps3recomp) with the server for it, the finding that other players'
-  vehicles are not corrected at high frame rates, the list of shader combinations to prepare (`data/shaders.spl`
-  started from its list) and the reader for the shader programs in the game files,
-  the HD texture tool, the DLSS link (motion of the scene, smaller scene), and the G-Sync / FreeSync
-  way to present, the frame limiter and the use of NVIDIA Reflex, the base of the HDR output, the wide view and the field of view. That the game's speed needs
-  corrections in many single places we learned from its
-  list by Simon SAR, and its notes pointed us to the clock's limits, the turning pick-ups and the
-  springs. The places in `tools/rate_places_uk.txt` and their code are our own; 307 further places
-  (`tools/rate_places_calypso_uk.txt`, with `src/rate_calypso.cpp`) are the work of **Simon SAR** and Calypso,
-  moved to the addresses of the UK release. The code in `src/newcars` and `tools/newcars_setup.py`, and
-  its names and pictures for the menus are Calypso's, moved to the UK release; no cars' files are part of this repository.
+- **Calypso** (MIT, `docs/licenses/Calypso-MIT.txt`): parts of the sound, controller, network, HD texture and picture code, named in those files; the places in `tools/rate_places_calypso_uk.txt` are mostly the work of **Simon SAR**.
 - **NVIDIA**: [DLSS](https://github.com/NVIDIA/DLSS), under NVIDIA's own licence. Not part
   of this repository. The ready-built engine in the download holds the small part of NVIDIA's SDK that starts it (© NVIDIA Corporation, licence in
   `engine/kit/licenses`); DLSS itself is fetched from NVIDIA onto your PC by `tools/get_dlss.py`, only when you ask for it.
   The Reflex structures are those of NVIDIA's NVAPI headers (MIT).
 - **AMD** [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (FSR) and **Intel** [XeSS](https://github.com/intel/xess),
-  under their makers' licences: fetched onto your PC by the same tool, not part of this repository. The code that uses them is Calypso's (MIT).
+  under their makers' licences: fetched onto your PC by the same tool, not part of this repository.
 - **Real-ESRGAN** (BSD): makes the HD textures; also fetched on your PC only.
 - **[LLVM](https://llvm.org)** (clang and lld, Apache 2.0 with LLVM exceptions), **[Python](https://www.python.org)** (PSF licence) with
-  [PyCryptodome](https://www.pycryptodome.org) (BSD / public domain), and Microsoft's C++ runtime: in the download, to build the game on your PC. That a compiler alone
-  is enough for that we learned from Calypso.
+  [PyCryptodome](https://www.pycryptodome.org) (BSD / public domain), and Microsoft's C++ runtime: in the download, to build the game on your PC.
 - **AMD**: [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT).
 
 Scrapyard Engine is now developed independently of the original project.
@@ -194,6 +186,7 @@ machine from a copy you own.
 The launcher (`launcher/`) shows its pages with Microsoft's WebView2 and uses the Oswald font (SIL Open Font
 License); both licences are in `docs/licenses/`.
 
-Two licences: our own parts (the same game at any frame rate, the launcher, My Arena, the replays, the crosshair, the HUD
-options, the online part, the pictures on this page) are **all rights reserved: ask before copying any of it**, see [LICENSE-SCRAPYARD.md](LICENSE-SCRAPYARD.md). The rest is under the
+Two licences: what we wrote ourselves (the same game at any frame rate, the launcher, My Arena, the replays, photo mode, the crosshair, the HUD
+options, the online part, the pictures on this page and more) is **all rights reserved. To use any of it elsewhere, ask us first on
+[Discord](https://discord.gg/f2k4etQpSM) and wait for our yes**, see [LICENSE-SCRAPYARD.md](LICENSE-SCRAPYARD.md). The rest is under the
 [MIT License](LICENSE), like the original project, or the licence named above.

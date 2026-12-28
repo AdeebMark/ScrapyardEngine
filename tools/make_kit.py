@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Puts the kit of a download together, on the developer's PC: what a player needs to make the game from their own copy without installing
-anything and without an administrator. That this can be done with a compiler alone was learned from Calypso (MIT).
+anything and without an administrator.
 
     tools\\dev\\build_runtime.bat, tools\\dev\\build_engine.bat, then   python tools/make_kit.py
 

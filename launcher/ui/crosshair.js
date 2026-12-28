@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 // The crosshair (src/crosshair.cpp in the game). A crosshair is one line of text, "SYX1:len=10,gap=5,...". Its first half here, down to
 // aim_draw, is the same as src/crosshair_draw.h and must stay so: launcher/tests/test_crosshair.py compares every pixel.
 const AIM_NUMBERS = { arms: [1, 0, 6], len: [10, 1, 60], wide: [2, 1, 20], gap: [5, 0, 40], ring: [0, 0, 60], rwide: [2, 1, 20], rshape: [0, 0, 2], cuts: [0, 0, 2], dot: [0, 0, 20], edge: [1, 0, 4], alpha: [100, 10, 100], size: [48, 8, 200] };   // as delivered, from, to

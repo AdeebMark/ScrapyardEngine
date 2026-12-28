@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* High performance mode: TM_HIGH_PERF=1 (settings.ini; default 0), 2 = the power plan too.
  *
  * On: Windows' per-app graphics choice for this exe = the fast card, and the NVIDIA driver's

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // The page Online, what players do with each other: rooms, quick play, invitations, friends, ranking, reports (server/community.py).
 // Everything from the server is other people's words: it only ever becomes text (h), never HTML.
@@ -7,7 +7,7 @@ let rooms = null, friends = null, boards = {}, board = 'season', board_season = 
 const same = (a, b) => a.toLowerCase() === b.toLowerCase(), clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const can_play = () => S.installed && !S.running && !job_alone();
 async function go_online(where) {
-  if (!online_on()) return toast(T.online.first_on, true);
+  if (!await ready_online()) return;
   if (await act('online_play', where)) toast(T.online.starting);
 }
 const room_open = r => r.state === 2 && r.players < r.most && !r.locked;
@@ -21,7 +21,6 @@ async function join(name) {
 // an invitation was clicked somewhere: the program behind the window keeps the name until the page asks for it
 async function take_invitation() {
   const n = await ask('invited').catch(() => ''); if (!n || S.setup) return; const t = T.online; if (page !== 'online') go('online');
-  if (!online_on()) return toast(t.first_on, true);
   if (await dialog(t.invited(n), '', t.join)) join(n);
 }
 host.addEventListener('message', e => { if (e.data.event === 'invited') take_invitation(); if (e.data.event === 'game' && !e.data.running) setTimeout(() => { send_week(); boards = {}; if (page === 'online') load_board(); }, 3000); });
@@ -46,13 +45,18 @@ async function load_pings() {
   for (const e of document.querySelectorAll('#rooms [data-ip]')) e.textContent = ping_words(e.dataset.ip);
 }
 setInterval(load_pings, 2000);
-function rooms_cards() {
+function play_rows(ours) {
   const t = T.online, code = h('input', { type: 'text', maxLength: 60, spellcheck: false, 'aria-label': t.code[0], onkeydown: e => { if (e.key === 'Enter') join(code.value); } }), start = (words, f, hot) => h('button', { className: 'btn' + (hot ? ' hot' : ''), disabled: !can_play(), onclick: f }, words);
-  const ours = val('TM_ONLINE_SERVER', '') === S.server;      // the list is that of our own server
-  if (ours) { load_rooms(); queueMicrotask(fill_rooms); }
-  return [card(t.play, row(t.quick, start(t.quick_go, () => go_online('quick'), true)), row(t.host, start(t.host_go, () => go_online('host'))), ours ? row(t.code, code, start(t.join, () => join(code.value))) : null),
-    ours && card(t.rooms, h('div', { id: 'rooms' }))].filter(Boolean);
+  return [row(t.quick, start(t.quick_go, () => go_online('quick'), true)), row(t.host, start(t.host_go, () => go_online('host'))), ours ? [invite_row(), row(t.code, code, start(t.join, () => join(code.value)))] : null];      // the list of rooms is that of our own server
 }
+// The player's own invitation: always the same link, it leads to the room this player has open
+const my_name = () => { const n = me ? me.name : val('PS3_NP_ONLINE_ID', 'Player'); return n === 'Player' ? '' : n; };
+function invite_row() {
+  const t = T.online, n = my_name();
+  return row(t.invite, n ? h('input', { type: 'text', className: 'invite', id: 'invite', readOnly: true, value: LINK + n, 'aria-label': t.invite[0], onfocus: e => e.target.select() }) : null,
+    btn(t.copy_link, async () => { if (await ready_online() && await act('copy', LINK + my_name())) toast(t.copied); }));
+}
+function rooms_card() { load_rooms(); queueMicrotask(fill_rooms); return card(T.online.rooms, h('div', { id: 'rooms' })); }
 
 // ---- friends ----
 async function friends_do(what, name, words) { const r = await server_says(what, { name }); if (r.no) return toast(r.no, true); if (words) toast(words); load_friends(); }
@@ -61,14 +65,14 @@ function fill_friends() {
   const block = n => small(t.block, async () => { if (await dialog(t.block, t.block_ask(n), t.block)) friends_do('block', n, t.blocked(n)); });
   if (!f) return box.replaceChildren(h('div', { className: 'row small' }, t.asking));
   const rows = [...f.asking.map(n => row([n, t.wants], small(t.accept, () => friends_do('friend', n)), small(t.decline, () => friends_do('unfriend', n)), block(n))),
-    ...[...f.friends].sort((a, b) => b.online - a.online).map(p => row([p.name, h('span', { className: p.online ? 'good' : '' }, p.online ? t.online_now + (p.room ? ' · ' + t.room_of(p.name) : '') : t.offline)], p.room ? h('button', { className: 'btn hot', disabled: !can_play() || !online_on(), onclick: () => join(p.name) }, t.join) : null, small(t.unfriend, () => friends_do('unfriend', p.name)), block(p.name))),
+    ...[...f.friends].sort((a, b) => b.online - a.online).map(p => row([p.name, h('span', { className: p.online ? 'good' : '' }, p.online ? t.online_now + (p.room ? ' · ' + t.room_of(p.name) : '') : t.offline)], p.room ? h('button', { className: 'btn hot', disabled: !can_play(), onclick: () => join(p.name) }, t.join) : null, small(t.unfriend, () => friends_do('unfriend', p.name)), block(p.name))),
     ...f.asked.map(n => row([n, t.asked], small(t.unfriend, () => friends_do('unfriend', n)))), ...f.blocked.map(n => row([n, t.is_blocked], small(t.unblock, () => friends_do('unblock', n))))];
   box.replaceChildren(...(rows.length ? rows : [h('div', { className: 'row small' }, t.no_friends)]));
 }
 async function load_friends() { const r = await server_says('friends'); if (r.ok) { friends = r.ok; fill_friends(); } }
 function friends_card() {
   const t = T.online; load_friends(); queueMicrotask(fill_friends);
-  return card(t.friends, h('div', { id: 'friends' }), h('div', { className: 'row' }, h('div', { className: 'what' }), btn(t.add, async () => { const r = await form(t.add, '', t.add, [['name', t.add_ask, 'text']], v => server_says('friend', v)); if (r) { toast(t.added(r.name)); load_friends(); } })));
+  return card(t.friends, h('div', { id: 'friends' }), h('div', { className: 'row' }, h('div', { className: 'what' }), btn(t.report, () => report_player('')), btn(t.add, async () => { const r = await form(t.add, '', t.add, [['name', t.add_ask, 'text']], v => server_says('friend', v)); if (r) { toast(t.added(r.name)); load_friends(); } })));
 }
 async function report_player(name) { const t = T.online; if (await form(t.report, t.report_sub, t.report_go, [['name', t.add_ask, 'text', name], ['why', t.report_why, 'text']], v => server_says('report', v))) toast(t.reported); }
 

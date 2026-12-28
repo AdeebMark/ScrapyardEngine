@@ -10,6 +10,7 @@
 extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on other machines */
 #include "rate_fix.h"
 #include "replay_world.h"
+#include "bench.h"
 #include "game_menu.h"
 #include "editor.h"
 int tm_edit_wanted(); void tm_edit_opened();      /* replay.cpp */
@@ -193,13 +194,13 @@ bool world_view(ppu_context* ctx, uint32_t cam)
 {
     bool& on = s_world_on; static LARGE_INTEGER last; static bool mouse; LARGE_INTEGER q, hz; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&hz); const double dt = fmin(.1, (double)(q.QuadPart - last.QuadPart) / hz.QuadPart); last = q;
     double look[4] = { 0, 0, 0, 1 }, tx = 0, ty = 0; const HWND w = window(); const bool front = w && GetForegroundWindow() == w && !tm_game_menu_open(); const auto key = [&](int k) { return front && (GetAsyncKeyState(k) & 0x8000) ? 1.0 : 0.0; };
-    if (on) {
+    if (on && !tm_bench_on()) {
         const bool keys = cellPad_keyboard_active(); const uint32_t p = keys ? 0x80808080u : s_pad.load(), b = keys ? 0 : s_buttons.load();
         look[0] = axis(p >> 24) + key('D') - key('A'); look[1] = -axis(p >> 16) + key('W') - key('S'); look[2] = key('E') - key('Q') + (b >> 9 & 1) - (b >> 8 & 1); look[3] = key(VK_SHIFT) ? 4 : key(VK_CONTROL) ? .2 : 1;
         tx = (axis(p >> 8) + key(VK_RIGHT) - key(VK_LEFT)) * 1.8 * dt; ty = (-axis(p) + key(VK_UP) - key(VK_DOWN)) * 1.4 * dt;
         if (front) { RECT r; GetClientRect(w, &r); POINT m{ r.right / 2, r.bottom / 2 }, now; ClientToScreen(w, &m); if (GetCursorPos(&now)) { if (mouse) { tx += (now.x - m.x) * .0022; ty -= (now.y - m.y) * .0022; } SetCursorPos(m.x, m.y); } mouse = true; } else mouse = false;
     }
-    const bool use = there(cam) && world_camera(look, tx, ty, dt, cam, s_world_place, s_world_cut); if (use != on) { on = use; mouse = false; rsx_live_draw_hide_over(on); } if (!on) return false;
+    const bool use = there(cam) && world_camera(look, tx, ty, dt, cam, s_world_place, s_world_cut); if (use != on) { on = use; mouse = false; rsx_live_draw_hide_over(on ? tm_bench_on() ? 2 : 1 : 0); } if (!on) return false;
     memcpy(s_world_before, s_world_now, 0x40); world_put(ctx, cam); return true;
 }
 double axis(uint32_t v) { const double d = ((int)(v & 255) - 128) / 127.0; return fabs(d) < .2 ? 0 : (d - copysign(.2, d)) / .8; }
@@ -268,8 +269,8 @@ int on_key(int k)
 extern "C" void tm_camera_drove(void) { s_drove = GetTickCount64(); }      /* cheats.cpp: a vehicle was moved */
 extern "C" void tm_camera_pad(const uint16_t* b) { s_pad = (uint32_t)(b[6] & 255) << 24 | (b[7] & 255) << 16 | (b[4] & 255) << 8 | (b[5] & 255); s_buttons = b[2] | b[3] << 8; }      /* the controller during a replay */
 void tm_online_frame(void);      /* online.cpp */
-void tm_newcars_frame(void);     /* src/newcars */
-void func_004DF010(ppu_context* ctx) { tm_online_frame(); tm_newcars_frame(); tm_world_clock(); if (s_photo) vm_write8(PAUSED, 1); menu_pause(); func_004DF010_lifted(ctx); tm_rate_clock(); shape(ctx); }
+void tm_chat_frame(ppu_context* ctx);      /* chat.cpp */
+void func_004DF010(ppu_context* ctx) { tm_online_frame(); tm_chat_frame(ctx); tm_world_clock(); if (s_photo) vm_write8(PAUSED, 1); menu_pause(); func_004DF010_lifted(ctx); tm_rate_clock(); shape(ctx); }
 void func_0066E808(ppu_context* ctx)      /* a camera's matrices, from its place and its lens */
 {
     const uint32_t cam = (uint32_t)ctx->gpr[3];

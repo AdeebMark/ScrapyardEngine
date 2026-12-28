@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """arena_look.py MAPNO THING [plain]: a match with the design build/arenas/M<MAPNO>.arena, or without it; the photo camera stands where a player starts and looks at the moved thing,
 then at its old place. Pictures meta/look<MAPNO><d|p>_t1.png (new place) and _t3.png (old place)"""
 import sys,os,re,math,time,subprocess; R=os.path.abspath(os.path.join(os.path.dirname(__file__),'..','..')).replace(os.sep,'/'); sys.path[:0]=[R+'/tools',R+'/tools/dev']; import arena_map as A; from guest_mem import Guest

@@ -1,10 +1,10 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Mods. TM_MODS=<name>|<name>: folders in mods\ beside the exe; the first one wins what two of them change. In a mod's folder:
  *   files\<path under USRDIR>   in the place of the game's file, for example files\cars\axel\axl_prot.rtt or a whole .psarc
  *   balance.csv                 NAME,VALUE a line: the title's own numbers (TM_TUNE_LIST=<file> writes all of them down)
  *   textures\<name>.dds         a picture in the place of a texture; the names and the format are those of the HD pack (hd\pack, rsx_hd.h)
  *   mod.json                    name, author, version, description, for the launcher only
- * The player's own files are never written to. The layout of a mod is Calypso's (tm_mods.cpp, MIT, (c) 2026 Calypso contributors), so
- * that a mod can be made for both; a mod made for the US release with its update may still not fit the UK one. */
+ * The player's own files are never written to. A mod made for the US release with its update may not fit the UK one. */
 #include <ctype.h>
 #include <filesystem>
 #include <map>

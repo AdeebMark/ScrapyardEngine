@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Start the game and go through any of its pages, step by step (drive_match.py knows only the way into a Challenge match).
 drive_steps.py <tag> STEP STEP ...      log: meta/<tag>.log, pictures: meta/<tag>_<name>.png (never commit)
   page:NAME[:secs]   wait for this page of the title (names as in the log's "active menu" lines)
@@ -7,6 +7,7 @@ drive_steps.py <tag> STEP STEP ...      log: meta/<tag>.log, pictures: meta/<tag
   key:NAME[:secs]    a key of the window (F1 F2 F4 F5 F12 P ENTER ESC ...), posted
   move:X:Y  click:X:Y   the mouse, on the 1280x720 page          wait:S   shot:NAME   close (the window's own close button)
   w32:ADDR:VALUE     write a word of the title's memory; r32:ADDR prints one; health:V gives the player's vehicle that health (0 destroys it)
+  flag:HEX           one of the title's own cheats for the player's vehicle from outside (src/cheats.cpp: 08 killer weapons, 04 no damage), so that ours stay off; a new vehicle clears it
   mem                the card memory this process uses (nvidia-smi knows only the whole card; this is Windows' own counter)
 Settings pass through the environment, TM_EXE=<another build or a copy in a folder of its own: records and replays go beside it>. The save is a copy when PS3_GAMEDATA_ROOT is set, and it has to be; TM_REPLAY and TM_RECORDS
 are off unless given. It ends only the game it started."""
@@ -21,7 +22,7 @@ import guest_mem
 VK.update(F12=0x7B, SPACE=32, P=0x50, S=0x53)
 env = dict(os.environ, PAD_FILE=PAD, TM_MENU_MOUSE='log', TM_GAMELOG='1', PS3_VFS_ROOT=os.path.join(R, 'input'), RSX_LIVE_DRAW='1', GCM_SUBCH1_3D='1', TM_LOADDONE='0', PS3_VERBOSE='0',
            GCM_SEMA_ACQUIRE='1', TM_NO_MLAA='0', TM_JQ_WORKERS='6', TM_JQ_EXTRA='6', SPU_FLOAT_RZ='1')
-for n, v in dict(TM_SKIP_INTRO='1', TM_ARENA_LIST='0', TM_FPS='60', TM_REPLAY='0', TM_RECORDS='0', LD_PRESENT_INTERVAL='0').items(): env.setdefault(n, v)
+for n, v in dict(TM_SKIP_INTRO='1', PS3_BORDERLESS='0', TM_ARENA_LIST='0', TM_FPS='60', TM_REPLAY='0', TM_RECORDS='0', LD_PRESENT_INTERVAL='0').items(): env.setdefault(n, v)
 open(PAD, 'w').close(); P = subprocess.Popen([os.path.abspath(os.environ.get('TM_EXE') or os.path.join(R, 'build', 'twistedmetal.exe')), os.path.join(R, 'input', 'EBOOT.elf')], env=env, stdout=open(LOG, 'w'), stderr=subprocess.STDOUT, creationflags=0x08000000)
 pid = P.pid; at = 0; G = None
 k.WriteProcessMemory.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_void_p]; k.OpenProcess.restype = ctypes.c_void_p
@@ -62,6 +63,7 @@ try:
         elif c == 'w32': put(int(a[0], 16), int(a[1], 0))
         elif c == 'r32': ok = '%08X' % guest().u32(int(a[0], 16))
         elif c == 'health': car = mine(); ok = car and put(car + 0x28, struct.unpack('>I', struct.pack('>f', float(a[0])))[0])
+        elif c == 'flag': m = guest(); car = mine(); ea = 0x01667CB7 + (m.u32(m.u32(car + 0x4218) + 0x950C) & 255) * 0x180 if car else 0; word = ea & ~3; ok = car and put(word, m.u32(word) | int(a[0], 16) << 8 * (3 - (ea & 3)))
         elif c == 'mem': ok = subprocess.run(['powershell', '-NoProfile', '-Command', "[math]::Round(((Get-Counter '\\GPU Process Memory(pid_%d*)\\Dedicated Usage').CounterSamples | Measure-Object CookedValue -Sum).Sum/1MB)" % pid], capture_output=True, text=True).stdout.strip() + ' MB'
         say(step, '' if ok is True else ok, '| page', page_now())
 finally: stop()

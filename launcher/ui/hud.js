@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 // The HUD of a match (src/hud.cpp): what is shown, how large, how solid, how far from the edges. The preview is our own drawing.
 const HUD_PARTS = ['MAP', 'HEALTH', 'WEAPONS', 'SCORES', 'AIM', 'NAMES', 'MESSAGES', 'BUTTONS'];
 const HUD_SLIDERS = { SIZE: [50, 150, 5, 100], ALPHA: [10, 100, 5, 100], EDGE: [0, 25, 1, 0] };      // from, to, step, as the game has it

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Two copies of the game on this PC, on the players' network, with the server on 127.0.0.1.
 lan_test.py start [n]      server and n copies (default 2); logs meta/lan_<n>.log, saves are copies in meta/lan_save_<n>
 lan_test.py <n> click X Y | move X Y | pad MASK [REPORTS [LX LY]] | key LETTER|ESC | shot NAME | log PATTERN      n = 1, 2 or all; X Y as on a 1280x720 picture

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Checks tools/arena_map.py on the player's own maps, without the game: arena_map_test.py USRDIR FOLDER MAP...
 A move changes only the numbers it should; moved away and back is the old file nearly to the bit; the written archive reads back."""
 import math, os, random, sys

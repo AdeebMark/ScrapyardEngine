@@ -1,4 +1,4 @@
-# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 # Where the UK program writes down when a gun or a weapon may shoot again (now + a pause). Found with tools/dev/rate_scan.py
 # (kinds "moment": now + a pause, and "reload": a pause that is counted down to 0 and set again); measured by counting hits (tools/dev/rate_drive.py) for the side arm and the minigun only. tools/rate_fix.py puts tm_rate_moment or tm_rate_pause before each.
 01A69C moment weapon, next shot

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The replay in the world: a challenge match of one player is recorded as it is played (every vehicle's place, its health, every shot)
  * and can be played again in the title itself, with a camera that goes anywhere: F3 on the results page (triangle on a controller).
  * It is also kept as a file (replay_file.cpp): TM_REPLAY_SAVE=0 none, TM_REPLAY_KEEP=<n> the newest n (10; 0 = all). TM_REPLAY_OPEN=<file> plays one:
@@ -33,8 +33,10 @@ extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on o
 #include "perf_panel.h"
 #include "replay_file.h"
 #include "replay_world.h"
+#include "bench.h"
 
-void func_001EBD80_lifted(ppu_context* ctx); void func_002AF3AC_lifted(ppu_context* ctx); void tm_newcars_make(ppu_context* ctx); uint32_t tm_newcars_number(uint32_t vehicle);      /* src/newcars */
+void func_001EBD80_lifted(ppu_context* ctx); void func_002AF3AC_lifted(ppu_context* ctx); void func_001D9B1C_lifted(ppu_context* ctx);
+static uint32_t kind_of(uint32_t vehicle) { return vm_read32(vehicle + 0x68u); }      /* its number in the title's table */
 extern "C" void rsx_live_draw_hide_over(int on);
 
 namespace {
@@ -113,7 +115,8 @@ void func_002AF3AC(ppu_context* ctx)      /* (record, kind, colours, colours and
 void func_001D9B1C(ppu_context* ctx)      /* VehicleMgr::loadNewVehicle(kind, player) */
 {
     const uint32_t i = (uint32_t)ctx->gpr[5] & 0xFFu; if (again() && i < 16 && s_who[i].kind) ctx->gpr[4] = s_who[i].kind;
-    tm_newcars_make(ctx);      /* and from there the title's own */
+    if (i > 15) { ctx->gpr[3] = 0; return; }      /* there are 16 places; the title does not look */
+    func_001D9B1C_lifted(ctx);
 }
 extern "C" void tm_world_car(ppu_context* ctx, uint32_t car)      /* cheats.cpp: once a frame for every vehicle, before the title moves it */
 {
@@ -122,13 +125,13 @@ extern "C" void tm_world_car(ppu_context* ctx, uint32_t car)      /* cheats.cpp:
     const uint32_t i = vm_read32(who + 0x950Cu) & 15u; Driver& d = s_who[i]; const float health = rf(car + 0x28u); const uint32_t flags = FLAGS + FLAGS_EACH * i;
     if (state == RECORD) {
         if (tm_network_match() || vm_read32(0x0120AC74u) > 1u || s_t > 1800) { if (s_state.exchange(OFF) == RECORD) fprintf(stderr, "[world] not recorded: more than one player, or too long\n"); return; }
-        if (!d.car) { d.car = d.now = car; d.kind = tm_newcars_number(car); const uint32_t r = RECORDS + FLAGS_EACH * i; d.paint[0] = (uint64_t)vm_read32(r + 0xE4u) << 32 | vm_read32(r + 0xE8u); d.paint[1] = (uint64_t)vm_read32(r + 0xECu) << 32 | vm_read32(r + 0xF0u); } d.mine = (vm_read32(who + 0x8E84u) & 0x13u) == 0x11u;
+        if (!d.car) { d.car = d.now = car; d.kind = kind_of(car); const uint32_t r = RECORDS + FLAGS_EACH * i; d.paint[0] = (uint64_t)vm_read32(r + 0xE4u) << 32 | vm_read32(r + 0xE8u); d.paint[1] = (uint64_t)vm_read32(r + 0xECu) << 32 | vm_read32(r + 0xF0u); } d.mine = (vm_read32(who + 0x8E84u) & 0x13u) == 0x11u;
         if (d.car != car) return;
         if (d.way.empty() || s_t >= d.way.back().t + 1 / 62.) { Shot s; s.t = (float)s_t; s.health = health; for (int k = 0; k < N; k++) s.f[k] = rf(body + 0xF0u + 4u * k); if (!d.way.empty() && d.way.back().health > 0 && health <= 0) s_wrecks.push_back(s_t); d.way.push_back(s); }
         return;
     }
     if (d.way.size() < 2) return;
-    if (!d.was) { d.was = true; if (const uint32_t r = RECORDS + FLAGS_EACH * i; vm_read32(r + 0xE4u) != d.paint[0] >> 32 || vm_read32(r + 0xF0u) != (uint32_t)d.paint[1]) fprintf(stderr, "[world] player %u has other paint\n", i); if (d.kind != tm_newcars_number(car) || (!s_from_file && d.car != car)) fprintf(stderr, "[world] player %u: vehicle %u at %08X, recorded %u at %08X\n", i, tm_newcars_number(car), car, d.kind, d.car); d.now = car; }
+    if (!d.was) { d.was = true; if (const uint32_t r = RECORDS + FLAGS_EACH * i; vm_read32(r + 0xE4u) != d.paint[0] >> 32 || vm_read32(r + 0xF0u) != (uint32_t)d.paint[1]) fprintf(stderr, "[world] player %u has other paint\n", i); if (d.kind != kind_of(car) || (!s_from_file && d.car != car)) fprintf(stderr, "[world] player %u: vehicle %u at %08X, recorded %u at %08X\n", i, kind_of(car), car, d.kind, d.car); d.now = car; }
     if (d.now != car) return;
     if (d.dead) return;
     const Shot o = s_t < d.way.back().t ? between(d.way, s_t) : d.way.back();
@@ -186,13 +189,16 @@ extern "C" void tm_world_setup(uint32_t page)      /* menu_mouse.cpp: the page "
 bool world_setup_right() { return s_setup_right > 10; }
 void world_go() { s_go = true; }
 const std::string& world_look() { return s_look; }
-bool world_open(const std::wstring& path)      /* before the title runs */
+static bool open_match(std::unique_ptr<ReplayMatch> m, const std::string& why)      /* before the title runs, or in its main menu */
 {
-    auto m = std::make_unique<ReplayMatch>(); const std::string why = replay_read(path, *m); if (!why.empty()) { fprintf(stderr, "[world] the replay is not opened: %s\n", why.c_str()); return false; }
+    if (!why.empty()) { fprintf(stderr, "[world] the replay is not opened: %s\n", why.c_str()); return false; }
     for (int i = 0; i < 16; i++) (ReplayDriver&)s_who[i] = std::move(m->who[i]);
     s_fired = std::move(m->fired); s_wrecks = std::move(m->wrecks); s_pad = std::move(m->pad); memcpy(s_rows, m->rows, sizeof s_rows); memcpy(s_setup, m->setup, sizeof s_setup); s_length = m->length; s_from_file = s_setup_known = true;
     s_look = !m->head["mood"].empty() ? "mood=" + m->head["mood"] : m->head["design"]; { std::lock_guard<std::mutex> l(s_about_lock); s_about = m->head; } s_state = OPEN; fprintf(stderr, "[world] a replay is opened: %s, %.1f s, %zu shots\n", m->head["map"].c_str(), s_length, s_fired.size()); return true;
 }
+bool world_open(const std::wstring& path) { auto m = std::make_unique<ReplayMatch>(); const std::string why = replay_read(path, *m); return open_match(std::move(m), why); }
+bool world_open_bytes(const uint8_t* p, size_t n) { auto m = std::make_unique<ReplayMatch>(); const std::string why = replay_read(std::vector<uint8_t>(p, p + n), *m); return open_match(std::move(m), why); }
+std::string world_map() { std::lock_guard<std::mutex> l(s_about_lock); return s_about["map"]; }
 /* The results of a challenge are known (records.cpp): the match goes into a file of its own. */
 void world_save(const char* map, const char* result, int kills, int deaths)
 {
@@ -252,9 +258,38 @@ extern "C" void tm_world_clock(void)
     if (s_paused) vm_write8(STOPPED, 1);
     wf(CLOCK + 0x24u, (float)k_speeds[s_speed]); s_told_speed = k_speeds[s_speed];
 }
+/* The benchmark's: the same way at the same moment of the recording, whatever the frame rate. Everything comes from the recorded ways, nothing from what the title makes of them. */
+namespace {
+bool bench_camera(double dt, double place[4][3], bool& cut)
+{
+    static int was = -1, seen = -1; static double yaw, mid[3], wide; const std::string map = world_map(); const bool round = map == "suburbs" || map == "times" /* open sky */; const int part = s_t < s_length ? bench_part(s_t, s_length) : BENCH_PARTS - 1; if (!part) { was = 0; cut = true; return false; }
+    const auto where = [](const Driver& d, double t) { return between(d.way, std::clamp(t, (double)d.way.front().t, (double)d.way.back().t)); };
+    cut = part != was; double eye[3], y, p;
+    if (part < 3) {
+        if (cut) {      /* the one with the most shots in this part, and not the same again */
+            const double from = s_t, to = s_t + .14 * s_length; int most = -1, best = -1; for (int i = 0; i < 16; i++) { const Driver& d = s_who[i]; if (d.mine || d.way.size() < 2 || d.way.back().t < to || (part == 2 && i == seen)) continue; int n = 0; for (const Fired& f : s_fired) n += f.t >= from && f.t < to && driver_of((uint32_t)f.r[2]) == i; if (n > most) most = n, best = i; }
+            seen = best; }
+        if (seen < 0) { was = part; cut = true; return false; }
+        const Driver& d = s_who[seen]; double fx = 0, fy = 0; for (int k = 0; k <= 8; k++) { const Shot s = where(d, s_t - .1 * k); const double w = exp(-.35 * k); fx += w * s.f[4]; fy += w * s.f[5]; }      /* behind it, a little late */
+        const Shot s = where(d, s_t); if (hypot(fx, fy) > .2) yaw = atan2(fy, fx); y = yaw; p = -.22; for (int i = 0; i < 3; i++) eye[i] = s.f[12 + i]; eye[2] += 3.2; eye[0] -= 24 * cos(y) * cos(p); eye[1] -= 24 * sin(y) * cos(p); eye[2] -= 24 * sin(p);
+    } else if (!round) {
+        if (cut) {      /* above the one that gets furthest: walls and ceilings are never far, so along a way that is free */
+            double most = -1; seen = -1; for (int i = 0; i < 16; i++) { const Driver& d = s_who[i]; if (d.way.size() < 2 || d.way.back().t < s_t + 2) continue; double went = 0; Shot a = where(d, s_t); for (double t = s_t + 1; t < s_length; t += 1) { const Shot b = where(d, t); went += hypot(b.f[12] - a.f[12], b.f[13] - a.f[13]); a = b; } if (went > most) most = went, seen = i; } }
+        if (seen < 0) { was = part; cut = true; return false; }
+        const auto smooth = [&](double t, double o[3]) { o[0] = o[1] = o[2] = 0; for (int k = -6; k <= 6; k++) { const Shot s = where(s_who[seen], t + .2 * k); for (int i = 0; i < 3; i++) o[i] += s.f[12 + i] / 13; } }; double to[3]; smooth(s_t, eye); smooth(s_t + 1.8, to);
+        if (hypot(to[0] - eye[0], to[1] - eye[1]) > 2) yaw = atan2(to[1] - eye[1], to[0] - eye[0]); else if (cut) yaw = 0; static double turned; if (cut) turned = yaw; turned += remainder(yaw - turned, 6.283185307179586) * (1 - exp(-3 * dt)); y = turned; p = -.16; eye[2] += 9;
+} else {
+        if (cut) {      /* round the middle of where they all drive */
+            std::vector<float> at[3]; for (const Driver& d : s_who) for (size_t i = 0; i < d.way.size(); i += 30) if (d.way[i].t > .6 * s_length) for (int j = 0; j < 3; j++) at[j].push_back(d.way[i].f[12 + j]);
+            for (int j = 0; j < 3; j++) { std::sort(at[j].begin(), at[j].end()); mid[j] = at[j].empty() ? 0 : at[j][at[j].size() / 2]; } std::vector<double> reach; for (size_t i = 0; i < at[0].size(); i++) reach.push_back(fabs(at[0][i] - mid[0]) + fabs(at[1][i] - mid[1])); std::sort(reach.begin(), reach.end()); wide = reach.empty() ? 150 : std::clamp(reach[reach.size() * 2 / 3] * .6, 90., 260.); }
+        const double k = std::clamp((s_t / s_length - .68) / .32, 0., 1.), turn = .6 + 4.2 * k, high = 85 - 45 * k; eye[0] = mid[0] + wide * cos(turn); eye[1] = mid[1] + wide * sin(turn); eye[2] = mid[2] + high; y = turn + 3.141592653589793 - .35; p = -atan2(high, wide * 1.15); }
+    was = part; const double cy = cos(y), sy = sin(y), cp = cos(p), sp = sin(p), m[4][3] = { { sy, -cy, 0 }, { cy * cp, sy * cp, sp }, { -cy * sp, -sy * sp, cp }, { eye[0], eye[1], eye[2] } }; memcpy(place, m, sizeof m); return true;
+}
+}
 /* The camera of this picture: 0 = the title's own. place: right, forward, up, position. */
 bool world_camera(const double look[4] /* side, ahead, up, fast */, double turn_x, double turn_y, double dt, uint32_t cam, double place[4][3], bool& cut)
 {
+    if (tm_bench_on() && s_state == PLAY && s_begun) return bench_camera(dt, place, cut);
     if (s_state != PLAY || !s_begun || (s_view < 0 && !s_free)) { s_cut = true; return false; }
     cut = s_cut; const bool fresh = s_cut; s_cut = false;
     if (s_free) {

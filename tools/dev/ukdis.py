@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 # Disassemble the UK ELF with capstone: ukdis.py <hexaddr> [count]
 # count 0/omitted = the whole function (needs meta/uk_xref.json from xref.py).
 # Run from the repo root.

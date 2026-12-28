@@ -13,6 +13,8 @@
  *   LOBBIES 0xAB    <- last u8 (1: that was all of them) | each room: its host's address [4] | what he says about it: length u16, bytes.   At most 4000 bytes a frame
  * To the server over UDP, from the same port the players use:
  *   "PSNR" 0x01 user token word u32      how it finds us, every 5 s     <- "PSNR" 0x81 | our address as it sees it [4] or [16] | port | word u32, for the next time (see word()) | our token
+ * Through the server, for two who find no other way to each other (Scrapyard Engine; the last byte of its answer to HELLO says that it does so):
+ *   "PSNR" 0x02 user token | for whom u16 | a sealed packet of np_path.c     -> to him: "PSNR" 0x82 | from whom u16 | his token u32 | that packet
  *
  * Two threads: one for the UDP sockets and everything that has to happen on time (within half a millisecond), one for the server. s_lock protects np_path.c
  * and what is marked so below; it is held for thinking only: datagrams and lines for the log go into the holder's box_t and leave after it.
@@ -53,7 +55,7 @@ typedef struct { letter_t* d; uint8_t* b; char* say; uint32_t nd, cd, nb, cb, ns
 #define BOX(x, st, packets, bytes, words) st letter_t x##_d[packets]; st uint8_t x##_b[bytes]; st char x##_s[words]; box_t x = { x##_d, x##_b, x##_s, 0, packets, 0, bytes, 0, words, 0, 0 }
 static SRWLOCK s_lock = SRWLOCK_INIT; static box_t* s_box;
 static np_net s_np; static uint64_t s_sleep;                                     /* until when the network's thread sleeps */
-static np_addr s_server, s_server6, s_seen6, s_door; static uint32_t s_user, s_token;
+static int s_relay = 1; static np_addr s_server, s_server6, s_seen6, s_door; static uint32_t s_user, s_token;
 static uint64_t s_probe[2], s_heard[2]; static uint8_t s_quick[2];                 /* v4, v6: when the next probe goes out; the last answer; how many more come fast if no answer does */
 static uint32_t s_word[2] = { ~0u, ~0u }; static uint64_t s_worded[2];           /* what came with the server's last answer (all ones: nothing yet), and when we last said something new at once */
 static uint16_t s_ask[256]; static int s_nask;
@@ -103,6 +105,11 @@ static void net_out(void* u, const np_addr* to, const void* b, uint32_t len)
     (void)u; box_t* x = s_box; if (x->nd == x->cd || x->nb + len > x->cb) mail(x);      /* full (many knocks at once): they go now, lock or not */
     if (len > x->cb) return;
     x->d[x->nd].to = *to; x->d[x->nd].at = x->nb; x->d[x->nd++].len = len; memcpy(x->b + x->nb, b, len); x->nb += len;
+}
+static void net_relay(void* u, uint16_t to, const void* p, uint32_t len)
+{
+    uint8_t b[15 + NP_WIRE_MAX] = "PSNR\x02"; if (len > NP_WIRE_MAX) return;
+    p16(p32(p32(b + 5, s_user), s_token), to); memcpy(b + 15, p, len); net_out(u, s_server.fam ? &s_server : &s_server6, b, 15 + len);
 }
 static void net_say(void* u, const char* line)
 {
@@ -196,6 +203,10 @@ static void probe(uint64_t now, int k)
 static void datagram_in(box_t* x, const np_addr* from, uint8_t* b, uint32_t len)
 {
     const np_vlan_packet_fn to_title = s_packet; if (len < 11) return;
+    np_addr relay; if (b[0] == 'P' && b[4] == 0x82 && len > 11 && !memcmp(b, "PSNR", 4)) {      /* from the server, which knows our token: the packet in it is a player's (his seal says whose) */
+        hold(x); const int ours = (!memcmp(from, &s_server, sizeof *from) || (from->fam == 6 && !memcmp(from, &s_server6, sizeof *from))) && g32(b + 7) == s_token; let_go(x);
+        if (!ours || len < 11 + NP_HEAD || memcmp(b + 5, b + 13, 2)) return;
+        memset(&relay, 0, sizeof relay); from = &relay; b += 11; len -= 11; }
     if (b[0] == 0xCA) {
         np_got g; hold(x); const int his = np_net_packet(&s_np, clock_us(), from, b, len, &g); let_go(x); if (!his) return;
         const uint8_t ip[4] = { 10, 77, (uint8_t)(g.from >> 8), (uint8_t)g.from }; const np_vlan_side_fn side = g.len && *(const uint8_t*)g.data == NP_VLAN_VOICE ? s_voice : s_side;
@@ -401,14 +412,14 @@ static int stay(const char* name)
     if (t != HELLO_ACK || n < 12) {
         const int e = t ? 0 : WSAGetLastError(); closesocket(s);
         return no_server(t ? "somebody is there, but does not answer as our server does" : e == WSAETIMEDOUT ? "it takes the connection and then says nothing" : e ? "the connection broke before it answered" : "it closes the connection without a word", e == WSAETIMEDOUT ? 0 : e); }
-    const uint32_t user = g32(b), token = g32(b + 8);
+    const uint32_t user = g32(b), token = g32(b + 8); const int relays = n > 12 && (b[12] & 1) && s_relay;
     const LONG was = s_have_ip; memcpy(b, &was, 4); p32(p32(b + 4, old_user), old_token);
     if (call(s, JOIN_LAN, b, old_user ? 12 : 4, b, sizeof b, &n) != LAN_JOINED || n < 4) { closesocket(s); return no_server("it gave us no address", 0); }
     struct sockaddr_in me; int ml = sizeof me; memset(&me, 0, sizeof me); getsockname(s, (struct sockaddr*)&me, &ml);
     hold(&x); memset(&s_np.seen, 0, sizeof s_np.seen); memset(&s_seen6, 0, sizeof s_seen6); let_go(&x);      /* perhaps another network by now */
     line_t l; l.s = s; l.in = l.out = 0; uint8_t us[1 + 8 * 19]; uint32_t nus = about_us(us, &me); put(&l, LAN_SELF, us, nus); push(&l);
 
-    hold(&x); const uint64_t now = clock_us(); s_user = old_user = user; s_token = old_token = token; LONG ip; memcpy(&ip, b, 4); np_net_me(&s_np, now, (uint16_t)g16(b + 2)); np_net_online(&s_np, now, 1);
+    hold(&x); const uint64_t now = clock_us(); s_user = old_user = user; s_token = old_token = token; LONG ip; memcpy(&ip, b, 4); np_net_me(&s_np, now, (uint16_t)g16(b + 2)); s_np.relayed = relays; np_net_online(&s_np, now, 1);
     s_nask = 0; for (int k = 0; k < 2; k++) { s_probe[k] = now; s_quick[k] = 40; s_word[k] = ~0u; }
     InterlockedCompareExchange(&s_want, 1, 2);      /* the old line took the answer with it */
     s_nthere[1] = 0; if (!was) s_trust = NP_NEVER; else if (s_trust != NP_NEVER) s_trust = now + S(8);      /* the server is back: the hosts come back to it one after the other */
@@ -438,7 +449,7 @@ static int stay(const char* name)
         if (!push(&l)) { e = WSAGetLastError(); why = "is broken"; }
         if (InterlockedExchange(&s_again, 0)) why = "has to be made anew"; }
     closesocket(s); CloseHandle(in); lost = GetTickCount64(); InterlockedExchange(&s_state, NP_VLAN_CONNECTING);
-    hold(&x); np_net_online(&s_np, clock_us(), 0); say("the connection to the server %s%s%.0d; %d to players go on", why, e ? ", error " : "", e, s_np.nup); let_go(&x); return BROKE;
+    hold(&x); s_np.relayed = 0; np_net_online(&s_np, clock_us(), 0); say("the connection to the server %s%s%.0d; %d to players go on", why, e ? ", error " : "", e, s_np.nup); let_go(&x); return BROKE;
 }
 /* The name the server takes from us: its rule is PSN's, 3 to 16 letters, digits, '-' and '_', a letter first. One it refuses would be "no server" for ever. */
 static void fit(char name[17], const char* id)
@@ -483,7 +494,7 @@ static int start(const char* server)
     e = getenv("PS3_NET_DOOR"); if (e && *e == '0') s_doors = 0;
     e = getenv("PS3_NET_V6"); s_six = e && *e ? *e != '0' : !s_bind; if (s_via.sin_port) s_six = 0;
     np_net_init(&s_np); for (int i = 0; i < 4; i++) { unsigned r = 0; rand_s(&r); s_np.key[i / 2] = s_np.key[i / 2] << 32 | r; }
-    s_np.out = net_out; s_np.ask = net_ask; s_np.say = net_say; e = getenv("PS3_NET_DUP"); if (e && *e) s_np.dup_force = *e != '0'; e = getenv("PS3_NET_LOG"); s_np.talk = e && *e && *e != '0'; s_talk = s_np.talk != 0;
+    s_np.out = net_out; s_np.relay = net_relay; e = getenv("PS3_NET_RELAY"); if (e && *e) { s_relay = *e != '0'; s_np.only = !strcmp(e, "only") ? 1 : !strcmp(e, "deaf") ? 2 : 0; } s_np.ask = net_ask; s_np.say = net_say; e = getenv("PS3_NET_DUP"); if (e && *e) s_np.dup_force = *e != '0'; e = getenv("PS3_NET_LOG"); s_np.talk = e && *e && *e != '0'; s_talk = s_np.talk != 0;
     for (int i = 0; i < 60 && s_udp == INVALID_SOCKET; i++) {      /* the same port in the router and here, so a random high one; some of them belong to Windows */
         s_here = (uint16_t)(40000 + dice() % 20000); if (!listen_on(AF_INET, s_here, &s_udp)) continue;
         if (s_six && !listen_on(AF_INET6, s_here, &s_udp6) && i < 40 && WSAGetLastError() != WSAEAFNOSUPPORT) { closesocket(s_udp); s_udp = INVALID_SOCKET; } }

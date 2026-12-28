@@ -1,7 +1,7 @@
 #ifndef RSX_OVERLAY_H
 #define RSX_OVERLAY_H
 /* A small picture of the host's over the finished frame (the performance display), and the numbers it is made
- * from; and a second one in the middle of the screen, over everything (the host's settings menu). Included once, by
+ * from; a second one in the middle of the screen, over everything (the host's settings menu); and a message that slides in at the right. Included once, by
  * rsx_live_draw.c.
  *
  * The host draws the picture on a thread of its own and hands it over with rsx_live_draw_overlay_set; the thread
@@ -19,7 +19,9 @@ typedef struct {
     u32 shown, tw, th;                     /* the one on the card */
     ID3D12DescriptorHeap* heap; ID3D12Resource *tex, *up; u8* map;
 } ov_picture;
-static ov_picture s_ov_pic[3] = { { .lock = SRWLOCK_INIT }, { .lock = SRWLOCK_INIT }, { .lock = SRWLOCK_INIT } };      /* the performance display, the menu, the crosshair */
+static ov_picture s_ov_pic[5] = { { .lock = SRWLOCK_INIT }, { .lock = SRWLOCK_INIT }, { .lock = SRWLOCK_INIT }, { .lock = SRWLOCK_INIT }, { .lock = SRWLOCK_INIT } };      /* the performance display, the menu, the crosshair, a message at the side, chat and voices */
+static volatile LONG s_ov_talk;            /* 1 = the last is to be seen */
+static struct { volatile LONG on; volatile LONGLONG from; float secs; } s_ov_award;      /* the message: since when it is to be seen (0 = from the next frame), and how long */
 static volatile LONG s_ov_aim;             /* 1 = the third is to be seen */
 
 static LONG ov_level(void)
@@ -48,6 +50,10 @@ u32 rsx_live_draw_frame_times(float* out, u32 most)
     for (u32 i = 0; i < n; i++) out[i] = s_ov.ms[(head - 1u - i) % OV_FRAMES];
     return n;
 }
+/* How many there were since the start: a reader of the times above knows from it how many are new. */
+u32 rsx_live_draw_frame_count(void) { return (u32)s_ov.head; }
+/* Which card draws: its LUID, 0 = none yet. */
+u64 rsx_live_draw_card(void) { LUID l; if (!g.dev) return 0; g.dev->lpVtbl->GetAdapterLuid(g.dev, &l); return (u64)(u32)l.HighPart << 32 | l.LowPart; }
 /* Graphics memory this program uses, in bytes. */
 int rsx_live_draw_video_memory(u64* used)
 {
@@ -95,7 +101,7 @@ static int ov_prepare(void)
     if (FAILED(g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &d, &IID_ID3D12PipelineState, (void**)&s_ov.pso))) goto out;
     D3D12_DESCRIPTOR_HEAP_DESC hd = {0}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 1; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     ok = 1;
-    for (int i = 0; i < 3; i++) ok = ok && SUCCEEDED(g.dev->lpVtbl->CreateDescriptorHeap(g.dev, &hd, &IID_ID3D12DescriptorHeap, (void**)&s_ov_pic[i].heap));
+    for (int i = 0; i < 5; i++) ok = ok && SUCCEEDED(g.dev->lpVtbl->CreateDescriptorHeap(g.dev, &hd, &IID_ID3D12DescriptorHeap, (void**)&s_ov_pic[i].heap));
 out:
     if (!ok) fprintf(stderr, "[overlay] not possible: %s\n", err ? (const char*)err->lpVtbl->GetBufferPointer(err) : "device");
     if (vs) vs->lpVtbl->Release(vs); if (ps) ps->lpVtbl->Release(ps); if (sig) sig->lpVtbl->Release(sig); if (err) err->lpVtbl->Release(err);
@@ -128,6 +134,16 @@ int  rsx_live_draw_aim_set(const void* rgba, u32 w, u32 h) { return ov_take(&s_o
 u32  rsx_live_draw_aim_height(void) { u32 x, y, w, h = 0; if (g.dev && s_out_h) ld_output_rect(&x, &y, &w, &h); return h; }      /* of the picture in the window, 0 = not yet */
 void rsx_live_draw_aim_on(int on) { InterlockedExchange(&s_ov_aim, on != 0); }
 void rsx_live_draw_menu_on(int on) { InterlockedExchange(&s_ov.menu, on != 0); }
+/* Chat and voices: at the left, its lower end two thirds down. */
+int  rsx_live_draw_talk_set(const void* rgba, u32 w, u32 h) { return ov_take(&s_ov_pic[4], rgba, w, h, 7, 0.0f); }
+void rsx_live_draw_talk_on(int on) { InterlockedExchange(&s_ov_talk, on != 0); }
+/* A message (a trophy): comes in from the right, stays, goes out again. One at a time: ask whether the last one is gone. */
+int  rsx_live_draw_award_show(const void* rgba, u32 w, u32 h, float secs)
+{
+    if (s_ov_award.on || !ov_take(&s_ov_pic[3], rgba, w, h, 6, 0.0f)) return 0;
+    s_ov_award.secs = secs; s_ov_award.from = 0; InterlockedExchange(&s_ov_award.on, 1); return 1;
+}
+int  rsx_live_draw_award_on(void) { return (int)s_ov_award.on; }
 
 /* The picture on the card. The last present waited for the card: nothing in flight reads it. */
 static int ov_upload(ov_picture* o)
@@ -180,6 +196,17 @@ static void ov_draw(u32 bbi, ov_picture* p)
         u32 ox, oy, ow, oh; ld_output_rect(&ox, &oy, &ow, &oh);
         const float px = s_aim_now.x * (float)ow, py = s_aim_now.y * (float)oh; if (!(px > -4096.0f && px < 65536.0f && py > -4096.0f && py < 65536.0f)) return;
         x = (LONG)ox + (LONG)floorf(px - (float)w * 0.5f + 0.5f); y = (LONG)oy + (LONG)floorf(py - (float)h * 0.5f + 0.5f); from = s_aim_now.state ? (int)w : 0;
+    } else if (corner == 7) {
+        const u32 low = s_out_h * 64u / 100u; if (h > low || w > s_out_w) return;
+        x = (LONG)(s_out_h / 60u); y = (LONG)(low - h);
+    } else if (corner == 6) {
+        LARGE_INTEGER q, f; QueryPerformanceCounter(&q); QueryPerformanceFrequency(&f); if (!s_ov_award.from) s_ov_award.from = q.QuadPart;
+        const float t = (float)((double)(q.QuadPart - s_ov_award.from) / (double)f.QuadPart), end = s_ov_award.secs, slide = 0.35f, gap = (float)(s_out_h / 60u);
+        if (t >= end) { InterlockedExchange(&s_ov_award.on, 0); return; }
+        float away = t < slide ? 1.0f - t / slide : t > end - slide ? 1.0f - (end - t) / slide : 0.0f; away = t < slide ? away * away * away : away * away;
+        const ov_picture* perf = &s_ov_pic[0]; const int under = ov_level() > 0 && perf->corner == 1 && s_over_hidden != 1 ? (int)perf->th + (int)gap : 0;      /* below the performance display */
+        x = (LONG)((float)s_out_w - ((float)w + gap) * (1.0f - away)); y = (LONG)gap + under;
+        if (x >= (LONG)s_out_w) return;
     } else {
     if (w + 2u * edge > s_out_w || h + 2u * edge > s_out_h) return;
     x = (LONG)(corner == 4 ? (s_out_w - w) / 2u : corner & 1 ? s_out_w - edge - w : edge), y = (LONG)(corner == 4 ? (s_out_h - h) / 2u : corner & 2 ? s_out_h - edge - h : edge);
@@ -203,7 +230,9 @@ static void ov_draw(u32 bbi, ov_picture* p)
     g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
     ld_barrier(g.backbuf[bbi], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 }
-static void ld_draw_overlay(u32 bbi) { if (ov_level() > 0 && !s_over_hidden) ov_draw(bbi, &s_ov_pic[0]); }
+static void ld_draw_overlay(u32 bbi) { if (ov_level() > 0 && s_over_hidden != 1) ov_draw(bbi, &s_ov_pic[0]); }
 static void ld_draw_aim(u32 bbi) { if (s_ov_aim && s_aim_now.on && !s_over_hidden) ov_draw(bbi, &s_ov_pic[2]); }
+static void ld_draw_talk(u32 bbi) { if (s_ov_talk && !s_over_hidden) ov_draw(bbi, &s_ov_pic[4]); }
 static void ld_draw_menu(u32 bbi) { if (s_ov.menu) ov_draw(bbi, &s_ov_pic[1]); }
+static void ld_draw_award(u32 bbi) { static int first; if (!first) { first = 1; fprintf(stderr, "[live-draw] first picture on the screen\n"); } if (!s_ov_award.on) return; if (s_over_hidden) s_ov_award.from = 0; else ov_draw(bbi, &s_ov_pic[3]); }      /* photo mode: afterwards */
 #endif

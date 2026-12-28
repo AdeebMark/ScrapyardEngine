@@ -1,4 +1,4 @@
-// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, see LICENSE-SCRAPYARD.md
+// Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 'use strict';
 // The page Online: our server, the player's account on it (launcher/account.cpp, server/accounts.py), the name in the game.
 // Online play off, or not signed in: any name the player likes. Online with an account: the account's name.
@@ -19,7 +19,7 @@ async function look_at_server(now) {
 const server_word = () => { const t = T.online; return there === null ? ['', t.asking] : !there || !there.game ? ['bad', t.away] : there.version !== 'scrapyard ' + S.version ? ['warn', t.other_version(there.version.replace('scrapyard ', ''))] : ['good', t.there]; };
 function draw_server() {
   const b = $('#server_word'), n = $('#server_players'); if (!b) return; const [c, w] = server_word();
-  b.className = c; b.textContent = w; if (n) n.textContent = there && there.game ? T.online.players(there.players) : '';
+  b.className = c; b.textContent = w; if (n) n.textContent = there && there.game ? ' · ' + T.online.players(there.players) : '';
 }
 // A few fields; it stays open, and what was typed stays, until `send` has worked. fields: [key, label, type, value, check (a sentence that says what is wrong, or '')]
 function form(title, text, ok, fields, send) {
@@ -55,18 +55,28 @@ pages.online = function () {
   const field = (words, now, most, hint, change) => row(words, h('input', { type: 'text', value: now, maxLength: most, placeholder: hint, spellcheck: false, 'aria-label': words[0],
     onkeydown: e => { if (e.key === 'Enter') e.target.blur(); }, onchange: async e => { if (!await change(e.target.value.trim())) e.target.value = now; else again(); } }));
   look_at_server(false); queueMicrotask(draw_server);
-  const account = me ? card(t.account, row([me.name, t.signed_in], btn(t.change, change_name), btn(t.sign_out, sign_out)), row([t.email, me.email], btn(t.change, change_email)), row([t.password, '••••••••'], btn(t.change, change_password)), row(t.remove_row, btn(t.remove, delete_account)))
-    : S.signed_in ? card(t.account, row([t.signed_in, there === false ? t.away : t.asking], btn(t.sign_out, sign_out)))
-    : card(t.account, row(t.none, there && there.mail ? btn(t.lost, lost_password) : null, btn(t.sign_in, sign_in), btn(t.create, sign_up, true)));
   const locked = S.signed_in && online_on();      // then the account's name counts
-  return [head(T.pages.online, t.sub), ...(online_on() ? rooms_cards() : []),
-    card(t.title, h('div', { className: 'row' }, h('div', { className: 'what' }, h('b', { id: 'server_word' }), h('div', { className: 'small', id: 'server_players' })), btn(t.look, () => { there = null; draw_server(); look_at_server(true); })),
-      flip(t.on, online_on(), async yes => { if (yes && !me && val('PS3_NP_ONLINE_ID', 'Player') === 'Player') { toast(t.name_first, true); return again(); } if (yes && !server) await set('TM_ONLINE_SERVER', S.server); await set('TM_ONLINE', yes ? 1 : 0); await name_in_game(); links(); again(); })),
-    account, me ? friends_card() : null, me && me.admin ? admin_card() : null, ranking_card(),
-    locked ? null : card(t.you, field(t.name, val('PS3_NP_ONLINE_ID', 'Player'), 16, 'Player', async v => { if (!good_name(v)) return toast(t.name_rule, true), false; await set('PS3_NP_ONLINE_ID', v); toast(t.saved_name(v)); return true; })),
-    card(t.more, me ? row([t.report, t.report_sub], btn(t.report, () => report_player(''))) : null, flip(t.links, is_on('TM_ONLINE_LINKS', true), async yes => { await set('TM_ONLINE_LINKS', yes ? 1 : 0); act('invitations', yes ? 1 : 0); }), field(t.server, ours ? '' : server, 210, t.server_hint, async v => { if (v && !good_server(v)) return toast(t.bad_server, true), false; if (v) await set('TM_ONLINE_SERVER', v); else if (is_on('TM_ONLINE', false)) await set('TM_ONLINE_SERVER', S.server); else await unset('TM_ONLINE_SERVER'); return true; }),
-      h('div', { className: 'row' }, h('div', { className: 'what small' }, t.note_sub)))];
+  const name = locked ? null : field([t.name[0], me ? t.name_off(me.name) : t.name[1]], val('PS3_NP_ONLINE_ID', 'Player'), 16, 'Player', async v => { if (!good_name(v)) return toast(t.name_rule, true), false; await set('PS3_NP_ONLINE_ID', v); toast(t.saved_name(v)); return true; });
+  const account = me ? [row([me.name, t.signed_in], btn(t.new_name, change_name), btn(t.sign_out, sign_out)), name,
+      h('details', {}, h('summary', {}, t.settings), row([t.email, me.email], btn(t.change, change_email)), row([t.password, '••••••••'], btn(t.change, change_password)), row(t.remove_row, btn(t.remove, delete_account)))]
+    : S.signed_in ? [row([t.signed_in, there === false ? t.away : t.asking], btn(t.sign_out, sign_out)), name]
+    : [name, row(t.none, there && there.mail ? btn(t.lost, lost_password) : null, btn(t.sign_in, sign_in), btn(t.create, sign_up))];
+  const state = h('span', {}, h('span', { id: 'server_word' }), h('span', { id: 'server_players' }));
+  return [head(T.pages.online, t.sub),
+    card(t.title, flip([t.on, state], online_on(), async yes => { if (yes) await ready_online(); else await set('TM_ONLINE', 0); again(); }, btn(t.look, () => { there = null; draw_server(); look_at_server(true); })), play_rows(ours), h('div', { className: 'row small' }, t.address_sub)),
+    online_on() && ours ? rooms_card() : null, card(t.you, account), me ? friends_card() : null, me && me.admin ? admin_card() : null, ranking_card(),
+    h('details', { className: 'card more' }, h('summary', {}, t.more), flip(t.links, is_on('TM_ONLINE_LINKS', true), async yes => { await set('TM_ONLINE_LINKS', yes ? 1 : 0); act('invitations', yes ? 1 : 0); }), field(t.server, server === S.server ? '' : server, 210, t.server_hint, async v => { if (v && !good_server(v)) return toast(t.bad_server, true), false; if (v) await set('TM_ONLINE_SERVER', v); else if (is_on('TM_ONLINE', false)) await set('TM_ONLINE_SERVER', S.server); else await unset('TM_ONLINE_SERVER'); return true; }),
+      h('div', { className: 'row' }, h('div', { className: 'what small' }, t.note_sub)))].filter(Boolean);
 };
+// Whatever needs online play switches it on by itself; only a name of the player's own is asked for first
+async function ready_online() {
+  if (online_on()) return true; const t = T.online;
+  if (!me && val('PS3_NP_ONLINE_ID', 'Player') === 'Player') {
+    const n = await form(t.first_name, t.first_name_sub, t.go_on, [['name', t.name[0], 'text']], async v => good_name(v.name) && v.name !== 'Player' ? { ok: v.name } : { no: t.name_rule }); if (!n) return false; await set('PS3_NP_ONLINE_ID', n);
+  }
+  if (!val('TM_ONLINE_SERVER', '')) await set('TM_ONLINE_SERVER', S.server);
+  await set('TM_ONLINE', 1); await name_in_game(); links(); if (page === 'online') again(); return online_on();
+}
 // The Play page: nobody is asked for anything before the player uses the online part.
 const tile_words = () => !online_on() ? T.online.tile_off : there === null ? T.online.asking : there && there.game ? T.online.players(there.players) : T.online.away;
 const look_for_tile = () => look_at_server(false).then(() => { const b = $('#online_tile'); if (b) b.textContent = tile_words(); });

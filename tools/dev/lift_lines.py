@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Finds the line of lifted C++ (src/recomp) that belongs to an instruction address of the UK program.
 The lifter writes one line an instruction, without addresses; calls (ctx->lr = 0x...) and labels (loc_...) name
 theirs. Between two of them the lines are counted, and a place is only given where the count fits exactly.

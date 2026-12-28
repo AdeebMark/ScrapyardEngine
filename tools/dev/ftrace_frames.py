@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Per-frame report and one-frame Gantt of a PS3_FTRACE file: ftrace_frames.py <file> [frame no]"""
 import collections,sys,re
 f=sys.argv[1]; rows=[];names={}

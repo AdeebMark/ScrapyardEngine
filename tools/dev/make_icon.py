@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Draw the launcher's icon, launcher/launcher.ico: a car's front with its lamps on, flames above it.
 
 Original Scrapyard Engine artwork, no game assets. Sizes up to 32 pixels have fewer and thicker parts.

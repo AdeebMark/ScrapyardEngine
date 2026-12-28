@@ -6,12 +6,13 @@
  * Every player gets an address in 10.77.0.0/16. sysNet hands what the title's sockets send to this module. The server only
  * says who is there, brings players together and keeps the list of rooms: a title's broadcast that looks for rooms ends
  * here and is answered from that list. Everything else goes straight from player to player over UDP (np_path.h), through
- * their routers, or, for two who cannot reach each other, through the host of their room. Nobody opens a port. Packets
+ * their routers, or, for two who cannot reach each other, through the host of their room or the server. Nobody opens a port. Packets
  * only: a TCP connection of the title is refused.
  *
  * PS3_NET_DUP=0|1   never / always send every packet twice (else: when the line loses some, and the first few to somebody
  *                   after a silence)
  * PS3_NET_DOOR=0    leave the router alone (np_portmap.h)
+ * PS3_NET_RELAY=0   never through the server; tests: =only never any other way, =deaf the others are tried in vain
  * PS3_NET_V6=0      IPv4 only (tests: =1 with PS3_NET_BIND, IPv6 on ::1)
  * PS3_NET_LOG=1     more lines ([vlan]): every candidate and measurement
  * PS3_NET_VIA=address:port   test: every datagram goes there, with address [4] | port u16 in front (np_vlan.c)
@@ -50,7 +51,7 @@ void     np_vlan_voice_handler(np_vlan_side_fn fn);
 
 /* How good the connection to a player is. */
 typedef struct {
-    int state;                  /* 0 none yet, 1 being made, 2 up, 3 through the host, 4 no way */
+    int state;                  /* 0 none yet, 1 being made, 2 up, 3 through the host or the server, 4 no way */
     int bars;                   /* 0-5, -1 = not known yet */
     int rtt_ms, jitter_ms;      /* there and back, and how much it varies; -1 = not known yet */
     int loss_pm;                /* lost packets per thousand, the worse direction */

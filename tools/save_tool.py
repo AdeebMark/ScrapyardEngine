@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """The game's saves: list, back up, swap, import, and set the story position. Reference for the launcher's Saves page.
 
 save_tool.py list                       saves kept, and the story slots of the one in use
@@ -13,7 +14,7 @@ The file (SYS-DATA, 32,768 bytes, not encrypted, no checksum the title checks): 
 of 462 bytes for each story slot, little-endian, behind the header 0b 00 ce 01. In a record: +0 chapter
 (0 Sweet Tooth, 1 Mr. Grimm, 2 Dollface), +2 events finished (0-18, six a chapter), +4 slot in use,
 +0x2A 16 bytes an event (time in seconds, two values that make the medal). The stream starts at byte 8: number, length,
-data (16-bit each); record 1 starts with three 64-bit lists of the items owned: ranked online, story, other modes. Finding out: CLAUDE.md, 2026-12-25."""
+data (16-bit each); record 1 starts with three 64-bit lists of the items owned: ranked online, story, other modes. Finding out: docs/notes/progress-log.md, 2026-12-25."""
 import argparse, os, re, shutil, struct, subprocess, sys, time
 NAME = 'BCES01400-FIXED-'
 MARK = b'\x0b\x00\xce\x01'

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Drop entries from src/gen/spu_jobs.c whose job_<FP> lift is missing from
 src/spu_gen, so the build links while only some jobs are lifted.
 Run from the repo root. Idempotent; `git checkout src/gen/spu_jobs.c` restores."""
