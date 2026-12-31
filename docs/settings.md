@@ -118,6 +118,7 @@
 | `TM_PFX_CAPTURE` | off | Developer tool: a folder; creating the file `go` in it records one post-processing pass (docs/postfx.md). |
 | `TM_JQ_PRIO` | `1` | The jobs the game's main thread waits for go first (about 2% shorter frames in a fight). `0` = plain order; `ab` = both in turn, with the frame times in the log. |
 | `TM_JQ_WAKE1` | `1` | A pushed job wakes one worker thread, which wakes the next one if there is more to do. `0` = every push wakes all of them; `ab` = both in turn. |
+| `TM_JQ_CIRCLE_MS` | `4` | When the game waits for its geometry jobs, they wait for the drawing and the drawing waits for the game, the drawing gets its commands after this many milliseconds. `0` = never: a match can then stand still for 30 s, above all with few job threads. |
 | `TM_JQ_SYNC_NB` | `1` | The game's main thread goes on while its jobs reach a sync point instead of waiting there. `0` = wait; `ab` = both in turn. |
 | `TM_SWEEP` | `1` | Boxes come into the physics with our own faster code, same result (`src/sweep.cpp`). `0` = the title's way; `check` = both for every box, compared, with a count in the log. |
 | `TM_NOSLEEP` | on | Leaves out two short sleeps of the game's main thread. `0` = off; `ab` = both in turn. |

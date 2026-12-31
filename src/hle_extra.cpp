@@ -3153,6 +3153,7 @@ static volatile uint32_t s_jq_cur[16];             /* binary each worker is runn
  * ring segment; the walker must not give up on a park while one of them can
  * still do that (ps3recomp's g_gcm_park_hold_hook). */
 static std::atomic<int> s_jq_outstanding{0};
+static std::atomic<uint32_t> s_jq_ended{0};       /* jobs that have ended (tm_jq_circle) */
 extern "C" int (*g_gcm_park_hold_hook)(uint32_t park_io, uint32_t put);
 static int tm_jq_park_hold(uint32_t, uint32_t)
 {
@@ -3354,6 +3355,7 @@ TM_JQ_WORKER_FN tm_jq_worker(void* arg)
           --s_jq_running[it.jq];
           if (!g_tm_jq_wake1 && !s_jq_q.empty()) tm_jq_wake(lk, true); }   /* else its next pick wakes another */
         s_jq_outstanding.fetch_sub(1, std::memory_order_relaxed);
+        s_jq_ended.fetch_add(1, std::memory_order_relaxed);
         s_jq_done.notify_all();
     }
 }
@@ -3363,6 +3365,8 @@ static std::set<uint32_t> s_jq_sync_next;
 static int tm_usleep(ppu_context* ctx, uint64_t usec);
 extern "C" int (*g_sys_usleep_hook)(ppu_context* ctx, uint64_t usec);
 /* wake = false: the caller pushes a list and wakes the workers itself. */
+extern "C" unsigned long long ps3_ms_now(void);
+static void tm_jq_circle(ppu_context* ctx);
 static void tm_jq_push(ppu_context* ctx, bool sync, bool wake = true)
 {
     static std::once_flag once;
@@ -3409,7 +3413,8 @@ static void tm_jq_push(ppu_context* ctx, bool sync, bool wake = true)
         if (!s_max) { const char* e = getenv("TM_JQ_MAX"); s_max = e ? (size_t)atoi(e) : 64; if (!s_max) s_max = (size_t)-1; }
         { std::unique_lock<std::mutex> lk(s_jq_mx);
           if (s_jq_q.size() >= s_max)
-              s_jq_done.wait_for(lk, std::chrono::milliseconds(50), [] { return s_jq_q.size() < s_max; });
+              for (int i = 0; i < 25 && !s_jq_done.wait_for(lk, std::chrono::milliseconds(2), [] { return s_jq_q.size() < s_max; }); i++)
+                  if (ctx->thread_id == 1) tm_jq_circle(ctx);
           /* A PortPushSync before this push (tm_jq_sync): this job is the barrier. */
           if (s_jq_sync_next.erase(it.jq)) it.sync = true;
           s_jq_outstanding.fetch_add(1, std::memory_order_relaxed);
@@ -3742,6 +3747,12 @@ extern "C" void tm_sound_install(void)
     if (s_mixer_done) g_spurs_sound_ran = tm_mixer_ran;
     g_sys_usleep_hook = tm_usleep;
 }
+/* Waits until done() holds; the title's main thread looks at the circle below every 2 ms. */
+template <class F> static void tm_jq_wait_all(ppu_context* ctx, std::unique_lock<std::mutex>& lk, F done)
+{
+    if (ctx->thread_id != 1) { s_jq_done.wait(lk, done); return; }
+    while (!s_jq_done.wait_for(lk, std::chrono::milliseconds(2), done)) tm_jq_circle(ctx);
+}
 static void tm_jq_sync(ppu_context* ctx)
 {
     const uint64_t jq = (uint32_t)ctx->gpr[3];
@@ -3780,7 +3791,10 @@ static void tm_jq_sync(ppu_context* ctx)
         return true;
     };
     /* A sync that has waited 5 s says what it waits for, once per call. */
-    if (!s_jq_done.wait_for(lk, std::chrono::seconds(5), done)) {
+    bool over = false;
+    for (int i = 0; i < 2500 && !(over = s_jq_done.wait_for(lk, std::chrono::milliseconds(2), done)); i++)
+        if (ctx->thread_id == 1) tm_jq_circle(ctx);
+    if (!over) {
         static int n = 0;
         if (n++ < 8) {
             fprintf(stderr, "[jq-stall] sync jq=0x%08X mask=0x%X lr=0x%08X queued=%zu",
@@ -3797,7 +3811,7 @@ static void tm_jq_sync(ppu_context* ctx)
                 if (s_jq_cur[w]) fprintf(stderr, " worker%d=bin 0x%08X", w, s_jq_cur[w]);
             fputc(10, stderr);
         }
-        s_jq_done.wait(lk, done);
+        tm_jq_wait_all(ctx, lk, done);
     }
     ctx->gpr[3] = 0;
 }
@@ -3816,7 +3830,7 @@ static void tm_jq_port_sync(ppu_context* ctx)
 {
     const uint64_t port = (uint32_t)ctx->gpr[3];
     std::unique_lock<std::mutex> lk(s_jq_mx);
-    s_jq_done.wait(lk, [&] { return tm_jq_port_idle(port); });
+    tm_jq_wait_all(ctx, lk, [&] { return tm_jq_port_idle(port); });
     ctx->gpr[3] = 0;
 }
 /* put = offset of the title's CellGcmContextData.current (guest pointer to the
@@ -3839,13 +3853,50 @@ static void tm_jq_publish_put(ppu_context* ctx)
     const uint32_t off = vm_read32(out);
     const uint32_t put = vm_read32(GCM_CONTROL_EA + 0), get = vm_read32(GCM_CONTROL_EA + 4);
     if (off == put || get != put) return;
-    /* Only forward within the segment the walker is in (the title runs two
-     * 1 MB command segments); anything else is a context this is not. */
-    if ((off >> 20) != (put >> 20) || off < put) return;
+    /* Forward within the segment the walker is in, or on into the other one: the title has two of 6 MB (tm_flush_frame_wait)
+     * and ends a frame with a JUMP from one to the start of the other, where it writes the next frame. The walker then stands
+     * on that JUMP. Up to 0.3.1 only the first case was allowed (as 1 MB segments), and the wait is always the second one. */
+    const auto seg = [](uint32_t io) { return io >= 0x0F100000u && io < 0x0FD00000u ? (io - 0x0F100000u) / 0x00600000u + 1u : 0u; };
+    if (!seg(off) || !seg(put)) return;
+    if (seg(off) == seg(put)) { if (off < put) return; }
+    else {
+        const uint32_t w = vm_read32(put + 0x40000000u), to = w & 0x1FFFFFFCu;         /* io 0x0F100000 is ea 0x4F100000 */
+        if ((w & 0xE0000003u) != 0x20000000u || seg(to) != seg(off) || to > off) return;
+    }
+    std::atomic_thread_fence(std::memory_order_release);
     vm_write32(GCM_CONTROL_EA + 0, off);
+    SetEvent(cellGcm_fifo_kick_event());
     static unsigned long n = 0;
     if (++n <= 6 || (n & 1023) == 0)
         fprintf(stderr, "[jq-flush] PPU waits on jobs: put 0x%08X -> 0x%08X (#%lu)\n", put, off, n);
+}
+/* The circle: the main thread waits for its jobs, Edge jobs among them wait for room in their ring, only the RSX makes room, and
+ * our walker stands idle at a put the title has not moved since. The title does not send its commands before the jobs end, so
+ * nobody goes on until the runtime halts the jobs after 30 s (seen 2027-01-01, 5 s into an online match in 0.3.1 with three
+ * workers; the fewer workers, the likelier: with four or more not seen yet). On the console the RSX still runs behind an earlier put. It is a circle only when, for TM_JQ_CIRCLE_MS
+ * (default 4, 0 = never) without a break, the main thread has waited, the walker has stood at the same put with nothing to do and no
+ * job has ended: an Edge job takes well under one millisecond. Then put goes to where the title has written. Under s_jq_mx. */
+static void tm_jq_circle(ppu_context* ctx)
+{
+    static int limit = -1; if (limit < 0) { const char* e = getenv("TM_JQ_CIRCLE_MS"); limit = e ? atoi(e) : 4; }
+    static uint64_t since = 0, last = 0; static uint32_t at = 0, ended = 0; static bool told = false; static int says = 0;
+    const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();     /* GetTickCount64 goes in steps of 16 */
+    const uint32_t put = vm_read32(GCM_CONTROL_EA + 0), get = vm_read32(GCM_CONTROL_EA + 4), n = s_jq_ended.load(std::memory_order_relaxed);
+    const auto edge = s_jq_running.find(0x4001B280u);
+    if (put != get || edge == s_jq_running.end() || edge->second <= 0) { since = 0; last = now; return; }
+    if (!since || put != at || n != ended || now - last > 50) { since = last = now; at = put; ended = n; told = false; return; }
+    last = now;
+    const uint64_t ms = now - since;
+    if (limit && ms >= (uint64_t)limit) { tm_jq_publish_put(ctx); if (vm_read32(GCM_CONTROL_EA + 0) != put) { since = 0; if (says++ < 20) fprintf(stderr, "[jq-circle] the jobs and the drawing waited for each other for %llu ms: opened at put 0x%08X\n", (unsigned long long)ms, put); return; } }
+    if (ms >= 1000 && !told) {
+        told = true;
+        const uint32_t gctx = vm_read32(TM_ADDR(0x01A222C0u, 0x01A22340u));
+        fprintf(stderr, "[jq-circle] standing for %llu ms: put=get=0x%08X, title at 0x%08X (0x%08X..0x%08X) lr=0x%08X, %zu queued, %d Edge running, labels", (unsigned long long)ms, put,
+                gctx ? vm_read32(gctx + 8) : 0, gctx ? vm_read32(gctx) : 0, gctx ? vm_read32(gctx + 4) : 0, (uint32_t)ctx->lr, s_jq_q.size(), edge->second);
+        for (uint32_t i = 0; i < 6; i++) fprintf(stderr, " %08X", vm_read32(0x20000800u + 16 * i));
+        for (int w = 0; w < 16; w++) if (s_jq_cur[w]) fprintf(stderr, " worker%d=%08X", w, s_jq_cur[w]);
+        fputc(10, stderr);
+    }
 }
 static void tm_jq_port_try_sync(ppu_context* ctx)
 {
@@ -3854,19 +3905,7 @@ static void tm_jq_port_try_sync(ppu_context* ctx)
     /* CELL_SPURS_JQ_ERROR_BUSY as ps3recomp's cellSpursJq.h names it; the
      * title only tests for non-zero. */
     ctx->gpr[3] = tm_jq_port_idle(port) ? 0 : 0x80410A05u;
-    /* The title polls TrySync while it waits for its frame's jobs, without a
-     * cellGcmFlush first. Edge jobs among them wait for ring space that only
-     * the RSX frees, and our walker is idle at the old put, so the RSX never
-     * reaches their holes. On hardware the RSX would already be running
-     * behind a recent put. TM_JQ_WAIT_FLUSH=1 publishes put = the context's
-     * current while the PPU waits and the walker is idle. Off by default: it
-     * never took effect before 2026-12-31 (its offset stayed 0, see above),
-     * the two other repairs in PushSync and the worker queue were enough, and
-     * the title itself does not send these commands before the jobs end. */
-    if (ctx->gpr[3]) {
-        static int on = -1; if (on < 0) { const char* e = getenv("TM_JQ_WAIT_FLUSH"); on = e ? atoi(e) : 0; }
-        if (on) tm_jq_publish_put(ctx);
-    }
+    if (ctx->gpr[3] && ctx->thread_id == 1) tm_jq_circle(ctx);     /* the title asks again and again, without a cellGcmFlush first */
 }
 
 /* ---------------------------------------------------------------------------
