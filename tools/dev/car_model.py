@@ -153,6 +153,15 @@ def looks(I, V, tint):
         d = sum(x * y for x, y in zip(n, t)); t = [x - d * y for x, y in zip(t, n)]; s = math.sqrt(sum(x * x for x in t)); t = [x / s for x in t] if s > 1e-6 else [n[1], n[2], n[0]]
         o += tint + bytes([max(0, min(255, round(255 * l)))]) + b(n) + b(t) + b'\xff\0' + struct.pack('>4e', *uv, *uv)
     return bytes(o)
+def burnt(car, body):
+    """how much of the paint stays when the vehicle is nearly destroyed (the third byte of what stream 3 says of a point: 255 all, 0 none, black), over the whole body of the base. Its first point alone will not do: in esport's rcars that is 0, and our opponents went all black below a tenth of their health"""
+    n = m = 0
+    for x in car.shapes(body):
+        if not x[4].keys() >= {0, 2, 3, 12}: continue
+        _, step, own, off = x[4][3]; d = car.g if own else car.v
+        for i in car.index(x): n += 1; m += d[off + step * i + 2]
+    return round(m / n) if n else 255
+def tint_of(car, st, burns): d = car.g if st[3][2] else car.v; return bytes(d[st[3][3]:st[3][3] + 2]) + bytes([burns])
 def stays(car, x, hold):
     """a shape of the base we keep: its guns (hold), its wheels (round about their own middle)"""
     P = [car.point(x, i) for i in set(car.index(x))]
@@ -468,11 +477,12 @@ def dress(car, ptr, I, V, paint, hold, sub, ahead=(), thrown=None, glass=(), pla
     def end(d): d += bytes(-len(d) % 128); return len(d)
     fixed = {x[0] for o in (body, wreck) if o for x in car.shapes(o, False)}; bigs = [max((x for x in car.shapes(o) if x[0] in fixed and x[4].keys() >= {0, 2, 3, 8, 9, 11} and 10 not in x[4]), key=lambda x: (not x[4][3][2], x[1])) for o in (body, wreck) if o]      # rather one that has its looks in the .vram: a second copy of ours in the .ngp is 160 KB (the wreck of esport)
     word = lambda x: car.h(m) if (m := car.to(x[0] + 0x14)) else 0; long = lambda x: (lambda y: max(y) - min(y))([car.point(x, i)[1] for i in set(car.index(x))]); main_ = max(map(long, bigs))
-    shadow = [x for x in car.shapes(body) if x[0] in fixed and word(x) == 1 and long(x) > main_ / 2]      # a plain hull that is drawn into the shadow only: ours has to throw it
+    shadow = [x for x in car.shapes(body) if x[0] in fixed and (word(x) == 1 or not car.to(x[0] + 0x14) and set(x[4]) == {0}) and long(x) > main_ / 2]      # a plain hull that is drawn into the shadow only: ours has to throw it. In rcars it often has no material at all: emptied, our opponents threw the shadow of their wheels and riders only
     cover = [x for x in car.shapes(body) if set(x[4]) == {0, 2, 3, 8, 9} and word(x) == 0x31 and long(x) > main_ / 2]; shades = shadow + cover      # a second skin for effects that cover the whole body
     if not shadow: print(f'  {sub}: this base has no shape for the shadow that the tool knows: look at the shadow in a match')
     empty, leaves, dead = [], {}, []
     for l in car.leaves(body, True): x = car.shape(l); x and leaves.setdefault(x[0], []).append(l)
+    burns = burnt(car, body); print(f'  {sub}: {burns} of 255 of the paint stays when burnt')
     others = {x[0] for o in car.scenes if o != body for x in car.shapes(o)}
     for o in (body, wreck):
         for x in car.shapes(o) if o else ():
@@ -489,7 +499,8 @@ def dress(car, ptr, I, V, paint, hold, sub, ahead=(), thrown=None, glass=(), pla
             if 12 in x[4] or not any(12 in y[4] for y, _ in there): rooms.append((fitting(x, left, I, V), x, ls)); left = [t for t in left if t not in rooms[-1][0]]
         if not T or left: print(f'  {sub}: nothing to tear off at {number}: {len(T)} triangles, room for {[(x[1] // 3, x[2]) for x, _ in there]}'); continue
         torn += rooms; tears.append(([(min(c), max(c)) for c in zip(*(V[I[t + j]][0] for t in T for j in range(3)))], T)); empty = [e for e in empty if e[1][0] not in {x[0] for x, _ in there}]
-    gone = {t for T, *_ in torn for t in T}; own = {t for a, b in moves for t in range(a, b, 3)}; pad3 = lambda L: L + [0] * (-len(L) % 192); order = [pad3([i for t in range(0, len(whole), 3) if t not in gone and t not in own for i in whole[t:t + 3]])] + [pad3(whole[a:b]) for a, b in moves] if moves else None; I = [i for q in order for i in q] if moves else [i for t in range(0, len(whole), 3) if t not in gone for i in whole[t:t + 3]]; fixed_n = len(order[0]) if moves else len(I)
+    gone = {t for T, *_ in torn for t in T}; own = {t for a, b in moves for t in range(a, b, 3)}; pad3 = lambda L: L + L[-1:] * (-len(L) % 192)      # never filled up with point 0: a draw is converted from its lowest point to its highest, and one that spans far more than it uses goes the slow way (rsx_live_draw.c, ld_direct_draw)
+    order = [pad3([i for t in range(0, len(whole), 3) if t not in gone and t not in own for i in whole[t:t + 3]])] + [pad3(whole[a:b]) for a, b in moves] if moves else None; I = [i for q in order for i in q] if moves else [i for t in range(0, len(whole), 3) if t not in gone for i in whole[t:t + 3]]; fixed_n = len(order[0]) if moves else len(I)
     if len(V) > 65535: raise SystemExit('more than 65535 points')
     if (len(shade[0] if shade else I)) > 18300: raise SystemExit('more than about 6000 triangles throw the shadow: make shadow.obj (tools/cars/shade.py)')      # what throws it goes through the title's sorter (kind 1), whose room all vehicles share: 7000 a vehicle, and wheels and shadows of opponents went missing. The title's own throw it with some 500. The body that one sees is drawn directly (kind 7)
     used = {x[0] for _, x, _ in torn}; dead = list({x[0]: x for x in dead + bigs + shades if x[0] not in used}.values()); room = Room(car, ptr, main, vram, dead); left_ = [sum(b - a for a, b in f) for f in room.free]; none = [None, None]
@@ -505,7 +516,7 @@ def dress(car, ptr, I, V, paint, hold, sub, ahead=(), thrown=None, glass=(), pla
     for x in movers:
         for l in leaves[x[0]]: struct.pack_into('>i', main, l + 8, next(y[0] for y in dead if y not in bigs + shades + movers and y[0] in fixed and set(y[4]) == set(x[4])) - l - 8)
     for q, ni, nv, ia, st in bigs + shades + movers:
-        old = car.g if st[3][2] else car.v; tint = bytes(old[st[3][3]:st[3][3] + 3])
+        tint = tint_of(car, st, burns) if 3 in st else None
         if done is None:
             at_i = room.put(0, struct.pack('>%dH' % len(I), *I)); bent = box_of(V); at_p = room.put(0, b''.join(struct.pack('>6h', *(round(c / k) for c in (*p, *crumple(p, bent)))) for p, *_ in V)); at_v = room.put(1, looks(I, V, tint)); done = True      # the points twice: the second time their dented form
         if shade and (q, ni, nv, ia, st) in shadow and set(st) == {0}:
@@ -543,7 +554,7 @@ def dress(car, ptr, I, V, paint, hold, sub, ahead=(), thrown=None, glass=(), pla
     for make, what in ((axles, ahead), (mounts, places)):
         nodes, links = make(car, body, what, end(main)); main += nodes
         for at, v in links: struct.pack_into('>i', main, at, v)
-    q, *_, st = bigs[0]; old = car.g if st[3][2] else car.v; tint = bytes(old[st[3][3]:st[3][3] + 3]); skin = car.to(q + 0x14)
+    q, *_, st = bigs[0]; tint = tint_of(car, st, burns); skin = car.to(q + 0x14)
     for T, x, ls in torn: refill(car, main, vram, ls, x, T, whole, V, tint, skin)
     if torn: print(f'  {sub}: hits can tear off {len(gone)} triangles in {len(tears)} parts')
     debris(car, main, vram, whole, V, tint, skin, hold, tears)

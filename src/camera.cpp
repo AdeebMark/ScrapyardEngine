@@ -227,6 +227,7 @@ int on_key(int k)
 
 void tm_camera_test_car(uint32_t body) { s_test_car = body; }      /* cheats.cpp: the vehicle of the player here, for TM_PHOTO_TEST */
 extern "C" void tm_camera_drove(void) { s_drove = GetTickCount64(); }      /* cheats.cpp: a vehicle was moved */
+extern "C" unsigned long long tm_camera_drove_at(void) { return s_drove; }      /* perf_panel.cpp */
 extern "C" void tm_camera_pad(const uint16_t* b) { s_pad = (uint32_t)(b[6] & 255) << 24 | (b[7] & 255) << 16 | (b[4] & 255) << 8 | (b[5] & 255); s_buttons = b[2] | b[3] << 8; }      /* the controller during a replay */
 void tm_online_frame(void);      /* online.cpp */
 void tm_chat_frame(ppu_context* ctx);      /* chat.cpp */
@@ -252,4 +253,5 @@ extern "C" void tm_camera_init(void) { tm_camera_options(getenv("TM_WIDE"), gete
 extern "C" void tm_camera_init(void) {}
 extern "C" int tm_camera_photo(void) { return 0; }
 extern "C" int tm_camera_editor(void) { return 0; }
+extern "C" unsigned long long tm_camera_drove_at(void) { return 0; }
 #endif

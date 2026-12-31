@@ -130,7 +130,7 @@ pages.replays = function () {
   act('replays').then(l => l && draw(l));
   return [head(T.pages.replays, t.sub, btn(t.import, async () => { const l = await act('replay_import'); if (l) { draw(l); toast(t.imported); } }), btn(t.open, () => act('open', 'replays'))),
     card(t.options, toggle(t.save, 'TM_REPLAY_SAVE', true), select(t.keep, 'TM_REPLAY_KEEP', '10', [...[3, 5, 10, 20, 50, 100].map(n => [String(n), String(n)]), ['0', t.all]]),
-      flip(T.graphics.replay, is_on('TM_REPLAY', true), on => set('TM_REPLAY', on ? 1 : 0), btn(T.graphics.films, () => act('open', 'replays'))), row(T.graphics.photo, btn(T.graphics.pictures, () => act('open', 'pictures')))), box];
+      flip(T.graphics.replay, is_on('TM_FILM', false), on => set('TM_FILM', on ? 1 : 0), btn(T.graphics.films, () => act('open', 'replays'))), row(T.graphics.photo, btn(T.graphics.pictures, () => act('open', 'pictures')))), box];
 };
 
 // ---- mods ----

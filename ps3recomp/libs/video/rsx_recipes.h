@@ -175,6 +175,17 @@ static FILE* ld_met_open(const char* mode)
     if (!shader_disk_cache_prepare() || snprintf(path, sizeof path, "%s\\met.rec", g_ld_shader_disk_dir) >= (int)sizeof path) return NULL;
     return fopen(path, mode);
 }
+/* The recipe of the pipeline that is made now. 0: it does not say everything. Made again from it, the description must be the same. */
+static int ld_recipe_whole(ld_recipe* r, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd, const render_state_t* rs)
+{
+    *r = *s_recipe_now;
+    ld_recipe_state_of(&r->s, pd, rs);
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC again; D3D12_INPUT_ELEMENT_DESC il[16]; render_state_t none;
+    ld_recipe_state_to(&r->s, r->v.inputs, &again, il, &none);
+    return !memcmp(&again.BlendState, &pd->BlendState, sizeof again.BlendState) && !memcmp(&again.RasterizerState, &pd->RasterizerState, sizeof again.RasterizerState) &&
+        !memcmp(&again.DepthStencilState, &pd->DepthStencilState, sizeof again.DepthStencilState) && again.InputLayout.NumElements == pd->InputLayout.NumElements &&
+        !memcmp(again.RTVFormats, pd->RTVFormats, sizeof again.RTVFormats) && again.DSVFormat == pd->DSVFormat;
+}
 static void ld_recipe_note(const D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd, const render_state_t* rs)
 {
     if (!s_recipe_now) return;
@@ -183,14 +194,8 @@ static void ld_recipe_note(const D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd, const r
         FILE* f = ld_met_open("rb");
         if (f) { ld_recipe r; while (fread(&r, sizeof r, 1, f) == 1) ld_met_add(ld_recipe_hash(&r, sizeof r)); fclose(f); }
     }
-    ld_recipe r = *s_recipe_now;
-    ld_recipe_state_of(&r.s, pd, rs);
-    /* Only what the recipe says completely: made again from it, the description must be the same. */
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC again; D3D12_INPUT_ELEMENT_DESC il[16]; render_state_t none;
-    ld_recipe_state_to(&r.s, r.v.inputs, &again, il, &none);
-    if (memcmp(&again.BlendState, &pd->BlendState, sizeof again.BlendState) || memcmp(&again.RasterizerState, &pd->RasterizerState, sizeof again.RasterizerState) ||
-        memcmp(&again.DepthStencilState, &pd->DepthStencilState, sizeof again.DepthStencilState) || again.InputLayout.NumElements != pd->InputLayout.NumElements ||
-        memcmp(again.RTVFormats, pd->RTVFormats, sizeof again.RTVFormats) || again.DSVFormat != pd->DSVFormat) {
+    ld_recipe r;
+    if (!ld_recipe_whole(&r, pd, rs)) {
         static u32 n; if (PS3_LOG_FIRST(n, 8)) fprintf(stderr, "[recipe] a pipeline that a recipe cannot say: not noted\n");
         return;
     }

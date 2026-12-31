@@ -157,7 +157,7 @@ extern "C" int tm_world_load(int match)
     finish(); { std::lock_guard<std::mutex> l(s_pad_lock); s_pad_at = 0; if (!(match && (s_state == WAIT || s_state == OPEN))) s_pad.clear(); } s_begun = false; s_t = 0; s_next = 0; s_frame = 0; const bool again = match && (s_state == WAIT || s_state == OPEN);
     for (Driver& d : s_who) { d.dead = d.was = false; d.now = 0; d.told = {}; if (!again) { d.car = d.kind = 0; d.way.clear(); d.way.shrink_to_fit(); } }
     s_go = false; if (again) { s_paused = false; s_speed = 2; s_view = -1; s_free = false; s_cut = true; s_told_at = 0; s_told_speed = 1; s_state = PLAY; fprintf(stderr, "[world] playing: %.1f s, %zu shots, %zu wrecks\n", s_length, s_fired.size(), s_wrecks.size()); return 1; }
-    s_fired.clear(); s_wrecks.clear(); s_from_file = false; s_state = match && !off && !tm_roam_on() ? RECORD : OFF; return 0;
+    s_fired.clear(); s_wrecks.clear(); s_from_file = false; s_state = match && !off && !tm_roam_on() ? RECORD : OFF; if (match) fprintf(stderr, "[world] 3D recording %s\n", s_state == RECORD ? "on" : "off"); return 0;
 }
 /* Before the results page is made: a replay shows the numbers of the match itself. */
 constexpr uint32_t ROWS = 0x015CEB94u, ROW = REPLAY_ROW; uint8_t s_rows[16 * ROW];

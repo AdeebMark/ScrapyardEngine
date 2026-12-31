@@ -119,7 +119,7 @@ PerfPicture perf_panel_draw(const PerfNumbers& n, int level, int screen_h)
     if (full) {
         const int r = cv.w - S(11);
         text(cv, num("%.1f MS", n.ms), r, S(16), S(10), false, true, SOFT);
-        const int w1 = text(cv, num("%.0f", n.low), r, S(28), S(12), true, true, by_rate(n.low) == 2 ? BAD : WHITE);
+        const int w1 = text(cv, n.low > 0 ? num("%.0f", n.low) : std::string("-"), r, S(28), S(12), true, true, n.low > 0 && by_rate(n.low) == 2 ? BAD : WHITE);
         text(cv, "1% LOW", r - w1 - S(4), S(28), S(10), false, true, SOFT);
         /* the last frames: 0 to two and a half times the frame's time */
         const int x0 = pad, x1 = r, y0 = S(37), y1 = S(69), count = (int)n.frames.size(); const float due = 1000.f / want, top = due * 2.5f;
@@ -473,8 +473,13 @@ extern "C" int rsx_live_draw_overlay_set(const void* rgba, uint32_t w, uint32_t 
 extern "C" uint32_t rsx_live_draw_frame_times(float* out, uint32_t most);
 extern "C" int rsx_live_draw_video_memory(uint64_t* used);
 extern "C" void rsx_live_draw_output_size(uint32_t* w, uint32_t* h);
+extern "C" uint32_t rsx_live_draw_frame_count(void);
+extern "C" uint64_t rsx_live_draw_card(void);
+extern "C" double rsx_live_draw_fps_limit(void);
+extern "C" unsigned long long tm_camera_drove_at(void);      /* camera.cpp: when a vehicle was last moved */
 
-/* The card's load by this and every other program, as Windows' task manager shows it: the busiest engine. */
+/* The card's load by this and every other program, as Windows' task manager shows it: its 3D engine. The card that draws the
+ * game; the busiest one only while that is not known. */
 static double gpu_load()
 {
     static PDH_HQUERY q; static PDH_HCOUNTER c; static int state;
@@ -491,7 +496,9 @@ static double gpu_load()
         auto f = std::find_if(cards.begin(), cards.end(), [&](auto& p) { return p.first == at; });
         if (f == cards.end()) cards.push_back({ at, it[i].FmtValue.doubleValue }); else f->second += it[i].FmtValue.doubleValue;
     }
-    double most = 0; for (auto& p : cards) most = std::max(most, p.second);
+    const uint64_t id = rsx_live_draw_card(); wchar_t mine[40]; swprintf(mine, 40, L"luid_0x%08X_0x%08X_", (unsigned)(id >> 32), (unsigned)id); const size_t len = wcslen(mine);
+    double most = 0, own = -1; for (auto& p : cards) { most = std::max(most, p.second); if (id && !_wcsnicmp(p.first.c_str(), mine, len)) own = std::max(own, p.second); }
+    if (own >= 0) most = own;
     return std::min(1., most / 100);
 }
 
@@ -507,38 +514,51 @@ static double cpu_load()
 /* The loads the display shows (it asks once a second, page "everything"): for bench.cpp. Below 0: not known. */
 static std::atomic<double> s_cpu_now{ -1 }, s_gpu_now{ -1 };
 extern "C" void tm_perf_loads(double* cpu, double* gpu) { *cpu = s_cpu_now; *gpu = s_gpu_now; }
-static double card_memory()      /* the largest card, in GB */
+static double card_memory()      /* of the card that draws, in GB; the largest one while that is not known. A card in the processor takes most of its memory from the PC's */
 {
-    IDXGIFactory1* f = nullptr; IDXGIAdapter1* a = nullptr; double most = 0;
+    IDXGIFactory1* f = nullptr; IDXGIAdapter1* a = nullptr; double most = 0, own = 0; const uint64_t id = rsx_live_draw_card();
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void**)&f))) return 0;
-    for (UINT i = 0; f->EnumAdapters1(i, &a) == S_OK; i++) { DXGI_ADAPTER_DESC1 d; if (SUCCEEDED(a->GetDesc1(&d))) most = std::max(most, d.DedicatedVideoMemory / 1073741824.); a->Release(); }
-    f->Release(); return most;
+    for (UINT i = 0; f->EnumAdapters1(i, &a) == S_OK; i++) { DXGI_ADAPTER_DESC1 d; if (SUCCEEDED(a->GetDesc1(&d))) {
+        double gb = d.DedicatedVideoMemory / 1073741824.; if (gb < 1.5) gb += d.SharedSystemMemory / 1073741824.; most = std::max(most, gb);
+        if (id && ((uint64_t)(uint32_t)d.AdapterLuid.HighPart << 32 | d.AdapterLuid.LowPart) == id) own = gb; } a->Release(); }
+    f->Release(); return own > 0 ? own : most;
 }
 
 static volatile int s_corner = -1;      /* 0 top left, 1 top right, 2 bottom left, 3 bottom right */
 extern "C" void tm_perf_panel_corner(const char* c) { s_corner = (c[0] == 'b' ? 2 : 0) + (c[0] && c[1] == 'r' ? 1 : 0); }
+/* The slowest hundredth begins anew with every match: the stops of loading would stay in it for half a minute. */
+static std::atomic<bool> s_loads{ false };
+extern "C" void tm_perf_panel_load(void) { s_loads = true; }      /* hle_extra.cpp: a match is loaded */
 static DWORD WINAPI panel_thread(LPVOID arg)
 {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
     if (s_corner < 0) { const char* c = getenv("RSX_PERF_CORNER"); tm_perf_panel_corner(c ? c : ""); }
-    PerfNumbers n; n.target = (int)(intptr_t)arg; n.cpu = n.gpu = -1; n.vram_all = card_memory();
-    std::vector<float> ms(16384), sorted; ULONGLONG slow = 0; bool failed = false;
+    PerfNumbers n; const int title = (int)(intptr_t)arg; n.cpu = n.gpu = -1; n.vram_all = card_memory();
+    std::vector<float> ms(16384), sorted; ULONGLONG slow = 0, moves = 0; bool failed = false, loads = false; uint32_t from = 0; int asked = 0;
     for (;; Sleep(100)) {
         const int level = rsx_live_draw_overlay_level(); static ULONGLONG drawn; static int was;
-        if (level <= 0) { was = 0; continue; }
         const ULONGLONG now = GetTickCount64();
+        if (s_loads.exchange(false)) { loads = true; moves = 0; }
+        if (loads) {      /* until the vehicles have moved for half a second */
+            if (now - std::min<ULONGLONG>(now, tm_camera_drove_at()) > 300) moves = 0; else if (!moves) moves = now; else if (now - moves > 500) { loads = false; from = rsx_live_draw_frame_count(); }
+        }
+        if (level < 2) asked = 0;
+        if (level <= 0) { was = 0; continue; }
+        if (!asked && level > 1) { asked = 1; cpu_load(); gpu_load(); n.cpu = n.gpu = -1; s_cpu_now = s_gpu_now = -1; slow = now; }      /* both are means since the last question: that was before the display was switched off */
+        const double most = rsx_live_draw_fps_limit(); n.target = most > 0 && most < title ? (int)(most + .5) : title;
         if (level == was && now - drawn < (level > 1 ? 250u : 500u)) continue;
         const uint32_t got = rsx_live_draw_frame_times(ms.data(), (uint32_t)ms.size());
         double sum = 0; uint32_t k = 0; while (k < got && sum < 500) sum += ms[k++];
         n.fps = sum > 0 ? 1000. * k / sum : 0; n.ms = k ? sum / k : 0;
-        /* the slowest hundredth of the last half minute, as a rate */
-        uint32_t m = 0; for (double s = 0; m < got && s < 30000; m++) s += ms[m];
+        /* the slowest hundredth of the last half minute, as a rate; of this match only */
+        const uint32_t may = loads ? 0 : std::min(got, rsx_live_draw_frame_count() - from);
+        uint32_t m = 0; for (double s = 0; m < may && s < 30000; m++) s += ms[m];
         sorted.assign(ms.begin(), ms.begin() + m); std::sort(sorted.begin(), sorted.end(), std::greater<float>());
         const uint32_t worst = std::max(1u, m / 100); double t = 0; for (uint32_t i = 0; i < worst && i < m; i++) t += sorted[i];
-        n.low = t > 0 ? 1000. * worst / t : 0;
+        n.low = m >= 100 && t > 0 ? 1000. * worst / t : 0;
         n.frames.assign(ms.begin(), ms.begin() + std::min(got, 150u));
-        if (level > 1 && now - slow > 1000) {
-            slow = now; n.cpu = cpu_load(); n.gpu = gpu_load(); s_cpu_now = n.cpu; s_gpu_now = n.gpu;
+        if (level > 1 && (now - slow > 1000 || asked == 1)) {
+            if (asked == 1) asked = 2; else { slow = now; n.cpu = cpu_load(); n.gpu = gpu_load(); s_cpu_now = n.cpu; s_gpu_now = n.gpu; }
             uint64_t used = 0; if (rsx_live_draw_video_memory(&used)) n.vram = used / 1073741824.;
             PROCESS_MEMORY_COUNTERS pm = { sizeof pm }; if (GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm)) n.ram = pm.WorkingSetSize / 1073741824.;
             MEMORYSTATUSEX ms_all = { sizeof ms_all }; if (GlobalMemoryStatusEx(&ms_all)) n.ram_all = ms_all.ullTotalPhys / 1073741824.;
@@ -553,4 +573,5 @@ extern "C" void tm_perf_panel_start(int target) { CreateThread(nullptr, 0, panel
 #endif
 #else
 extern "C" void tm_perf_panel_start(int) {}
+extern "C" void tm_perf_panel_load(void) {}
 #endif

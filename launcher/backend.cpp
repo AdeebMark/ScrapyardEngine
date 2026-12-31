@@ -101,12 +101,12 @@ void write_whole(const fs::path& p, const std::string& data)
 /* ---- settings.ini ---------------------------------------------------------------------------------------------------- */
 /* The names the launcher may write. Others in the file stay as they are. */
 static const char* const k_names[] = {
-    "PS3_BORDERLESS", "PS3_WINDOW", "PS3_SCREEN", "LD_GPU", "TM_RENDERER", "RSX_RENDER_SCALE", "RSX_FSR", "RSX_FSR_SHARPNESS", "TM_NO_MLAA", "TM_FPS", "TM_DRAW_DISTANCE", "RSX_VSYNC", "RSX_FPS_LIMIT", "RSX_REFLEX", "RSX_PERF_CORNER",
+    "PS3_BORDERLESS", "PS3_WINDOW", "PS3_SCREEN", "LD_GPU", "TM_RENDERER", "RSX_RENDER_SCALE", "RSX_FSR", "RSX_FSR_SHARPNESS", "TM_NO_MLAA", "TM_FPS", "TM_DRAW_DISTANCE", "TM_PS3_BLUR", "RSX_VSYNC", "RSX_FPS_LIMIT", "RSX_REFLEX", "RSX_PERF_CORNER",
     "PAD_KEYS", "PAD_BUTTONS", "PAD_PLAYERS", "PAD_VIBRATION", "PAD_DEADZONE_LEFT", "PAD_DEADZONE_RIGHT", "PAD_SENS_RIGHT", "PAD_INVERT_RIGHT_Y",
     "PAD_LIGHT_BAR", "PAD_DASH", "TM_VOICE", "TM_VOICE_KEY", "TM_VOICE_VOLUME", "TM_CHAT_KEY", "TM_PAD_STYLE", "TM_MENU_MOUSE", "TM_HIGH_PERF", "TM_JQ_WORKERS", "TM_JQ_EXTRA", "TM_SOUND_CORE", "RSX_SHOW_FPS", "TM_TROPHY_NOTE",
     "TM_SKIP_INTRO", "TM_UNLOCK_ALL", "TM_DLC", "TM_EXTRAS_OFF", "TM_ARENA", "TM_MOOD", "TM_HD", "TM_DLSS", "TM_UPSCALER", "TM_UPSCALE", "TM_HDR", "TM_HDR_WHITE", "TM_HDR_HIGHLIGHTS", "TM_GAME_MENU", "TM_MENU_OPACITY", "TM_MENU_SIZE", "TM_MENU_FULL", "TM_LAUNCHER_MOTION", "TM_LAUNCHER_LANG", "TM_UPDATE_CHECK", "TM_MODS", "TM_CHEATS", "TM_WIDE", "TM_FOV",
     "TM_HUD", "TM_HUD_MAP", "TM_HUD_HEALTH", "TM_HUD_WEAPONS", "TM_HUD_SCORES", "TM_HUD_AIM", "TM_HUD_NAMES", "TM_HUD_MESSAGES", "TM_HUD_BUTTONS", "TM_HUD_SIZE", "TM_HUD_ALPHA", "TM_HUD_EDGE", "TM_HUD_RADAR", "TM_SOUND_MUSIC", "TM_SOUND_EFFECTS", "TM_SOUND_VOICES", "TM_SOUND_FORMAT", "TM_SUBTITLES", "TM_CROSSHAIR", "TM_CROSSHAIR_SIZE",
-    "TM_REPLAY", "TM_REPLAY_SAVE", "TM_REPLAY_KEEP",
+    "TM_REPLAY", "TM_FILM", "TM_REPLAY_SAVE", "TM_REPLAY_KEEP",
     "PS3_NP_ONLINE_ID", "TM_ONLINE", "TM_ONLINE_SERVER", "TM_ONLINE_LINKS" };
 static bool known(const std::string& n) { return std::any_of(std::begin(k_names), std::end(k_names), [&](const char* k) { return n == k; }); }
 
@@ -311,7 +311,7 @@ std::string play() { return start(L""); }
 /* The benchmark: these stand before the player's settings for this one start. The file is not touched, so nothing has to be put back. */
 std::string play_bench(const fs::path& out)
 {
-    return start(L"", L"", L"", { { L"TM_BENCH", out.wstring() }, { L"TM_FPS", L"0" }, { L"RSX_FPS_LIMIT", L"0" }, { L"RSX_VSYNC", L"off" }, { L"RSX_SHOW_FPS", L"2" }, { L"TM_REPLAY", L"0" }, { L"TM_REPLAY_SAVE", L"0" }, { L"TM_RECORDS", L"0" }, { L"TM_GAME_MENU", L"0" }, { L"TM_SKIP_INTRO", L"1" },
+    return start(L"", L"", L"", { { L"TM_BENCH", out.wstring() }, { L"TM_FPS", L"0" }, { L"RSX_FPS_LIMIT", L"0" }, { L"RSX_VSYNC", L"off" }, { L"RSX_SHOW_FPS", L"2" }, { L"TM_REPLAY", L"0" }, { L"TM_FILM", L"0" }, { L"TM_REPLAY_SAVE", L"0" }, { L"TM_RECORDS", L"0" }, { L"TM_GAME_MENU", L"0" }, { L"TM_SKIP_INTRO", L"1" },
         { L"TM_ONLINE", L"0" }, { L"PS3_NET_LAN", L"" }, { L"TM_CHEATS", L"" }, { L"TM_ARENA", L"" }, { L"TM_MODS", L"" }, { L"TM_MOOD", L"" } });
 }
 

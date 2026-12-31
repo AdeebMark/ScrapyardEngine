@@ -25,9 +25,9 @@ namespace {
 struct Setting { const char* name; const char* group; const char* def; const char* allowed; bool here = false; };
 const Setting k_list[] = {
     { "PS3_BORDERLESS", "graphics", "1", "b" }, { "PS3_WINDOW", "graphics", "1280x720", "w" }, { "TM_FPS", "graphics", "0", "i:0:1000" }, { "RSX_VSYNC", "graphics", "off", "l:off|on|half|vrr" }, { "RSX_REFLEX", "graphics", "0", "l:0|1|2" },
-    { "RSX_RENDER_SCALE", "graphics", "1", "l:1|2|3" }, { "RSX_FSR", "graphics", "1", "b" }, { "RSX_FSR_SHARPNESS", "graphics", "0.2", "n:0:2" }, { "TM_NO_MLAA", "graphics", "0", "b" }, { "TM_DRAW_DISTANCE", "graphics", "2", "n:1:8" },
+    { "RSX_RENDER_SCALE", "graphics", "1", "l:1|2|3" }, { "RSX_FSR", "graphics", "1", "b" }, { "RSX_FSR_SHARPNESS", "graphics", "0.2", "n:0:2" }, { "TM_NO_MLAA", "graphics", "0", "b" }, { "TM_DRAW_DISTANCE", "graphics", "2", "n:1:8" }, { "TM_PS3_BLUR", "graphics", "0", "b" },
     { "TM_UPSCALER", "graphics", "off", "l:off|dlss|fsr|xess" }, { "TM_UPSCALE", "graphics", "native", "l:native|quality|performance" }, { "TM_HD", "graphics", "0", "b" }, { "TM_WIDE", "graphics", "off", "l:off|auto|21:9|32:9" }, { "TM_FOV", "graphics", "100", "i:60:160" },
-    { "TM_HDR", "graphics", "auto", "l:off|auto" }, { "TM_HDR_WHITE", "graphics", "200", "i:80:500" }, { "TM_HDR_HIGHLIGHTS", "graphics", "100", "i:0:200" }, { "TM_REPLAY", "graphics", "1", "b" }, { "TM_MOOD", "graphics", "", "l:Night|Sunset|Thick fog|Winter morning|Blood moon|Toxic|random" },
+    { "TM_HDR", "graphics", "auto", "l:off|auto" }, { "TM_HDR_WHITE", "graphics", "200", "i:80:500" }, { "TM_HDR_HIGHLIGHTS", "graphics", "100", "i:0:200" }, { "TM_FILM", "graphics", "0", "b" }, { "TM_MOOD", "graphics", "", "l:Night|Sunset|Thick fog|Winter morning|Blood moon|Toxic|random" },
     { "PAD_KEYS", "controls", "", "k" }, { "PAD_BUTTONS", "controls", "", "p" }, { "PAD_PLAYERS", "controls", "shared", "l:shared|keyboard1|keyboard2" }, { "PAD_VIBRATION", "controls", "100", "i:0:200" }, { "PAD_DEADZONE_LEFT", "controls", "0", "l:0|5|10|15|20|25|30|fine" }, { "PAD_DEADZONE_RIGHT", "controls", "0", "l:0|5|10|15|20|25|30|fine" },
     { "PAD_SENS_RIGHT", "controls", "100", "i:10:400" }, { "PAD_INVERT_RIGHT_Y", "controls", "0", "b" }, { "PAD_LIGHT_BAR", "controls", "1", "b" }, { "PAD_DASH", "controls", "1", "b" }, { "TM_PAD_STYLE", "controls", "auto", "l:auto|ps|xbox" }, { "TM_MENU_MOUSE", "controls", "1", "b" },
     { "TM_HUD", "hud", "1", "b" }, { "TM_HUD_MAP", "hud", "1", "b" }, { "TM_HUD_HEALTH", "hud", "1", "b" }, { "TM_HUD_WEAPONS", "hud", "1", "b" }, { "TM_HUD_SCORES", "hud", "1", "b" }, { "TM_HUD_AIM", "hud", "1", "b" }, { "TM_HUD_NAMES", "hud", "1", "b" }, { "TM_HUD_MESSAGES", "hud", "1", "b" }, { "TM_HUD_BUTTONS", "hud", "1", "b" },
@@ -94,6 +94,7 @@ Profile read(const std::string& all)
     const auto l = parts(whole.substr(5, end - 5), ";"); Profile p; p.name = plain_name(unpacked(l[0])); for (auto& s : k_list) p.v[s.name] = s.here ? "~" : s.def; std::set<std::string> seen;
     for (size_t i = 1; i < l.size(); i++) {
         const size_t q = l[i].find('='); const std::string n = l[i].substr(0, q); if (q == std::string::npos || n.empty() || n.size() > 32 || !seen.insert(n).second || seen.size() > 200) throw Error("That code is damaged, or a part of it is missing.");
+        if (n == "TM_REPLAY") continue;      /* up to 0.3.0 the switch of the films: TM_FILM now, off for everybody until switched on again */
         const Setting* s = setting(n); const std::string raw = l[i].substr(q + 1), v = raw == "~" ? raw : unpacked(raw); if (!s) throw Error("This profile holds something that is not a setting to share (" + plain_name(n) + "). Nothing was changed. Is this launcher the newest one?");
         if (v != "~" && !allowed(*s, v)) throw Error("This profile holds a value that is not possible (" + n + "). Nothing was changed."); p.v[n] = v; }
     return p;

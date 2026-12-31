@@ -100,7 +100,7 @@ bool Device::start(const LUID* want, std::string& why)
     f.shaderImageGatherExtended = hf.shaderImageGatherExtended; f.depthBiasClamp = hf.depthBiasClamp; f.imageCubeArray = hf.imageCubeArray; f.fillModeNonSolid = hf.fillModeNonSolid; f.vertexPipelineStoresAndAtomics = hf.vertexPipelineStoresAndAtomics;
     on.f13.dynamicRendering = on.f13.synchronization2 = on.f13.maintenance4 = VK_TRUE; on.f13.robustImageAccess = have.f13.robustImageAccess; on.f13.shaderDemoteToHelperInvocation = have.f13.shaderDemoteToHelperInvocation;
     on.f12.timelineSemaphore = on.f12.hostQueryReset = VK_TRUE; on.f12.scalarBlockLayout = have.f12.scalarBlockLayout; on.f12.uniformBufferStandardLayout = have.f12.uniformBufferStandardLayout; on.f12.samplerMirrorClampToEdge = have.f12.samplerMirrorClampToEdge;
-    bounds = hf.depthBounds;
+    f.occlusionQueryPrecise = hf.occlusionQueryPrecise; counts = hf.occlusionQueryPrecise; bounds = hf.depthBounds;
     /* For the makers' upscalers and Reflex (vk12_upscale.cpp, vk12_swap.cpp): what each asks for, where the card has it. Without it that one says so, nothing else changes. */
     f.shaderInt16 = hf.shaderInt16; f.shaderInt64 = hf.shaderInt64; on.f11.storageBuffer16BitAccess = have.f11.storageBuffer16BitAccess; on.f11.uniformAndStorageBuffer16BitAccess = have.f11.uniformAndStorageBuffer16BitAccess;
 #define SAME(v, n) on.v.n = have.v.n;
@@ -436,7 +436,7 @@ HRESULT STDMETHODCALLTYPE Device::CheckFeatureSupport(D3D12_FEATURE f, void* p, 
 }
 HRESULT STDMETHODCALLTYPE Device::CreateQueryHeap(const D3D12_QUERY_HEAP_DESC* q, REFIID, void** out)
 {
-    *out = nullptr; if (q->Type != D3D12_QUERY_HEAP_TYPE_TIMESTAMP) return E_NOTIMPL; QueryHeap* o = new QueryHeap(this); VkQueryPoolCreateInfo ci{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO }; ci.queryType = VK_QUERY_TYPE_TIMESTAMP; ci.queryCount = q->Count;
+    *out = nullptr; const bool pixels = q->Type == D3D12_QUERY_HEAP_TYPE_OCCLUSION; if (!pixels && q->Type != D3D12_QUERY_HEAP_TYPE_TIMESTAMP) return E_NOTIMPL; if (pixels && !counts) return E_NOTIMPL; QueryHeap* o = new QueryHeap(this); o->precise = pixels; VkQueryPoolCreateInfo ci{ VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO }; ci.queryType = pixels ? VK_QUERY_TYPE_OCCLUSION : VK_QUERY_TYPE_TIMESTAMP; ci.queryCount = q->Count;
     if (ok(vk.CreateQueryPool(d, &ci, nullptr, &o->pool), "vkCreateQueryPool")) { o->Release(); return E_FAIL; } vk.ResetQueryPool(d, o->pool, 0, q->Count); *out = o; return S_OK;
 }
 } // namespace vk12

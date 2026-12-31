@@ -9,6 +9,7 @@
 extern "C" {
 #endif
 int tm_fps_mode(void);                  /* TM_FPS: 30, 60, or 0 = no limit (or one that the renderer holds, RSX_FPS_LIMIT) */
+void tm_rate_frame(void);               /* 0x4DF08C: the frame's length is known and about to be used: evened out */
 void tm_rate_clock(void);               /* after the title's frame clock has run */
 double tm_rate_moment(double when, uint32_t at);  /* "may shoot again at", about to be stored at `at`: a whole number of 1/30 s from now */
 double tm_rate_pause(double seconds, uint32_t at);/* the same for a pause that is counted down frame by frame */
@@ -19,6 +20,8 @@ uint64_t tm_rate_count(uint64_t v, int by); /* a whole number that was just chan
 void tm_rate_way(void* vr);              /* a vector register: a way for each frame, made this frame's part of it */
 void tm_rate_push(void* share, void* push);     /* speed = share * speed + push, worked out once a frame */
 void tm_rate_vshare(void* vr);           /* the same for a share that all four parts of a vector register hold */
+double tm_rate_follow(double share);     /* a share of the way to a moving car: for the step the physics took in this frame */
+void tm_rate_vfollow(void* vr);          /* the same in all four parts of a vector register */
 struct ppu_context;
 void tm_rate_ground(struct ppu_context* ctx); /* 0x8E218: a car near the ground loses speed away from it */
 unsigned long long tm_rate_fall(unsigned long long less); /* how much weaker the vibration gets in this frame */
@@ -34,7 +37,7 @@ double tm_rate_wander(double factor);    /* a value is multiplied by a random fa
 uint64_t tm_rate_script(uint64_t sum, uint64_t vm, uint64_t sp); /* 0x3552CC: an addition in a script of the game; its counters of pictures go on once in 1/30 s */
 void tm_rate_rise(struct ppu_context* ctx); /* 0x13BCA0: a damage number goes up by 4 once in 1/30 s; where it is drawn in between */
 double tm_rate_real(double seconds);     /* the physics: this frame's real length ... */
-double tm_rate_even(double seconds);     /* ... and the step it takes: evened out, but in sum the real time */
+double tm_rate_even(double seconds);     /* ... and the step it takes: just that, not smoothed by the title */
 #ifdef __cplusplus
 }
 #endif

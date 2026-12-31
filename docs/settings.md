@@ -24,7 +24,7 @@
 | `TM_RENDERER` | `directx`, on Linux `vulkan` | `vulkan` = the picture is drawn with Vulkan 1.3 instead of Direct3D 12 ([vulkan.md](vulkan.md)). From the next start. Without a card that can, DirectX is used and the log and F1 say why. |
 | `VK12_CHECK` | off | Vulkan, for tests: `1` = Khronos' validation layer looks at every call, `2` = also at the synchronisation. Needs the Vulkan SDK (`VK_ADD_LAYER_PATH`). `VK12_DUMP=<folder>` writes every shader's text and its SPIR-V. |
 | `LD_GPU` | fastest | Part of a graphics card's name (`4060`, `Radeon`) to use that card. |
-| `RSX_SHOW_FPS` | off | The performance display. `1` = frames a second; `2` = also the slowest 1 %, a graph of the last frames, processor, graphics card and memory. `F10` goes through off, 1 and 2 while playing. |
+| `RSX_SHOW_FPS` | off | The performance display. `1` = frames a second; `2` = also the slowest 1 % (of the last half minute, without the loading before a match), a graph of the last frames, processor, graphics card and memory. `F10` goes through off, 1 and 2 while playing. |
 | `RSX_PERF_CORNER` | `tl` | Its corner: `tl`, `tr`, `bl` or `br`. |
 | `RSX_VSYNC` | `off` | `off` = a frame is shown as soon as it is ready, whole pictures only. `on` = with the screen's step. `half` = with every second step. `vrr` = the screen follows the game (G-Sync, FreeSync); a screen without it shows torn pictures. |
 | `RSX_FPS_LIMIT` | off | At most this many frames a second (20 or more), on top of `TM_FPS`; `TM_FPS` alone is enough. With `vrr` the game stays a little under the screen's rate by itself, so that no picture comes before the screen is ready: 59 at 60 Hz, 137 at 144, 222 at 240. |
@@ -42,6 +42,7 @@
 | `PAD_TOUCH` | off | `select` = pressing the touch pad is SELECT. |
 | `PAD_TWINS` | `1` | One controller that Windows shows twice (Steam, DS4Windows) plays once. `0` = off. |
 | `RSX_FSR_SHARPNESS` | `0.2` | FSR sharpening: `0` = strongest, `2` = soft. |
+| `RSX_ZPASS` | on | The graphics card counts how much of the sun or a lamp can be seen, and its lens flare is as strong as that, as on the PS3. `0` = always fully seen: white discs, through mountains too. `RSX_ZPASS_LOG=1` writes the counts to the log. |
 | `TM_ARENA` | off | Name of an arena made in the launcher (Arena): `arenas\<name>.arena` beside the exe. Light, sky and rules of a map; for challenge matches, never in the story (since 2026-12-27). Also moved objects, pick-ups and start places of one map (`docs/my-arena.md`). `TM_TUNE_LIST=<file>` writes all the numbers that can be changed into a file, each with its address. |
 | `TM_ARENA_LIST` | on | The player's designs of one map stand in the game's own MAP SELECT (challenge, one player), each under its name, after the map they belong to. The design of `TM_ARENA` comes first, then the map as it is, then the others by name. `=0`: only `TM_ARENA`. `drive_match.py` sets 0. |
 | `TM_MOOD` | off | Time of day and weather for every match: `Night`, `Sunset`, `Thick fog`, `Winter morning`, `Blood moon`, `Toxic`, or `random` (another one each match). A design with a look of its own comes first |
@@ -57,7 +58,8 @@
 | `TM_CROSSHAIR_TEST` | off | `1` = draws both, ours over the game's own, to compare their places. |
 | `F2` (key) | | Hides and shows the HUD of a match, until the game ends. |
 | `TM_RECORDS` | on | Won story events are kept in `records.txt` beside the exe, and the place among them is shown on the results screen where the online rank was. Challenge matches of one player are kept there too: map, won or lost, kills, deaths, time. The launcher's Saves page shows both. `0` = off. |
-| `TM_REPLAY` | on | Every match is filmed, picture and sound, into `replays\last.mp4` beside the exe (H.264, 60 pictures a second, at most 1080 rows; needs an encoder in the graphics card or Windows). The next match takes its place. `0` = off. A challenge match of one player is also recorded for the 3D replay: F3 (triangle on a controller) on the results screen starts the same match again with the same vehicles and plays the recording in it. While it runs: Space pause, C / V next / previous vehicle, F free camera (W A S D, Q E, mouse), 1 / 2 slower / faster (0.25 to 4 times), Esc end; controller: cross, R1 / L1, triangle, left / right, circle. |
+| `TM_FILM` | off | `1` = every match is filmed, picture and sound, into `replays\last.mp4` beside the exe (H.264, 60 pictures a second, at most 1080 rows; needs an encoder in the graphics card or Windows); F4 on the results screen plays it. The next match takes its place. Costs up to a quarter of the frames (measured: 84 to 62 at 1440p on an RTX 4060 Ti). Until 2026-12-31 it was on with `TM_REPLAY`. |
+| `TM_REPLAY` | on | A challenge match of one player is recorded for the 3D replay: F3 (triangle on a controller) on the results screen starts the same match again with the same vehicles and plays the recording in it. While it runs: Space pause, C / V next / previous vehicle, F free camera (W A S D, Q E, mouse), 1 / 2 slower / faster (0.25 to 4 times), Esc end; controller: cross, R1 / L1, triangle, left / right, circle. `0` = off, but only from the environment: in `settings.ini` it is passed over, because up to 0.3.0 it was the switch of the films there. |
 | `TM_REPLAY_SAVE` | on | Keeps every recorded challenge match as a file of its own, `replays\matches\<time> <map> <result>.syreplay` (~0.6 MB a minute with 7 vehicles; format: `src/replay_file.cpp`). It holds movements, shots and choices, nothing of the game and no names. `0` = off; F3 still works until the next match. |
 | `TM_TROPHY_NOTE` | 1 | The message in the game when a trophy is unlocked: `1` with a sound, `2` without, `0` none. F1, page GAME, and the launcher's page Trophies. The set comes from your own `PS3_GAME\TROPDIR`, what is unlocked stands in `gamedata\trophies`. None is given with cheats, with a mod that changes numbers, by the rules of an arena design, or in a replay. |
 | `TM_TEST_TROPHY` | off | For tests: `<id>[,<id>..]` are unlocked 20 s after the start. Only with `PS3_GAMEDATA_ROOT` set to a copy. |
@@ -117,6 +119,7 @@
 | `TM_JQ_PRIO` | `1` | The jobs the game's main thread waits for go first (about 2% shorter frames in a fight). `0` = plain order; `ab` = both in turn, with the frame times in the log. |
 | `TM_JQ_WAKE1` | `1` | A pushed job wakes one worker thread, which wakes the next one if there is more to do. `0` = every push wakes all of them; `ab` = both in turn. |
 | `TM_JQ_SYNC_NB` | `1` | The game's main thread goes on while its jobs reach a sync point instead of waiting there. `0` = wait; `ab` = both in turn. |
+| `TM_SWEEP` | `1` | Boxes come into the physics with our own faster code, same result (`src/sweep.cpp`). `0` = the title's way; `check` = both for every box, compared, with a count in the log. |
 | `TM_NOSLEEP` | on | Leaves out two short sleeps of the game's main thread. `0` = off; `ab` = both in turn. |
 | `TM_SOUND_CORE` | on with 4+ cores | One processor core only for the sound mix; the SPU job threads use the others. `0` = off. |
 | `TM_TIMER_KEEP` | on | Keeps the 1 ms timer when the window is covered or minimized. `0` = Windows decides (loading can take four times as long). |
@@ -139,12 +142,13 @@
 | `TM_GPU_POSTFX` | on | The picture effects (occlusion, motion blur, bloom, colours) run on the graphics card. `0` = as the game does it, on the processor (much slower). |
 | `LD_POSTFX_DIRECT` | on | Keeps the picture's layers on the card for those effects. `0` = through main memory (a little slower). |
 | `LD_SMOOTH_BLUR` | on | Motion blur with up to four times the samples in fast turns, so edges no longer show as copies. `0` = the title's own 8 samples, as on the PS3. |
+| `TM_PS3_BLUR` | 0 | `1` = motion blur as long as on the PS3 at every frame rate. The title smears along the way of one frame, so at 60 fps it is half as long. F1 (PICTURE) and the launcher (Graphics) have it. Only with `TM_GPU_POSTFX`. |
 | `TM_DRAW_DISTANCE` | 2 | How much further away trees, poles, houses and the like stay visible (European version only). `1` = as on the PS3, where many appear suddenly in front of the car; up to `8`, which draws more. |
 | `LD_DRAW_MEMO` | on | The drawing thread keeps what it worked out for a draw until something changes. `0` = work everything out again for every draw (slower). |
 | `TM_OVERSCAN` | `0` | `1` brings back the black border the game leaves around the picture for old TVs. Without it there is none, whatever the save says; the option for it in the game's DISPLAY page is switched off, like the brightness. |
 | `TM_FPS` | no limit | Unset or `0` = as many frames as this PC can draw (European version only). `30` = the game's own pacing, as on the PS3; `60` = its own pacing at 60; any other number = at most that many. The game runs at the same speed with all of them. The US build always runs at 30. |
 | `TM_CATCHUP` | on | With `TM_FPS=60`: a frame that came late is made up for by the next one. `0` = off. |
-| `TM_RATE_FIX` | on | At any rate but 30: weapons fire as often, jumps go as high, the shield lasts as long, the dash goes as far, and the menus, vehicle select and smoothed movements (the camera too) take as long as at 30 (`tools/rate_places_uk.txt`, and `tools/rate_places_calypso_uk.txt` after Simon SAR and Calypso). At every rate, 30 too: the steps of the physics add up to the real time when frames are uneven. `0` = off. |
+| `TM_RATE_FIX` | on | At any rate but 30: weapons fire as often, jumps go as high, the shield lasts as long, the dash goes as far, and the menus, vehicle select and smoothed movements (the camera too) take as long as at 30 (`tools/rate_places_uk.txt`, and `tools/rate_places_calypso_uk.txt` after Simon SAR and Calypso). At every rate, 30 too: uneven frames are evened out for everything that moves (vehicles, shots, helicopter, effects, cameras), and the sum stays the real time. `0` = off. |
 | `TM_RATE_CAL` | on | `0` = without the places of `tools/rate_places_calypso_uk.txt`, to compare; ours stay. Not in LAN mode. |
 | `TM_PACE` | on | Releases each frame when its time is up instead of at the next late vblank. `0` = off. |
 | `GCM_PRESENT_SNAPSHOT` | on | Shows every frame the game finishes. `0` = only when the renderer has caught up (drops frames in heavy fights). Needs `GCM_SEMA_ACQUIRE=1`. |
@@ -170,6 +174,7 @@
 | `TM_PREPARE` | off | `1` = make every known shader now, without a window, and end (the launcher's Prepare button). `check` = only say whether that is needed. |
 | `TM_SHADER_LIST` | (inside the exe) | Another list of shaders to prepare, see `tools/shader_list.py`. |
 | `LD_SHADER_PRELOAD` | on | Reads the saved shaders into memory at the start instead of during play. `0` = off. |
+| `LD_READY` | on | Makes the pipelines met in earlier sessions again in the background as soon as the title draws, so that a match finds them ready (`ready.rec` in the shader folder, for one build of the game). `0` = off. |
 | `LD_SRGB` | on | Gamma conversion on texture reads and target writes, as the PS3 GPU does. `0` = wrong colours and no cast shadows. |
 | `LD_POLY_OFFSET` | on | Depth offset the game asks for in its shadow maps. `0` = off. |
 | `LD_LINES` | on | Draws lines and points (loading clock, sparks, tracers). `0` = left out. |

@@ -295,6 +295,7 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/our_cars.cpp"      # vehicles of our own
         "${CMAKE_CURRENT_SOURCE_DIR}/src/our_weapons.cpp"   # and their weapons
         "${CMAKE_CURRENT_SOURCE_DIR}/src/our_sounds.cpp"    # and what these say
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/sweep.cpp"         # many things come into the physics at once
         "${CMAKE_CURRENT_SOURCE_DIR}/src/bench.cpp"         # the benchmark: three recorded matches, measured
         "${CMAKE_CURRENT_SOURCE_DIR}/src/trophies.cpp"      # the title's trophies: message, who gets none
         "${CMAKE_CURRENT_SOURCE_DIR}/src/perf_panel.cpp"    # the performance display (F10)

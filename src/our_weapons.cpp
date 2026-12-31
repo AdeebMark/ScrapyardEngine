@@ -286,10 +286,11 @@ bool man(Flying& f, uint32_t shot)
         for (int k = 0; k < 3; k++) wf(shot + 0x100 + 4 * k, from[k]); wf(shot + 0x110, 0); wf(shot + 0x114, 110); wf(shot + 0x118, 0); wf(shot + 0x180, std::asin(std::clamp(d[2] / len, -1.f, 1.f))); wf(shot + 0x188, std::atan2(d[0], d[1])); }
     f.seen = now(); return true;
 }
-/* The numbers of Vermin's rocket while a man is made: no smoke, no glare. */
+/* The numbers of a kind while a man is made: no smoke, no glare, no light. A rocket's light flies in its middle; in a man's middle it shone on
+ * everything but him: he was a black figure in a white pool (owner's match, 2026-12-31). */
 int plain(uint32_t kind, Paint* old)
 {
-    const uint32_t row = KINDS + KIND * kind; const Paint want[] = { { row + 0x110, 0xFFFFFFFFu }, { row + 0x114, 0xFFFFFFFFu }, { row + 0x178, 0 }, { row + 0x17C, 0 } }; int n = 0; for (const Paint& w : want) { old[n++] = { w.at, vm_read32(w.at) }; vm_write32(w.at, w.was); } return n;
+    const uint32_t row = KINDS + KIND * kind; const Paint want[PAINTS] = { { row + 0x110, 0xFFFFFFFFu }, { row + 0x114, 0xFFFFFFFFu }, { row + 0x178, 0 }, { row + 0x17C, 0 }, { row + 0x1E0, vm_read32(row + 0x1E0) & 0xFFFF0000u }, { row + 0x1E4, vm_read32(row + 0x1E4) & 0x00FFFFFFu } }; int n = 0; for (const Paint& w : want) { old[n++] = { w.at, vm_read32(w.at) }; vm_write32(w.at, w.was); } return n;
 }
 /* While the weapon is ready and nobody hangs there, the next one comes up; after a shot a moment later. */
 double s_free[16];
@@ -298,7 +299,7 @@ void waits(ppu_context* ctx, uint32_t car, uint32_t place)
     const double t = now(); if (t < s_free[place] && s_free[place] < t + 5) return; const uint32_t w = vm_read32(car + 0x188), who = vm_read32(car + 0x4218); if (!alive(car) || !there(w) || !there(who) || (int32_t)vm_read32(w + 0x11C) < 1) return;
     for (const Flying& f : s_fly) if (f.car == car && f.man == WAITS) return;
     const uint32_t scene = model_of(car); if (!scene) { s_free[place] = t + 1; return; }
-    arc_kinds(); float at[3]; of_car(car, TIP, at); const float down[3] = { at[0], at[1], at[2] - 900 }; const int player = (int)(vm_read32(who + 0x950C) & 15); int slot; if (!fire_small(ctx, ARC, car, player, 0, down, 0, 0, 0, &slot)) { s_free[place] = t + .5; return; }
+    arc_kinds(); float at[3]; of_car(car, TIP, at); const float down[3] = { at[0], at[1], at[2] - 900 }; const int player = (int)(vm_read32(who + 0x950C) & 15); int slot; Paint old[PAINTS]; const int painted = plain(ARC, old); const bool made = fire_small(ctx, ARC, car, player, 0, down, 0, 0, 0, &slot); for (int i = 0; i < painted; i++) vm_write32(old[i].at, old[i].was); if (!made) { s_free[place] = t + .5; return; }
     const uint32_t shot = SHOTS + EACH * slot; keep(slot, car, 0, player, false); Flying& f = s_fly[slot]; f.man = WAITS; f.born = t; f.scene = scene; dress(shot, scene, .05f); man(f, shot); if (s_log) { fprintf(s_log, "%.3f a man waits on %08X, shot %d\n", t, car, slot); fflush(s_log); }
 }
 void gone(uint32_t car)      /* the one that hung there has been thrown */

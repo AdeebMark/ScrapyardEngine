@@ -38,7 +38,7 @@ Wherever permission is given, this notice and the name Scrapyard Engine stay wit
 - **The quick triangle test of the geometry job:** `src/compat/spu_edge.h`
 - **Draw distance, detailed textures, high performance mode:** `src/draw_distance.cpp`, `src/tex_pages.cpp`, `src/high_perf.cpp`
 - **The decoder for the films' sound:** `src/ac3_dec.*`
-- **Post-processing on the graphics card, and more of the renderer:** in ps3recomp (`docs/ps3recomp-uk-menu.patch`) `rsx_postfx_hlsl.h`, `rsx_live_hud.h`, `rsx_live_memo.h`, `rsx_geom_store.h`, `rsx_prepare.h`, `rsx_hdr.h`, `rsx_tape.h`, `rsx_recipes.h` (what a pipeline is made from), `rsx_present_modes.h` (V-Sync and the frame limiter), `rsx_late_depth.h`, `rsx_reflex.h` (without the structures in it that are NVIDIA's, whose notice stays there)
+- **Post-processing on the graphics card, and more of the renderer:** in ps3recomp (`docs/ps3recomp-uk-menu.patch`) `rsx_postfx_hlsl.h`, `rsx_live_hud.h`, `rsx_live_memo.h`, `rsx_geom_store.h`, `rsx_prepare.h`, `rsx_hdr.h`, `rsx_tape.h`, `rsx_recipes.h` (what a pipeline is made from), `rsx_ready.h`, `rsx_present_modes.h` (V-Sync and the frame limiter), `rsx_late_depth.h`, `rsx_zpass.h` (lens flares: how much of a light is seen), `rsx_reflex.h` (without the structures in it that are NVIDIA's, whose notice stays there)
 - **DLSS, FSR and XeSS in the game** (the libraries and their headers keep their makers' licences): in ps3recomp (`docs/ps3recomp-uk-menu.patch`) `rsx_upscale*.h`, `rsx_upscale*.cpp`, `rsx_live_ups.h`, `rsx_moves.*` (how far everything in a picture has moved since the last one)
 - **HD textures, made and shown:** `tools/hd/*` (what it fetches keeps its own licence), `src/disc_archive.h`; in ps3recomp `rsx_hd.h`
 - **The start on Linux:** `tools/linux/*`, `tools/kit_sitecustomize.py`, `launcher/own_bar.h`, `launcher/own_zip.h` (Wine, DXVK, vkd3d-proton and WebView2, which it fetches from their makers, keep their own licences)
@@ -54,6 +54,7 @@ Wherever permission is given, this notice and the name Scrapyard Engine stay wit
 - **The keyboard for the game's text fields:** `src/text_entry.cpp`
 - **Voice and text chat:** `src/voice.*` (the Opus library it uses keeps its own licence, `docs/licenses/Opus.txt`), `src/chat.cpp`
 - **The trophies:** `src/trophies.cpp`, `src/trophy_set.h`, `src/ranked.cpp`
+- **Work of the title done faster, with the same result:** `src/sweep.cpp`
 - **The benchmark and its recordings:** `src/bench.*`, `data/bench/*`
 - **The HUD options:** `src/hud.cpp`, `src/hud.h`, `src/hud_parts.h`
 - **Driving the game through its pages for tests:** `tools/dev/drive_steps.py`, `tools/dev/wheel_check.py`

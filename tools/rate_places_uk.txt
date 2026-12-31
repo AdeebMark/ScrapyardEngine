@@ -230,26 +230,28 @@
 527D58 keep f2 the bots: 0.99 of a value
 # The cameras (CarCamera.cpp, HeliCamera.cpp): tools/dev/rate_vector.py, measured with tools/dev/rate_camera.py. Before,
 # it was higher above a jumping car (3.9 at 30, 5.8 at 60, 6.4 without a limit) and followed a turn sooner. Constant shares of 1 are left out.
-076F4C vshare v5 behind a car, up and down
-076F78 share f1 the same, the other parts
-0772A4 vshare v3 where it looks
-0772BC share f1 the other way to 076F98
-078018 vshare v3 the chase camera: where it looks
-07814C vshare v7 its place, up and down
-07816C share f1 its place, the other parts
-078480 share f1 the other way to 07818C
-079114 vshare v2 another camera
-07A748 vshare v4 another camera
-07A780 vshare v4 another camera
-07AED8 vshare v3 another camera
-07C0BC vshare v4 another camera
-07C0F4 vshare v4 another camera
-07C89C vshare v2 another camera
+076F4C vfollow v5 behind a car, up and down
+076F78 follow f1 the same, the other parts
+0772A4 vfollow v3 where it looks
+0772BC follow f1 the other way to 076F98
+078018 vfollow v3 the chase camera: where it looks
+07814C vfollow v7 its place, up and down
+07816C follow f1 its place, the other parts
+078480 follow f1 the other way to 07818C
+079114 vfollow v2 another camera
+07A748 vfollow v4 another camera
+07A780 vfollow v4 another camera
+07AED8 vfollow v3 another camera
+07C0BC vfollow v4 another camera
+07C0F4 vfollow v4 another camera
+07C89C vfollow v2 another camera
 126C94 vshare v2 helicopter
 126D8C vshare v2 helicopter
 1286E4 vshare v2 helicopter
 129B44 vshare v3 helicopter
 129C10 vshare v2 helicopter
+# The length of a frame, before anything uses it
+4DF08C frame
 # The step of the physics (src/rate_fix.cpp tm_rate_even)
 116C68 real f1 this frame
 116C94 even f1 what the physics takes

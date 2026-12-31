@@ -144,32 +144,29 @@ static void ld_rs_refresh(void)
 typedef struct {
     u64 hash;
     u32 instrs, txl, branch_bits;
-    u32 const_lo, const_hi;                    /* constants it reads; all with an address register */
-    u64 reads[8]; int reads_known;             /* the same, one bit each */
+    u64 reads[8]; int reads_known;             /* constants it reads, one bit each; not known (then all) with an address register */
+    u64 lines[2];                              /* the same, one bit for each four */
     rsx_vertex_layout_plan plan;
 } ld_vp_info;
 static ld_vp_info s_vp_info[1024];
 static struct { u32 gen, at; u64 hash; } s_vp_start[RSX_DSP_VP_INSTR];
 static const ld_vp_info* s_vp;                 /* the draw's */
 
-static void ld_vp_const_range(const u8* uc, u32 instrs, u32* lo, u32* hi, u64 reads[8], int* known)
+static void ld_vp_const_range(const u8* uc, u32 instrs, u64 reads[8], int* known, u64 lines[2])
 {
     memset(reads, 0, 64); *known = 0;
-    u32 a = 511u, b = 0u;
+    lines[0] = lines[1] = 0;
     for (u32 i = 0; i < instrs; i++) {
         u32 d[4];
         memcpy(d, uc + i * 16u, 16);
         const u32 src0 = d[2] >> 23, src1 = d[2] >> 6, src2 = d[3] >> 21;
         if ((src0 & 3u) != 3u && (src1 & 3u) != 3u && (src2 & 3u) != 3u) continue;
-        if ((d[3] >> 1) & 1u) { *lo = 0; *hi = 511u; return; }
+        if ((d[3] >> 1) & 1u) return;
         const u32 c = (d[1] >> 12) & 511u;
-        if (c < a) a = c;
-        if (c > b) b = c;
         reads[c >> 6] |= 1ull << (c & 63u);
+        lines[c >> 8] |= 1ull << ((c >> 2) & 63u);
     }
     *known = 1;
-    if (a > b) a = b;
-    *lo = a; *hi = b;
 }
 
 static const ld_vp_info* ld_vp_now(void)
@@ -188,7 +185,7 @@ static const ld_vp_info* ld_vp_now(void)
         v->hash = hash; v->instrs = instrs;
         v->txl = vp_txl_unit_mask(uc, instrs);
         v->branch_bits = rsx_vp_uses_branch_bits(uc, instrs * 16) != 0;
-        ld_vp_const_range(uc, instrs, &v->const_lo, &v->const_hi, v->reads, &v->reads_known);
+        ld_vp_const_range(uc, instrs, v->reads, &v->reads_known, v->lines);
         rsx_vp_input_analysis in = {0xFFFFu, 0};
         if (rsx_vp_analyze_inputs(uc, instrs * 16, &in) != (int)instrs || !in.exact) in.input_mask = 0xFFFFu;
         ld_layout_plan_get(in.input_mask, &v->plan);

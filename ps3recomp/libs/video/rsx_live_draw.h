@@ -118,6 +118,9 @@ void rsx_live_draw_flush(void);
  * before anything that lets the title reuse that memory (a label release, a
  * reference, a report, a flip) or writes to it. FIFO thread only. */
 void rsx_live_draw_guest_sync(void);
+/* The count of visible pixels starts anew / its number belongs into report `index` (rsx_zpass.h; 0 = nobody counts). */
+void rsx_live_draw_zpass_clear(void);
+int  rsx_live_draw_zpass_report(u32 index);
 /* RSX thread, between drain passes that have nothing to do. */
 void rsx_live_draw_idle(void);
 /* The scene's hand-over to main memory on helper threads (LD_HANDOVER=1), see
@@ -154,6 +157,7 @@ int  rsx_live_draw_overlay_set(const void* rgba, u32 w, u32 h, int corner);
 u32  rsx_live_draw_frame_times(float* out, u32 most);
 int  rsx_live_draw_video_memory(u64* used);
 u32  rsx_live_draw_frame_count(void);              /* frames shown since the start */
+double rsx_live_draw_fps_limit(void);             /* the chosen frame limit, 0 = none */
 u64  rsx_live_draw_card(void);                     /* LUID of the card that draws, 0 = none yet */
 void rsx_live_draw_output_size(u32* w, u32* h);
 /* Flip snapshots: the FIFO walker records a copy of the flipped display

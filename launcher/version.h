@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The one place for the version (three numbers) and for where updates come from. */
 #pragma once
-#define SCRAPYARD_VERSION      "0.3.0"
-#define SCRAPYARD_VERSION_RC   0,3,0,0
+#define SCRAPYARD_VERSION      "0.3.1"
+#define SCRAPYARD_VERSION_RC   0,3,1,0
 /* The releases of the public repository, for example "https://github.com/<name>/<repository>/releases/latest/download/".
  * Empty: no updates, and the launcher asks nobody for anything. */
 #define SCRAPYARD_UPDATE_URL   "https://github.com/AdeebMark/ScrapyardEngine/releases/latest/download/"

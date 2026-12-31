@@ -93,6 +93,7 @@ void rsx_live_draw_set_fps_limit(double fps)
     s_fps_most = ld_fps_sane(fps);
     fprintf(stderr, "[present] now at most %.0f frames a second (0 = no limit)\n", s_fps_most);
 }
+double rsx_live_draw_fps_limit(void) { return s_fps_most > 0.0 ? s_fps_most : 0.0; }      /* what was chosen, 0 = no limit */
 /* A screen that follows the game does so only while the frames come slower than its own fastest step; a frame that comes
  * sooner tears. So with variable refresh a frame takes at least that step and a third of a millisecond, which is what the
  * times between frames scatter by: 59 on a screen of 60, 137 of 144, 222 of 240. */

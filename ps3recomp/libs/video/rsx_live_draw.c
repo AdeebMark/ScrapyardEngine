@@ -70,6 +70,7 @@ u32  rsx_live_draw_frame_times(float* o, u32 n) { (void)o; (void)n; return 0; }
 int  rsx_live_draw_video_memory(u64* u) { (void)u; return 0; }
 u32  rsx_live_draw_frame_count(void) { return 0; }
 u64  rsx_live_draw_card(void) { return 0; }
+double rsx_live_draw_fps_limit(void) { return 0; }
 void rsx_live_draw_output_size(u32* w, u32* h) { *w = *h = 0; }
 void rsx_live_draw_flip_snapshot(u32 b) { (void)b; }
 int  rsx_live_draw_present_snapshot(void) { return 0; }
@@ -83,6 +84,8 @@ void rsx_live_draw_note_resolve(u32 sl, u32 sa, u32 dl, u32 da)
 { (void)sl; (void)sa; (void)dl; (void)da; }
 void rsx_live_draw_flush(void) {}
 void rsx_live_draw_guest_sync(void) {}
+void rsx_live_draw_zpass_clear(void) {}
+int rsx_live_draw_zpass_report(u32 index) { (void)index; return 0; }
 void rsx_live_draw_idle(void) {}
 int rsx_live_draw_handover_copy(u32 o, u32 p, u32 w, u32 h, u32 d, u32 dp)
 { (void)o; (void)p; (void)w; (void)h; (void)d; (void)dp; return 0; }
@@ -2421,7 +2424,10 @@ static void ld_pool_push(void)
 extern volatile int g_ld_draw_memo;
 static void ld_pool_push_lazy(void)
 {
-    const LONG tail = InterlockedIncrement(&s_pool_tail);
+    /* Only this thread moves the tail, so a store is enough. A locked add would wait here until everything written to the upload memory before it is out.
+     * A helper that goes to sleep in this moment may miss the job: the next one wakes it, and ld_pool_join does what is left. */
+    const LONG tail = s_pool_tail + 1;
+    __atomic_store_n(&s_pool_tail, tail, __ATOMIC_RELEASE);
     if (!s_pool_sleepers) return;
     const LONG waiting = tail - s_pool_head;
     if (!g_ld_draw_memo || waiting == 8 || waiting == 24 || waiting == 64) WakeByAddressSingle((PVOID)&s_pool_tail);
@@ -7064,6 +7070,7 @@ static D3D12_CPU_DESCRIPTOR_HANDLE dsv_handle(u32 slot)
 }
 
 #include "rsx_late_depth.h"
+#include "rsx_zpass.h"
 
 /* The R32F snapshot is sized from the clip of the first pass that bound the
  * zeta. A title that first binds its full-screen zeta with a smaller clip
@@ -8594,6 +8601,7 @@ static ID3DBlob* ld_wide_gs(const char* vs_hlsl, const render_state_t* rs)
 }
 
 #include "rsx_recipes.h"   /* what a pipeline is made of, for the preparation ahead of play */
+#include "rsx_ready.h"     /* those of earlier sessions, made while the menus run */
 
 static ID3D12PipelineState* build_pso(
     const char* vs_hlsl, const char* ps_hlsl, const render_state_t* rs,
@@ -8802,6 +8810,7 @@ static ID3D12PipelineState* build_pso(
                                        : DXGI_FORMAT_R8G8B8A8_UNORM;
     pd.SampleDesc.Count = 1;
     ld_recipe_note(&pd, rs);
+    ld_ready_note(key, vs_hash, vs_length, ps_hash, ps_length, &pd, rs);
     if (job) {
         *async = vs && ps ? 1 : 2;
         job->vs = vs; job->ps = ps; job->rs = *rs; job->pd = pd; job->pso = NULL;
@@ -9224,6 +9233,8 @@ static ID3D12PipelineState* get_pso_full(
           ld_pso_add(key, ready);
           return ready;
       } }
+    ld_ready_begin();
+    if (g.n_psos < MAX_PSOS) { ID3D12PipelineState* const ready = ld_ready_take(key); if (ready) { ld_pso_add(key, ready); return ready; } }
     if (g.n_psos >= MAX_PSOS) {
 #if defined(YZ_PERF_PROFILE)
         g_ld_profile.total.pso_full++;
@@ -11834,7 +11845,9 @@ static int ld_direct_draw(u32 prim, const rsx_vertex_layout_plan* layout)
         if (!ia.is_u32) {
             const __m128i swap = _mm_setr_epi8(1, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14);
             __m128i mn = _mm_set1_epi16(-1), mx = _mm_setzero_si128();
+            for (u32 k = 64u; k < count * 2u && k <= 512u; k += 64u) _mm_prefetch((const char*)in + k, _MM_HINT_T0);
             for (; i + 8u <= count; i += 8u) {
+                if (!(i & 31u) && i + 288u < count) _mm_prefetch((const char*)in + i * 2u + 576u, _MM_HINT_T0);
                 const __m128i v = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i*)(in + i * 2u)), swap);
                 mn = _mm_min_epu16(mn, v); mx = _mm_max_epu16(mx, v);
                 _mm_storeu_si128((__m128i*)(out + i), _mm_cvtepu16_epi32(v));
@@ -12959,17 +12972,26 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         if (hud->hidden) g_ld_skip_cur = 1;
         xf[8] = hud->scale; xf[9] = hud->dx; xf[10] = hud->dy; xf[11] = hud->alpha;
     }
-    /* The constants: the slots the program can read, and the block of the draw before when
-     * nothing in it would differ. The rest of a block is old data no shader looks at. */
-    static struct { u32 gen, ring_epoch, lo, hi, at; float xf[12]; } last_cb;
-    const u32 c_lo = s_vp ? s_vp->const_lo : 0u, c_hi = s_vp ? s_vp->const_hi : RSX_DSP_NUM_CONSTANTS - 1u;
-    if (!memo || last_cb.gen != g.rsx.gen_const || last_cb.ring_epoch != g_ld_ring_epoch || c_lo < last_cb.lo ||
-        c_hi > last_cb.hi || memcmp(last_cb.xf, xf, sizeof xf)) {
+    /* The constants: the lines of four slots (64 bytes) in which the program reads something, and the block of the draw before when nothing it reads
+     * would differ. The rest of a block is old data no shader looks at: ld_vp_const_range takes the slots from the same fields as the translation
+     * (emit_src), and a program with an address register gets all. It was all from the lowest to the highest, 2 KB a draw where 130 bytes are read. Whole
+     * lines, for upload memory is write combined: one that stays half full goes out slowly. */
+    static struct { u32 gen, ring_epoch, at; float xf[12]; u64 lines[2]; } last_cb;
+    u64 lines[2] = { ~0ull, ~0ull };
+    if (s_vp && s_vp->reads_known) { lines[0] = s_vp->lines[0]; lines[1] = s_vp->lines[1]; }
+    if (!memo || last_cb.gen != g.rsx.gen_const || last_cb.ring_epoch != g_ld_ring_epoch || (lines[0] & ~last_cb.lines[0]) ||
+        (lines[1] & ~last_cb.lines[1]) || memcmp(last_cb.xf, xf, sizeof xf)) {
         u8* cbdst = g.cb_mapped + g.cb_used;
-        memcpy(cbdst + c_lo * 16u, (const u8*)g.rsx.constants + c_lo * 16u, (c_hi - c_lo + 1u) * 16u);
-        memcpy(cbdst + 512 * 16, xf, sizeof(xf));
-        last_cb.gen = g.rsx.gen_const; last_cb.ring_epoch = g_ld_ring_epoch;
-        last_cb.lo = c_lo; last_cb.hi = c_hi; last_cb.at = g.cb_used;
+        for (u32 w = 0; w < 2u; w++)
+            for (u64 m = lines[w]; m; m &= m - 1u) {
+                const u32 at = (w * 64u + (u32)__builtin_ctzll(m)) * 64u;
+                memcpy(cbdst + at, (const u8*)g.rsx.constants + at, 64);
+            }
+        __declspec(align(64)) float tail[16] = {0};
+        memcpy(tail, xf, sizeof xf);
+        memcpy(cbdst + 512 * 16, tail, sizeof tail);
+        last_cb.gen = g.rsx.gen_const; last_cb.ring_epoch = g_ld_ring_epoch; last_cb.at = g.cb_used;
+        last_cb.lines[0] = lines[0]; last_cb.lines[1] = lines[1];
         memcpy(last_cb.xf, xf, sizeof xf);
         g.cb_used += CB_BLOCK_ALIGNED;
     }
@@ -13141,6 +13163,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
         draw->cb_used = g.cb_used;
         draw->vb_used = place.at;
     }
+    zp_before(g.surfaces[target].k);
     if (indexed) {
         if (direct) {
             static int verify = -1; if (verify < 0) verify = getenv("LD_DIRECT_VERIFY") != NULL;
@@ -13152,6 +13175,7 @@ static void sink_end_impl(void* user, const rsx_dispatch* r)
     } else {
         g.list->lpVtbl->DrawInstanced(g.list, n_tri, 1, first_vertex, 0);
     }
+    zp_after();
     if (of_view && s_hdr.on && s_hdr.alpha0 && g.surfaces[target].fmt == DXGI_FORMAT_R8G8B8A8_UNORM) { hdr_uncover(target); s_hdr.copies++; s_hdr.copy_flip = s_ld_flips; }
     if (ld_ct_no_colour(sf.color_target)) {
         /* Nothing reached the colour surface (its write mask is 0): do not
@@ -16133,6 +16157,7 @@ void rsx_live_draw_shutdown(void)
                 (unsigned long long)g_ld_shader_disk_writes[1],
                 (unsigned long long)g_ld_shader_disk_rejects);
     }
+    ld_ready_end();
     ld_async_ps_drain();
     for (u32 i = 0; i < g.n_psos; i++) if (g.psos[i].pso) g.psos[i].pso->lpVtbl->Release(g.psos[i].pso);
     shader_blob_cache_release(&g.vs_blobs);

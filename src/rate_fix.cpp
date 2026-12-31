@@ -171,20 +171,49 @@ extern "C" void tm_rate_push(void* share, void* push)
     for (uint32_t& x : w) { float f; b = __builtin_bswap32(x); memcpy(&f, &b, 4); f = (float)(f * by); memcpy(&b, &f, 4); x = __builtin_bswap32(b); }
     memcpy(push, w, 16);
 }
-/* The physics (func_00116AD8) does not take a frame's own length but an evened out one, and there a long frame counts
- * for more than a short one: with frames of 9 and 18 ms in turn everything moved 22% faster than its own speed, at 45 with
- * a long one now and then 28%, at 30 3%. Here the steps are evened out as well, but their sum is the time that passed.
- * With TM_FPS=30 too: the PS3's frames were even. */
+/* A camera that follows a car goes a share of the way to it in each frame. It works after the physics but before the car's node (vehicle + 8; what is
+ * drawn goes by the same) gets its new place: what it sees is where the step before brought the car. So its share is made for that step: with the
+ * frame's own length the car went up and down before the camera on a slope when long and short frames came in turn (follow, vfollow). */
+static double s_took, s_took_before; static uint32_t s_took_in;                             /* the physics' last step and the one before, in 1/30 s */
+static void took(double seconds) { s_took_before = s_took; s_took = seconds * 30.0; s_took_in = vm_read32(0x017B0DE0u); }
+static double follow(double s)
+{
+    if (!on() || !(s > 0.0 && s < 1.0)) return s;
+    if (!(s_took_before > 0) || vm_read32(0x017B0DE0u) - s_took_in > 1) return tm_rate_share(s);
+    const double w = std::fmin(1.0, s_took_before); return s * w / (1.0 - s + s * w);        /* stays as far behind a moving car as at 30 */
+}
+extern "C" double tm_rate_follow(double s) { return follow(s); }
+extern "C" void tm_rate_vfollow(void* vr)
+{
+    uint32_t w[4]; memcpy(w, vr, 16); float f; const uint32_t b = __builtin_bswap32(w[0]); memcpy(&f, &b, 4);
+    f = (float)follow(f); uint32_t o; memcpy(&o, &f, 4); for (uint32_t& x : w) x = __builtin_bswap32(o);
+    memcpy(vr, w, 16);
+}
+/* The length of a frame, for everything (func_004DF010, before the title adds it to its clocks). With long and short frames in turn whatever moves went
+ * a long and a short way in turn, though the pictures are shown at nearly even times, and the title evened out the physics alone, so that shots, the
+ * helicopter and the effects moved to and fro against the vehicles. Here all of them get the same evened out length; the sum stays the time that passed. */
+extern "C" void tm_rate_frame(void)
+{
+    static const bool off = [] { const char* o = getenv("TM_RATE_FIX"); return o && atoi(o) == 0; }();
+    static double even, owed; const double real = guest_double(FRAME); if (off || !(real > 0.0)) return;
+    double step = real;
+    if (!(even > 0.0) || real > even * 8 || real < even / 8 || std::fabs(owed) > 0.1) { even = real; owed = 0; }
+    else {
+        even += 0.25 * (real - even); owed += real;
+        step = std::fmax(even * 0.5, std::fmin(even * 1.5, even + 0.2 * (owed - even))); owed -= step;
+    }
+    uint64_t b; memcpy(&b, &step, 8); b = __builtin_bswap64(b); memcpy(vm_base + FRAME, &b, 8);
+}
+/* The physics (func_00116AD8) does not take a frame's length as it is but smooths it, and there a long frame counts for more than a short one: with
+ * frames of 9 and 18 ms in turn everything moved 22% faster than its own speed, at 45 with a long one now and then 28%, at 30 3%. The length is even
+ * already, so it is taken as it is. */
 static double s_real;
 extern "C" double tm_rate_real(double s) { s_real = s; return s; }
 extern "C" double tm_rate_even(double s)
 {
     static const bool off = [] { const char* o = getenv("TM_RATE_FIX"); return o && atoi(o) == 0; }();
-    static double even, owed;
-    if (off || !(s_real > 0.0)) return s;
-    if (!(even > 0.0) || s_real > even * 8 || s_real < even / 8 || std::fabs(owed) > 0.1) { even = s_real; owed = 0; return s_real; }
-    even += 0.25 * (s_real - even); owed += s_real;
-    const double step = std::fmax(even * 0.5, std::fmin(even * 1.5, even + 0.2 * (owed - even))); owed -= step; return step;
+    if (off || !(s_real > 0.0)) { took(0); return s; }
+    took(guest_double(FRAME)); return s_real;
 }
 /* What lies on the ground to be picked up turns by one matrix, by the same small step each frame (func_0015CFD0; the
  * step is another matrix, made once at the start). The step gets this frame's part of its angle. */

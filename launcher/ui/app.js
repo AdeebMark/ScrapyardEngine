@@ -212,7 +212,7 @@ const pages = {
       upscaler_card(t),
       job_card('hd'),
       card(t.hd_title, S.hd ? toggle(t.hd, 'TM_HD', false) : null, S.installed ? row(t.hd_make, S.hd ? h('span', { className: S.hd_done ? 'good' : 'soft' }, `${S.hd} · ${size(S.hd_bytes)}`) : null, S.hd_done ? null : h('button', { className: 'btn', disabled: job_on(), onclick: async () => { if (await dialog(t.hd_make[0], t.hd_ask, t.hd_button)) start_job('hd'); } }, S.hd ? t.hd_go_on : t.hd_button)) : null),
-      more('graphics', select(t.wide, 'TM_WIDE', 'off', Object.entries(t.wides)), select(t.fov, 'TM_FOV', '100', [80, 90, 100, 110, 120, 130].map(n => [String(n), n + '%'])), select(t.distance, 'TM_DRAW_DISTANCE', '2', Object.entries(t.distances)),
+      more('graphics', select(t.wide, 'TM_WIDE', 'off', Object.entries(t.wides)), select(t.fov, 'TM_FOV', '100', [80, 90, 100, 110, 120, 130].map(n => [String(n), n + '%'])), select(t.distance, 'TM_DRAW_DISTANCE', '2', Object.entries(t.distances)), toggle(t.blur, 'TM_PS3_BLUR', false),
         select(t.vsync, 'RSX_VSYNC', 'off', Object.entries(t.vsyncs)), select(t.reflex, 'RSX_REFLEX', '0', [['0', T.off], ['1', T.on], ['2', t.boost]]),
         flip(t.aa, !is_on('TM_NO_MLAA', false), on => set('TM_NO_MLAA', on ? 0 : 1)), toggle(t.fsr, 'RSX_FSR', true), select(t.sharp, 'RSX_FSR_SHARPNESS', '0.2', Object.entries(t.sharps).sort((a, b) => a[0] - b[0])),
         select(t.hdr, 'TM_HDR', 'auto', [['off', T.off], ['auto', t.hdr_auto]]), select(t.hdr_white, 'TM_HDR_WHITE', '200', [100, 150, 200, 250, 300, 400].map(n => [String(n), n + ' nits'])), select(t.hdr_high, 'TM_HDR_HIGHLIGHTS', '100', [['0', T.off], ...[50, 75, 100, 125, 150, 200].map(n => [String(n), n + '%'])]),

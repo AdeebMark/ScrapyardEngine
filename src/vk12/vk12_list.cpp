@@ -191,8 +191,11 @@ struct List final : Child<ID3D12GraphicsCommandList1> {
         if (dyn) { vk.CmdSetBlendConstants(cb, bf); vk.CmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, sref); vk.CmdSetDepthBounds(cb, db[0], db[1]); vk.CmdSetPrimitiveTopology(cb, topo); dyn = false; }
         return true;
     }
-    void STDMETHODCALLTYPE DrawInstanced(UINT v, UINT i, UINT fv, UINT fi) override { if (ready()) vk.CmdDraw(cb, v, i, fv, fi); }
-    void STDMETHODCALLTYPE DrawIndexedInstanced(UINT n, UINT i, UINT fx, INT base, UINT fi) override { if (ready()) vk.CmdDrawIndexed(cb, n, i, fx, base, fi); }
+    /* Counting visible pixels: begun inside the pass of the draw it is for, as Vulkan wants it. */
+    QueryHeap* counted = nullptr; UINT counted_at = 0; bool counting = false;
+    void count() { if (counted && !counting) { vk.CmdBeginQuery(cb, counted->pool, counted_at, VK_QUERY_CONTROL_PRECISE_BIT); counting = true; } }
+    void STDMETHODCALLTYPE DrawInstanced(UINT v, UINT i, UINT fv, UINT fi) override { if (ready()) { count(); vk.CmdDraw(cb, v, i, fv, fi); } }
+    void STDMETHODCALLTYPE DrawIndexedInstanced(UINT n, UINT i, UINT fx, INT base, UINT fi) override { if (ready()) { count(); vk.CmdDrawIndexed(cb, n, i, fx, base, fi); } }
     void STDMETHODCALLTYPE Dispatch(UINT x, UINT y, UINT z) override { if (!open || !bind(true) || !P[1].pso->compute) return; end_pass(); flush(); if (bound[1] != P[1].pso->p) vk.CmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, bound[1] = P[1].pso->p); vk.CmdDispatch(cb, x, y, z); }
 
     /* ---- state ---- */
@@ -250,7 +253,7 @@ struct List final : Child<ID3D12GraphicsCommandList1> {
         vk.CmdCopyImage(cb, S->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, D->img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)v.size(), v.data());
     }
     void STDMETHODCALLTYPE CopyBufferRegion(ID3D12Resource* d, UINT64 at, ID3D12Resource* s, UINT64 from, UINT64 n) override { if (!open) return; end_pass(); flush(); const VkBufferCopy c{ from, at, n }; vk.CmdCopyBuffer(cb, ((Resource*)s)->buf, ((Resource*)d)->buf, 1, &c); hosted |= ((Resource*)d)->heap_type == D3D12_HEAP_TYPE_READBACK; }
-    void STDMETHODCALLTYPE EndQuery(ID3D12QueryHeap* h, D3D12_QUERY_TYPE, UINT i) override { if (open) vk.CmdWriteTimestamp2(cb, S_ALL, ((QueryHeap*)h)->pool, i); }
+    void STDMETHODCALLTYPE EndQuery(ID3D12QueryHeap* h, D3D12_QUERY_TYPE, UINT i) override { if (!open) return; if (((QueryHeap*)h)->precise) { count(); vk.CmdEndQuery(cb, ((QueryHeap*)h)->pool, i); counted = nullptr; counting = false; return; } vk.CmdWriteTimestamp2(cb, S_ALL, ((QueryHeap*)h)->pool, i); }
     void STDMETHODCALLTYPE ResolveQueryData(ID3D12QueryHeap* h, D3D12_QUERY_TYPE, UINT i, UINT n, ID3D12Resource* d, UINT64 at) override { if (!open) return; end_pass(); flush(); vk.CmdCopyQueryPoolResults(cb, ((QueryHeap*)h)->pool, i, n, ((Resource*)d)->buf, at, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT); vk.CmdResetQueryPool(cb, ((QueryHeap*)h)->pool, i, n); hosted = true; }
 
     HRESULT STDMETHODCALLTYPE Close() override
@@ -267,7 +270,7 @@ struct List final : Child<ID3D12GraphicsCommandList1> {
     void STDMETHODCALLTYPE ExecuteBundle(ID3D12GraphicsCommandList*) override NO("ExecuteBundle") void STDMETHODCALLTYPE SOSetTargets(UINT, UINT, const D3D12_STREAM_OUTPUT_BUFFER_VIEW*) override NO("SOSetTargets")
     void STDMETHODCALLTYPE ClearUnorderedAccessViewUint(D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const UINT[4], UINT, const D3D12_RECT*) override NO("ClearUnorderedAccessViewUint")
     void STDMETHODCALLTYPE ClearUnorderedAccessViewFloat(D3D12_GPU_DESCRIPTOR_HANDLE, D3D12_CPU_DESCRIPTOR_HANDLE, ID3D12Resource*, const FLOAT[4], UINT, const D3D12_RECT*) override NO("ClearUnorderedAccessViewFloat")
-    void STDMETHODCALLTYPE DiscardResource(ID3D12Resource*, const D3D12_DISCARD_REGION*) override {} void STDMETHODCALLTYPE BeginQuery(ID3D12QueryHeap*, D3D12_QUERY_TYPE, UINT) override NO("BeginQuery") void STDMETHODCALLTYPE SetPredication(ID3D12Resource*, UINT64, D3D12_PREDICATION_OP) override NO("SetPredication")
+    void STDMETHODCALLTYPE DiscardResource(ID3D12Resource*, const D3D12_DISCARD_REGION*) override {} void STDMETHODCALLTYPE BeginQuery(ID3D12QueryHeap* h, D3D12_QUERY_TYPE, UINT i) override { counted = (QueryHeap*)h; counted_at = i; counting = false; } void STDMETHODCALLTYPE SetPredication(ID3D12Resource*, UINT64, D3D12_PREDICATION_OP) override NO("SetPredication")
     void STDMETHODCALLTYPE SetMarker(UINT, const void*, UINT) override {} void STDMETHODCALLTYPE BeginEvent(UINT, const void*, UINT) override {} void STDMETHODCALLTYPE EndEvent() override {}
     void STDMETHODCALLTYPE ExecuteIndirect(ID3D12CommandSignature*, UINT, ID3D12Resource*, UINT64, ID3D12Resource*, UINT64) override NO("ExecuteIndirect")
     void STDMETHODCALLTYPE AtomicCopyBufferUINT(ID3D12Resource*, UINT64, ID3D12Resource*, UINT64, UINT, ID3D12Resource* const*, const D3D12_SUBRESOURCE_RANGE_UINT64*) override NO("AtomicCopyBufferUINT") void STDMETHODCALLTYPE AtomicCopyBufferUINT64(ID3D12Resource*, UINT64, ID3D12Resource*, UINT64, UINT, ID3D12Resource* const*, const D3D12_SUBRESOURCE_RANGE_UINT64*) override NO("AtomicCopyBufferUINT64")

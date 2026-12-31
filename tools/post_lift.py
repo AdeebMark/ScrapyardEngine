@@ -481,6 +481,7 @@ def patch(path, changed):
 
 # UK addresses, wrapped like TRACE by src/menu_mouse.cpp; not mapped to US ones.
 UK_HOOKS = {
+    '00A855F8': 'a box comes into the physics, the three sorted lists: src/sweep.cpp',
     '001F02D0': 'what a shot met, before the title goes through it: src/our_weapons.cpp',
     '001E36B0': 'one thing a shot has just met: src/our_weapons.cpp',
     '002CD0D8': 'the flame of the rocket on the roof: src/our_weapons.cpp',

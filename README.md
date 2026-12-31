@@ -85,7 +85,7 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 |---|---|
 | **HUD** | Hide, resize, fade and move its parts |
 | **Match settings** | Choose which vehicles a match allows, and in CHALLENGE what each opponent drives |
-| **Replays** | Watch your match again as a film, or in 3D from any vehicle or a free camera, and share it. Also in the main menu: EXTRAS |
+| **Replays** | Watch your match again in 3D from any vehicle or a free camera, or as a film (switched on in the launcher), and share it. Also in the main menu: EXTRAS |
 | **Free roam** | Any map on your own, without opponents and without an end: SINGLE PLAYER, FREE ROAM. Damage, time and weather, endless turbo and weapons, traffic, pedestrians |
 | **Photo mode** | Stop the match and fly the camera (`F5`) |
 | **Picture** | 1440p and 4K, wide screens, HDR, HD textures made from your own copy, DLSS, FSR and XeSS, DirectX or Vulkan |
@@ -110,7 +110,7 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 | Platform | Status |
 |---|---|
 | **Windows 10 and 11** (64-bit) | Available now |
-| **Linux** (64-bit) | Experimental: in the same zip, see [below](#on-linux-experimental) |
+| **Linux** (64-bit) | Experimental: in the same zip, or through Recomp Launcher with Proton, see [below](#on-linux-experimental) |
 | **Android** | Planned for the future |
 
 ## Install
@@ -137,6 +137,9 @@ it can be stopped and goes on later. Everything it needs is in the download: no 
 Unpack the zip and start `Start on Linux.sh`, in a terminal the first time. It says if your system misses something, and gets Wine, DXVK, vkd3d-proton and
 Microsoft's WebView2 from their makers into a folder beside the game; nothing is installed in your system. Then the launcher opens, and it goes on as on Windows.
 You need a graphics card with Vulkan 1.3 and 25 GB of free space. So far it has been tried on one PC: please [tell us](#found-a-problem) how it runs on yours.
+
+Or play through [Recomp Launcher](https://recomplauncher.com/game/scrapyardengine) on Linux: switch on *Settings, General, Play Windows Recomps with Proton*, then add Scrapyard Engine there.
+It sets the game up and starts it through Proton, with the same zip.
 
 > Windows may say that it does not know the program, because it is new and not signed: *More info*, then *Run anyway*.
 > Download it only from this page.

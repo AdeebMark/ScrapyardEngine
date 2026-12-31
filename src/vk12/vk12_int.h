@@ -35,7 +35,7 @@
     X(UpdateDescriptorSets) X(CreateGraphicsPipelines) X(CreateComputePipelines) X(DestroyPipeline) X(CreatePipelineCache) X(GetPipelineCacheData) \
     X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(ResetCommandBuffer) \
     X(CreateSemaphore) X(DestroySemaphore) X(GetSemaphoreCounterValue) X(WaitSemaphores) X(SignalSemaphore) X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) \
-    X(CreateQueryPool) X(DestroyQueryPool) X(ResetQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp2) X(CmdCopyQueryPoolResults) \
+    X(CreateQueryPool) X(DestroyQueryPool) X(ResetQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp2) X(CmdBeginQuery) X(CmdEndQuery) X(CmdCopyQueryPoolResults) \
     X(CmdPipelineBarrier2) X(CmdBeginRendering) X(CmdEndRendering) X(CmdClearAttachments) X(CmdClearColorImage) X(CmdBindPipeline) X(CmdBindDescriptorSets) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdSetBlendConstants) X(CmdSetStencilReference) X(CmdSetDepthBounds) X(CmdSetPrimitiveTopology) \
     X(CmdBindVertexBuffers2) X(CmdBindIndexBuffer) X(CmdDraw) X(CmdDrawIndexed) X(CmdDispatch) X(CmdCopyBuffer) X(CmdCopyImage) X(CmdCopyBufferToImage) \
@@ -140,7 +140,7 @@ struct Heap final : Child<ID3D12Heap> {
     D3D12_HEAP_DESC d{}; VkDeviceMemory mem = VK_NULL_HANDLE; uint32_t type = 0;
     using Child::Child; ~Heap() override; D3D12_HEAP_DESC STDMETHODCALLTYPE GetDesc() override { return d; }
 };
-struct QueryHeap final : Child<ID3D12QueryHeap> { VkQueryPool pool = VK_NULL_HANDLE; using Child::Child; ~QueryHeap() override; };
+struct QueryHeap final : Child<ID3D12QueryHeap> { VkQueryPool pool = VK_NULL_HANDLE; bool precise = false; using Child::Child; ~QueryHeap() override; };
 
 struct Root final : Child<ID3D12RootSignature> {
     struct Param { D3D12_ROOT_PARAMETER_TYPE type; D3D12_SHADER_VISIBILITY vis; uint32_t reg, count; std::vector<D3D12_DESCRIPTOR_RANGE> ranges; };
@@ -182,7 +182,7 @@ struct Queue final : Child<ID3D12CommandQueue> {
 
 struct Device final : Named<ID3D12Device2> {
     VkPhysicalDevice pd = VK_NULL_HANDLE; VkDevice d = VK_NULL_HANDLE; VkQueue q = VK_NULL_HANDLE; uint32_t family = 0; LUID luid{};
-    VkPhysicalDeviceProperties props{}; VkPhysicalDeviceMemoryProperties mp{}; bool bounds = false, hdr = false, nulls = false; std::atomic<bool> lost{ false };
+    VkPhysicalDeviceProperties props{}; VkPhysicalDeviceMemoryProperties mp{}; bool bounds = false, counts = false, hdr = false, nulls = false; std::atomic<bool> lost{ false };
     VkPipelineCache cache = VK_NULL_HANDLE; std::atomic<uint32_t> made{ 0 }, saved{ 0 }; std::mutex lock, qlock; std::map<std::string, Layout*> layouts; std::map<std::string, VkSampler> samplers;
     VkDescriptorPool dummy = VK_NULL_HANDLE; Resource* none[2][3] = {}; Resource* none_buf = nullptr;      /* what an empty place shows: zeros; [integer][2D, 3D, cube] */
     std::atomic<uint64_t> serial{ 1 };

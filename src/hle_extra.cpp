@@ -856,11 +856,12 @@ extern "C" void tm_records_load(int again);    /* src/records.cpp */
 extern "C" int tm_world_load(int match);       /* src/replay_world.cpp: 1 = the match is a replay */
 extern "C" void tm_replay_load(int match);     /* src/replay.cpp */
 extern "C" void tm_arena_load(void);           /* src/arena.cpp */
+extern "C" void tm_perf_panel_load(void);      /* src/perf_panel.cpp */
 extern "C" void tm_draw_distance_load(void);   /* src/draw_distance.cpp */
 #include "sound_out.h"   /* sound_part: one log line about the sound of what is over now */
 extern "C" volatile int tm_match_loaded = 0;   /* menu_mouse.cpp: a controller that goes missing pauses a match */
 extern "C" void tm_roam_load(int match); extern "C" int tm_roam_on(void);      /* src/free_roam.cpp */
-void func_0020C26C(ppu_context* ctx) { tm_match_loaded = 1; tm_roam_load(1); sound_part("match"); tm_draw_distance_load(); const int again = tm_world_load(1); tm_records_load(again); if (!again) tm_arena_load(); tm_replay_load(again ? 2 : !tm_roam_on()); tm_trace("WorldLoader::loadGame", func_0020C26C_lifted, ctx); }
+void func_0020C26C(ppu_context* ctx) { tm_match_loaded = 1; tm_perf_panel_load(); tm_roam_load(1); sound_part("match"); tm_draw_distance_load(); const int again = tm_world_load(1); tm_records_load(again); if (!again) tm_arena_load(); tm_replay_load(again ? 2 : !tm_roam_on()); tm_trace("WorldLoader::loadGame", func_0020C26C_lifted, ctx); }
 void func_0020C33C(ppu_context* ctx) { tm_match_loaded = 0; tm_roam_load(0); tm_world_load(0); tm_replay_load(0); sound_part("menus"); tm_trace("WorldLoader::loadUi", func_0020C33C_lifted, ctx); }
 void func_0020C478(ppu_context* ctx) { tm_trace("WorldLoader::loadCinema", func_0020C478_lifted, ctx); }
 void func_0035FBFC(ppu_context* ctx) { tm_trace("ArchiveLoader::waitIO", func_0035FBFC_lifted, ctx); }
@@ -3528,6 +3529,16 @@ static void tm_pfx_capture(uint32_t, uint32_t, bool) {}
  * Split screen is two views of 1024x352, one above the other: half of each list's jobs,
  * with parameters of their own. Left to the SPU jobs: any other picture size, the SPU MLAA (it works on the finished picture in main memory), a recording. */
 extern "C" { volatile int g_tm_gpu_postfx = -1; }
+/* TM_PS3_BLUR=1 (off): motion blur as long as on the PS3 at every frame rate. The title smears a picture along the way since the
+ * picture before, 1/30 s there; at 60 that way is half as long. The way is made longer by as much as the frame is shorter than
+ * 1/30 s; the title's longest smear stays the limit. Only on the graphics card (TM_GPU_POSTFX). F1 changes it at once. */
+extern "C" { volatile int g_tm_ps3_blur = -1; }
+static float tm_blur_longer(void)
+{
+    if (g_tm_ps3_blur < 0) { const char* e = getenv("TM_PS3_BLUR"); g_tm_ps3_blur = e && *e == '1'; }
+    uint64_t b; double dt; memcpy(&b, vm_base + 0x017B0DF0u, 8); b = _byteswap_uint64(b); memcpy(&dt, &b, 8);      /* this frame's length, real seconds */
+    return g_tm_ps3_blur && dt > 0.0005 && dt < 1.0 / 30.0 ? (float)(1.0 / 30.0 / dt) : 1.0f;
+}
 static float tm_f32(uint32_t ea) { const uint32_t v = vm_read32(ea); float f; memcpy(&f, &v, 4); return f; }
 static bool tm_gpu_postfx(uint32_t n, uint32_t stride, uint32_t first)
 {
@@ -3577,7 +3588,7 @@ static bool tm_gpu_postfx(uint32_t n, uint32_t stride, uint32_t first)
         return true;
     case 0x00E32480u: {                                        /* motion */
         if (!on) return false;
-        const float wide = views == 2u ? 1024.0f : 1280.0f, high = 704.0f / (float)views;
+        const float wide = views == 2u ? 1024.0f : 1280.0f, high = 704.0f / (float)views, longer = tm_blur_longer();
         for (uint32_t v = 0; v < views; v++) {
             const uint32_t q = wv(v, 15);
             const auto f = [&](uint32_t i) { return tm_f32(q + 4u * i); };
@@ -3588,6 +3599,7 @@ static bool tm_gpu_postfx(uint32_t n, uint32_t stride, uint32_t first)
                 o[12 + i] = f(16 + i);
             }
             for (uint32_t i = 0; i < 5; i++) o[16 + i] = f(20 + i);
+            o[18] *= longer;
             o[21] = 1.0f / (f(25) - f(26)); o[22] = -f(26) * o[21];
             o[24] = 1.0f / (f(28) - f(27)); o[25] = -f(27) * o[24];
             words(p.mats[v], wv(v, 17), 8192);
@@ -3810,14 +3822,21 @@ static void tm_jq_port_sync(ppu_context* ctx)
 /* put = offset of the title's CellGcmContextData.current (guest pointer to the
  * context at 0x01A222C0), when the walker sits idle at the current put. */
 extern "C" int32_t cellGcmAddressToOffset(uint32_t address, uint32_t* offset);
-static void tm_jq_publish_put(void)
+static void tm_jq_publish_put(ppu_context* ctx)
 {
     const uint32_t gctx = vm_read32(TM_ADDR(0x01A222C0u, 0x01A22340u));
     if (!gctx) return;
     const uint32_t begin = vm_read32(gctx + 0), end = vm_read32(gctx + 4), cur = vm_read32(gctx + 8);
     if (!begin || cur < begin || cur > end) return;
-    uint32_t off = 0;
-    if (cellGcmAddressToOffset(cur, &off) != 0) return;
+    /* The runtime takes the out pointer as a GUEST address and writes there
+     * big-endian. A host variable's address, cut to 32 bits, is a random
+     * place in the title's memory: up to 0.3.0 this call wrote the put offset
+     * over Havok's contacts in some sessions, and the physics job then read
+     * the command buffer and could spin for ever (a match froze). The word
+     * lies in the calling thread's own stack, below r1's 288-byte red zone. */
+    const uint32_t out = ((uint32_t)ctx->gpr[1] - 0x200u) & ~15u;
+    if (cellGcmAddressToOffset(cur, (uint32_t*)(uintptr_t)out) != 0) return;
+    const uint32_t off = vm_read32(out);
     const uint32_t put = vm_read32(GCM_CONTROL_EA + 0), get = vm_read32(GCM_CONTROL_EA + 4);
     if (off == put || get != put) return;
     /* Only forward within the segment the walker is in (the title runs two
@@ -3839,11 +3858,14 @@ static void tm_jq_port_try_sync(ppu_context* ctx)
      * cellGcmFlush first. Edge jobs among them wait for ring space that only
      * the RSX frees, and our walker is idle at the old put, so the RSX never
      * reaches their holes. On hardware the RSX would already be running
-     * behind a recent put. Publish put = the context's current while the PPU
-     * waits and the walker is idle (TM_JQ_WAIT_FLUSH=0 turns it off). */
+     * behind a recent put. TM_JQ_WAIT_FLUSH=1 publishes put = the context's
+     * current while the PPU waits and the walker is idle. Off by default: it
+     * never took effect before 2026-12-31 (its offset stayed 0, see above),
+     * the two other repairs in PushSync and the worker queue were enough, and
+     * the title itself does not send these commands before the jobs end. */
     if (ctx->gpr[3]) {
-        static int on = -1; if (on < 0) { const char* e = getenv("TM_JQ_WAIT_FLUSH"); on = e ? atoi(e) : 1; }
-        if (on) tm_jq_publish_put();
+        static int on = -1; if (on < 0) { const char* e = getenv("TM_JQ_WAIT_FLUSH"); on = e ? atoi(e) : 0; }
+        if (on) tm_jq_publish_put(ctx);
     }
 }
 

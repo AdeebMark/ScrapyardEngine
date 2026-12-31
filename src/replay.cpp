@@ -426,7 +426,8 @@ extern "C" int tm_replay_mouse(unsigned msg, int x, int y, int w, int h, int whe
     return 1;
 }
 extern "C" void tm_replay_load(int match) { if (int menus = 1; match) { s_edit.compare_exchange_strong(menus, 2); menus = 1; s_again.compare_exchange_strong(menus, 2); } s_page = false; s_story_page = 0; if (!s_on) return; if (s_playing) s_ask |= CLOSE; s_offer = false; if (match == 2) return; if (!s_filming && s_armed) send({ Job::CLOSE, -1, nullptr, 0, 0, 0, {} });
-    stop_filming(); s_armed = match != 0 && !tm_bench_on(); if (!s_armed) return;
+    static const bool film = [] { const char* e = getenv("TM_FILM"); return e && *e == '1'; }();      /* costs up to a quarter of the frames: only for who wants it */
+    stop_filming(); s_armed = match != 0 && film && !tm_bench_on(); if (!s_armed) return;
     uint32_t w = 0, h = 0; rsx_live_draw_output_size(&w, &h); std::lock_guard<std::mutex> l(s_clock_lock); s_w = s_h = 0; if (w && h) film_size(w, h); s_ready = false; send({ Job::BEGIN, -1, nullptr, s_w, s_h, 0, {} });
 }      /* WorldLoader::loadGame / loadUi */
 extern "C" void tm_replay_moved(void)            /* the match moves on (records.cpp), on the title's thread */
@@ -465,7 +466,7 @@ extern "C" void tm_replay_init(void)
 {
     static const char* const maps[9][2] = { {}, { "city", "DIESEL CITY" }, { "canals", "WATKYNS HARBOR" }, { "chase", "DIABLO PASS" }, { "times", "METRO SQUARE" }, { "arena", "BLACK ROCK STADIUM" }, { "suburbs", "SUNSPRINGS" }, { "park", "THRILLS AND SPILLS PARK" }, { "rooftops", "SKYLINE" } };
     if (const char* m = getenv("TM_EDIT_MAP"); m && *m) for (int i = 1; i < 9; i++) if (!strcmp(m, maps[i][0])) { s_edit_map = i; s_edit_about = maps[i][1]; const char* d = getenv("TM_ARENA"); if (d && *d) { std::string n = d; for (char& c : n) c = (char)toupper((unsigned char)c); s_edit_about += "   " + n; } s_edit = 1; fprintf(stderr, "[editor] going to %s\n", m); }
-    const char* e = getenv("TM_REPLAY"); const wchar_t* f = _wgetenv(L"TM_REPLAY_OPEN"); if (f && !*f) f = nullptr; const bool on = !e || *e != '0' || f || tm_bench_on();
+    const char* e = getenv("TM_REPLAY"); const wchar_t* f = _wgetenv(L"TM_REPLAY_OPEN"); if (f && !*f) f = nullptr; const char* film = getenv("TM_FILM"); const bool on = !e || *e != '0' || (film && *film == '1') || f || tm_bench_on();
     if (f && !tm_bench_on()) world_open(wcschr(f, L':') ? f : folder() + L"\\" + f);
     s_on = on; s_key_next = g_rsx_window_key_hook; g_rsx_window_key_hook = on_key; s_pad_next = cellPad_taken_hook; cellPad_taken_hook = on_pad;
     sound_extra(on ? beside : tm_our_sounds_mix); if (on) { rsx_live_draw_tape(want, got); std::thread(pack).detach(); } std::thread(host).detach();

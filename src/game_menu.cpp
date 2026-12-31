@@ -31,6 +31,7 @@
 #include "settings_file.h"
 #include "voice.h"
 
+extern "C" { extern volatile int g_tm_ps3_blur; }      /* src/hle_extra.cpp */
 extern "C" {
 void tm_trophy_note(int how);      /* trophies.cpp */
 extern int (*g_rsx_window_key_hook)(int key); extern void (*g_rsx_window_mouse_hook)(unsigned msg, int x, int y, int w, int h, int wheel);      /* rsx_null_backend.c */
@@ -135,6 +136,7 @@ void make_pages()
         { "DRAW DISTANCE", "How far away trees, poles and houses appear.", "TM_DRAW_DISTANCE", "2", { { "1", "AS ON THE PS3" }, { "2", "2X (STANDARD)" }, { "3", "3X" }, { "4", "4X" }, { "8", "8X" } } },
         { "WIDE SCREEN", "In a match you see more to the left and right. Menus, films and split screen stay 16:9.", "TM_WIDE", "off", { { "off", "OFF (16:9)" }, { "auto", "AS WIDE AS THE WINDOW" }, { "21:9", "21:9" }, { "32:9", "32:9" } }, lens },
         { "FIELD OF VIEW", "How much of the world the camera shows in a match.", "TM_FOV", "100", percent({ 80, 90, 100, 110, 120, 130 }), lens },
+        { "MOTION BLUR AS ON THE PS3", "Longer smears in fast movement, the same at every frame rate. Off: the more frames, the sharper the picture.", "TM_PS3_BLUR", "0", SWITCH, [](const std::string& v) { g_tm_ps3_blur = v == "1"; } },
         { "HDR", "Brighter fire, lamps and sun on an HDR screen. Switch HDR on in Windows first (Windows key + Alt + B).", "TM_HDR", "auto", { { "off", "OFF" }, { "auto", "WHEN WINDOWS SHOWS HDR" } }, hdr, [] { return hdr_can; } },
         { "HDR BRIGHTNESS", "How bright white is: menus, letters and the picture as a whole.", "TM_HDR_WHITE", "200", { { "100", "100 NITS" }, { "150", "150 NITS" }, { "200", "200 NITS (STANDARD)" }, { "250", "250 NITS" }, { "300", "300 NITS" }, { "400", "400 NITS" } }, hdr, [] { return hdr_can; } },
         { "HDR HIGHLIGHTS", "How far fire, lamps and sun go beyond white.", "TM_HDR_HIGHLIGHTS", "100", percent({ 0, 50, 75, 100, 125, 150, 200 }), hdr, [] { return hdr_can; } } } });
@@ -144,7 +146,7 @@ void make_pages()
     s_pages.push_back({ "GAME", {
         photo, editor, { "MOOD OF THE MAPS", "Time of day and weather for every match.", "TM_MOOD", "", { { "", "AS THE MAPS ARE" }, { "random", "ANOTHER ONE EVERY MATCH" }, { "Night", "NIGHT" }, { "Sunset", "SUNSET" }, { "Thick fog", "THICK FOG" }, { "Winter morning", "WINTER MORNING" }, { "Blood moon", "BLOOD MOON" }, { "Toxic", "TOXIC" } } },
         dlc, { "UNLOCK EVERYTHING", "All vehicles and weapons, only while this is on. The save is not changed.", "TM_UNLOCK_ALL", "0", SWITCH },
-        { "FILM EVERY MATCH", "F4 on the results screen plays it.", "TM_REPLAY", "1", SWITCH }, { "SAVE 3D REPLAYS", "Challenge matches, kept on the launcher's page Replays.", "TM_REPLAY_SAVE", "1", SWITCH },
+        { "FILM EVERY MATCH (VIDEO)", "Slows the game: up to a quarter fewer frames. F4 on the results screen plays it. 3D replays work without it.", "TM_FILM", "0", SWITCH }, { "SAVE 3D REPLAYS", "Challenge matches, kept on the launcher's page Replays.", "TM_REPLAY_SAVE", "1", SWITCH },
         { "SKIP THE LEGAL SCREENS", "At the start of the game.", "TM_SKIP_INTRO", "1", SWITCH }, { "HIGH PERFORMANCE MODE", "Asks Windows and the NVIDIA driver for full speed for this game.", "TM_HIGH_PERF", "0", SWITCH },
         { "TROPHY MESSAGES", "When you unlock one. With cheats, or with other rules than the game's own, there are none.", "TM_TROPHY_NOTE", "1", { { "1", "WITH A SOUND" }, { "2", "WITHOUT A SOUND" }, { "0", "OFF" } }, [](const std::string& v) { tm_trophy_note(atoi(v.c_str())); } },
         { "ONE CORE FOR SOUND", "Prevents breaks in the sound in big fights.", "TM_SOUND_CORE", "1", SWITCH } } });

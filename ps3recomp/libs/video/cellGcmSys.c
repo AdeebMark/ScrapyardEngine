@@ -2716,7 +2716,7 @@ void cellGcm_backend_state_unused(int on) { s_backend_state_unused = on; }
 /* A run with a method gcm_3d_method does something about besides handing it on. */
 static int gcm_run_has_effect(u32 method, u32 step, u32 count)
 {
-    static const u32 at[] = { 0x0050u, 0x0104u, 0x0180u, 0x01A4u, 0x01A8u, 0x1800u, 0x1D6Cu, 0x1D70u, 0x1D74u };
+    static const u32 at[] = { 0x0050u, 0x0104u, 0x0180u, 0x01A4u, 0x01A8u, 0x17C8u, 0x1800u, 0x1D6Cu, 0x1D70u, 0x1D74u };
     const u32 last = method + (count - 1u) * step;
     for (u32 i = 0; i < sizeof at / sizeof at[0]; i++) if (at[i] >= method && at[i] <= last) return 1;
     return 0;
@@ -2770,6 +2770,9 @@ static int gcm_word_diag(void)
     return on;
 }
 
+/* The renderer: so many pixels were visible. */
+void gcm_report_store(u32 index, u32 value) { if (index < CELL_GCM_MAX_REPORT_COUNT) s_report_data[index].value = value; }
+
 /* One data word for the 3D engine (subchannel 0, or 1 unless GCM_SUBCH1_2D),
  * plus the methods whose answer the walker writes itself. `end_off`: the IO
  * offset just past the command the word belongs to. */
@@ -2805,9 +2808,11 @@ static void gcm_3d_method(rsx_state* st, u32 m, u32 v, int legacy_state_live, u3
      * later fence in the same batch overwrite it. */
     if (m == 0x50) gcm_ref_push_at(g_rsx_last_reference, s_fifo_getoff);
     /* NV4097_GET_REPORT: (type << 24) | offset into the report
-     * area. Sample counts are not measured, so a ZPASS query
-     * reports "visible" -- the conservative answer; reading 0
+     * area. A ZPASS query is counted by the card (rsx_zpass.h) and its
+     * number comes later; where nobody counts it, and for reports in main
+     * memory, it says "visible" -- the conservative answer; reading 0
      * tells the title every queried object is occluded. */
+    if (m == 0x17C8u) rsx_live_draw_zpass_clear();
     if (m == 0x1A8) s_report_dma = v;
     if (m == 0x1800) {
         const u32 off = v & 0xFFFFFFu, idx = off / 16u;
@@ -2826,7 +2831,7 @@ static void gcm_3d_method(rsx_state* st, u32 m, u32 v, int legacy_state_live, u3
             } else { static int un = 0; if (PS3_LOG_FIRST(un, 4)) printf("[GET_REPORT] main-memory offset 0x%X is not IO-mapped%c", off, 10); }
         } else if (idx < CELL_GCM_MAX_REPORT_COUNT) {
             s_report_data[idx].timestamp = ts;
-            s_report_data[idx].value = val;
+            if ((v >> 24) != 1u || !rsx_live_draw_zpass_report(idx)) s_report_data[idx].value = val;
         }
     }
 }

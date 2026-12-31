@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
-struct PerfNumbers { double fps = 0, low = 0, ms = 0, cpu = 0, gpu = 0, ram = 0, ram_all = 0, vram = 0, vram_all = 0; int target = 60; std::vector<float> frames; };   /* loads 0 to 1, below 0 = unknown; memory in GB; frames in ms, newest first */
+struct PerfNumbers { double fps = 0, low = 0, ms = 0, cpu = 0, gpu = 0, ram = 0, ram_all = 0, vram = 0, vram_all = 0; int target = 60; std::vector<float> frames; };   /* loads 0 to 1, below 0 = unknown; low 0 = not known yet; memory in GB; frames in ms, newest first */
 struct PerfPicture { int w = 0, h = 0; std::vector<uint8_t> rgba; };   /* colour times alpha */
 PerfPicture perf_panel_draw(const PerfNumbers& n, int level, int screen_h);
 /* The replay's bar (replay.cpp): the offer after a match, or the film's place with a mark for every wreck. */

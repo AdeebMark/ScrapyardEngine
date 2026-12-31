@@ -2,18 +2,19 @@
 """Puts the corrections of the 60 mode (src/rate_fix.h) into the lifted UK code: rate_fix.py [recomp folder]
 The places are in tools/rate_places_uk.txt; all must be found, or nothing is changed. May be run again.
 moment, pause: a store of a float register. smooth: a call of the title's smoothing (share in f3, least step in f4).
-share, keep, step with a register: that register is corrected before this instruction; way: a vector register. vshare: a share held in all four parts of one. push: speed = share * speed + push, both vector registers. skip: from here to that address only in a frame that completes a 1/30 s. press: what one press of a button adds, worked out with the frame's length squared. count: a whole number just changed by one. ground, over60, rise: one place each of their own. wander: a random factor. inl60: the third smoothing written out in place (registers: frame, share, step); turn: the same for a car's turning, and the value itself."""
+share, keep, step with a register: that register is corrected before this instruction; way: a vector register. vshare: a share held in all four parts of one. follow, vfollow: the same two for a camera's way to a car, made for the step the car has taken. frame: the length of a frame is evened out, before anything uses it. push: speed = share * speed + push, both vector registers. skip: from here to that address only in a frame that completes a 1/30 s. press: what one press of a button adds, worked out with the frame's length squared. count: a whole number just changed by one. ground, over60, rise: one place each of their own. wander: a random factor. inl60: the third smoothing written out in place (registers: frame, share, step); turn: the same for a car's turning, and the value itself."""
 import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'dev'))
 from lift_lines import Lift
 STORE = re.compile(r'\{ float ftmp = \(float\)ctx->fpr\[(\d+)\];.*?vm_write32\((.*), tmp\); \}')
-OURS = re.compile(r'(tm_rate_(?:way|ground|vshare|push|over60|inl60|turn|pad|rise)\([^;]*\); |if \(tm_rate_twice\(ctx\)\) return; |if \(tm_rate_skip\(\)\) goto loc_\w+; |ctx->[fg]pr\[\d+\] = tm_rate_\w+\([^;]*\); )+(/\* tm_rate_smooth \*/ )?')
+OURS = re.compile(r'(tm_rate_(?:way|ground|vshare|vfollow|push|over60|inl60|turn|pad|rise|frame)\([^;]*\); |if \(tm_rate_twice\(ctx\)\) return; |if \(tm_rate_skip\(\)\) goto loc_\w+; |ctx->[fg]pr\[\d+\] = tm_rate_\w+\([^;]*\); )+(/\* tm_rate_smooth \*/ )?')
 def place(L, at, a, kind, reg, bad):
     line = L.text[at[0]][at[1]]
     if kind not in ('moment', 'pause'):
         if kind == 'smooth': new = 'ctx->fpr[3] = tm_rate_share(ctx->fpr[3]); ctx->fpr[4] = tm_rate_step(ctx->fpr[4]); /* tm_rate_smooth */ '
         elif kind == 'ground': new = 'tm_rate_ground(ctx); '
         elif kind in ('over60', 'pad', 'rise'): new = 'tm_rate_%s(ctx); ' % kind
+        elif kind == 'frame': new = 'tm_rate_frame(); '
         elif kind == 'twice': new = 'if (tm_rate_twice(ctx)) return; '
         elif kind == 'skip': new = 'if (tm_rate_skip()) goto loc_%s; ' % reg[0].zfill(8)
         elif kind == 'script': new = 'ctx->gpr[3] = tm_rate_script(ctx->gpr[3], ctx->gpr[31], ctx->gpr[1]); '
@@ -21,7 +22,7 @@ def place(L, at, a, kind, reg, bad):
         elif kind in ('inl60', 'turn'): new = 'tm_rate_%s(%s); ' % (kind, ', '.join('&ctx->fpr[%s]' % r[1:] for r in reg))
         elif kind == 'count': new = 'ctx->gpr[%s] = tm_rate_count(ctx->gpr[%s], %d); ' % (reg[0][1:], reg[0][1:], int(reg[1]))
         elif kind == 'push': new = 'tm_rate_push(&ctx->vr[%s], &ctx->vr[%s]); ' % (reg[0][1:], reg[1][1:])
-        elif kind in ('way', 'vshare'): new = 'tm_rate_%s(&ctx->vr[%s]); ' % (kind, reg[0][1:])
+        elif kind in ('way', 'vshare', 'vfollow'): new = 'tm_rate_%s(&ctx->vr[%s]); ' % (kind, reg[0][1:])
         else: r = reg[0]; r = ('ctx->gpr[%s]' if r[0] == 'r' else 'ctx->fpr[%s]') % r[1:]; new = '%s = tm_rate_%s(%s); ' % (r, kind, r)
         if kind == 'smooth' and 'func_0062D8' not in line: bad.append(a); return 0
         k = len(line) - len(line.lstrip()); L.text[at[0]][at[1]] = line[:k] + new + line[k:]; return 1

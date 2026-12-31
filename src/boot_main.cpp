@@ -1207,6 +1207,7 @@ int main(int argc, char** argv)
                     char* eq = strchr(name, '=');
                     if (*name == '#' || !eq || eq == name) continue;
                     *eq = 0;
+                    if (!strcmp(name, "TM_REPLAY")) continue;               /* up to 0.3.0 the switch of the films, which are TM_FILM now: whoever had them off would have no 3D replay */
                     if (!getenv(name)) _putenv_s(name, eq + 1);
                 }
                 fclose(ini);
