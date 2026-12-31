@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #ifndef RSX_HDR_H
 #define RSX_HDR_H
 /* HDR10: the last step to the window while Windows shows its screen in HDR. Part of rsx_live_draw.c.
@@ -11,8 +12,6 @@
  *
  * cover = the picture's alpha: the title's final colours leave 0 there and what is drawn over them adds its own, so a white
  * letter is WHITE whatever burns behind it. Close to the screen's peak a soft limit acts on all three colours alike.
- * The idea of keeping the light beside the picture, and of the alpha as cover, is from Calypso's rsx_hdr.h (MIT, Copyright (c)
- * 2026 Calypso contributors, github.com/TheEvilMF/Calypso).
  *
  *   LD_HDR=auto|off          auto (default): HDR while it is switched on in Windows for the window's screen
  *   LD_HDR_WHITE=80..400     the picture's white in nits (200)
@@ -30,7 +29,12 @@ static struct {
     ID3D12Resource* back[2]; u32 back_w, back_h, back_pitch; int back_out; u32 copies, copy_flip;      /* effects over the whole picture so far, and the frame of the last one */
 } s_hdr;
 
-static float hdr_env(const char* n, float def, float lo, float hi) { const char* e = getenv(n); const float v = e && *e ? (float)atof(e) : def; return v < lo || v > hi ? def : v; }
+/* A number of the environment; what is missing or out of its bounds counts as not given. */
+static float hdr_env(const char* name, float not_given, float least, float most)
+{
+    const char* text = getenv(name); if (!text || !*text) return not_given;
+    const float value = (float)atof(text); return value >= least && value <= most ? value : not_given;
+}
 static void hdr_ask(void)
 {
     if (s_hdr.asked) return;
@@ -69,7 +73,7 @@ static int hdr_screen_on(void)
         }
         a->lpVtbl->Release(a);
     }
-    fprintf(stderr, "[hdr] the window's screen: %s, peak %.0f nits\n", was ? "HDR" : "SDR", (double)s_hdr.screen_peak);
+    fprintf(stderr, "[hdr] screen: %s, peak %.0f nits\n", was ? "HDR" : "SDR", (double)s_hdr.screen_peak);
     return was;
 }
 /* Asked once a frame, before anything touches a back buffer. */
@@ -82,12 +86,15 @@ static int hdr_prepare(void)
         "Texture2D<float4> t0 : register(t0); Texture2D<float3> t1 : register(t1); SamplerState s0 : register(s0);\n"
         "float4 vs(uint i : SV_VertexID) : SV_Position { float2 q = float2((i << 1) & 2, i & 2); return float4(q * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
         "float4 none(float4 p : SV_Position) : SV_Target { return 0; }\n"
+        "static const float3x3 BT2020 = { 0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595 };\n"
+        /* The brightest colour comes ever closer to PEAK and never reaches it; the others keep their share of it. White itself is left alone as long as the screen can show it. */
+        "float3 under_peak(float3 nits) {\n"
+        "    float top = max(nits.r, max(nits.g, nits.b)), start = clamp(n.x, 0.75 * n.y, 0.98 * n.y), left = n.y - start;\n"
+        "    return top > start ? nits * ((n.y - left * exp((start - top) / left)) / top) : nits; }\n"
         "float4 ps(float4 p : SV_Position) : SV_Target {\n"
         "    float4 c = t0.Load(int3(p.xy, 0)); float3 l = c.rgb <= 0.04045 ? c.rgb / 12.92 : pow((c.rgb + 0.055) / 1.055, 2.4);\n"
         "    float2 q = (p.xy - at.xy) / at.zw; if (n.z > 0 && all(q == saturate(q))) l += t1.SampleLevel(s0, q, 0) * n.z * (1 - c.a);\n"
-        "    l *= n.x; float m = max(l.r, max(l.g, l.b)), k = min(max(0.75 * n.y, n.x), 0.98 * n.y);\n"
-        "    if (m > k) l *= (k + (n.y - k) * (1 - exp((k - m) / (n.y - k)))) / m;\n"
-        "    l = mul(float3x3(0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595), l);\n"
+        "    l = mul(BT2020, under_peak(l * n.x));\n"
         "    float3 y = pow(saturate(l / 10000), 0.1593017578125);\n"
         "    return float4(pow((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y), 78.84375), 1); }\n";
     ID3DBlob *vs = NULL, *ps = NULL, *no = NULL, *sig = NULL, *err = NULL; int ok = 0;
@@ -109,7 +116,7 @@ static int hdr_prepare(void)
     if (FAILED(g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &d, &IID_ID3D12PipelineState, (void**)&s_hdr.pso))) goto out;
     d.PS.pShaderBytecode = no->lpVtbl->GetBufferPointer(no); d.PS.BytecodeLength = no->lpVtbl->GetBufferSize(no); d.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; d.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALPHA;
     if (FAILED(g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &d, &IID_ID3D12PipelineState, (void**)&s_hdr.alpha0))) goto out;
-    D3D12_DESCRIPTOR_HEAP_DESC hd = {0}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 2; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+    D3D12_DESCRIPTOR_HEAP_DESC hd = {0}; hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV; hd.NumDescriptors = 4; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
     if (FAILED(g.dev->lpVtbl->CreateDescriptorHeap(g.dev, &hd, &IID_ID3D12DescriptorHeap, (void**)&s_hdr.srv))) goto out;
     hd.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV; hd.NumDescriptors = 1; hd.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
     ok = SUCCEEDED(g.dev->lpVtbl->CreateDescriptorHeap(g.dev, &hd, &IID_ID3D12DescriptorHeap, (void**)&s_hdr.rtv));
@@ -154,9 +161,10 @@ static void hdr_finish(u32 bbi, int scene)
     pf_tex* const l = scene && s_hdr.light && s_ld_flips - s_hdr.light_flip <= 1u ? s_hdr.light : NULL;
     if (l && l->state != D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) { ld_barrier(l->r, l->state, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE); l->state = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE; }
     D3D12_CPU_DESCRIPTOR_HANDLE c, rtv; D3D12_GPU_DESCRIPTOR_HANDLE t;
-    s_hdr.srv->lpVtbl->GetCPUDescriptorHandleForHeapStart(s_hdr.srv, &c); s_hdr.srv->lpVtbl->GetGPUDescriptorHandleForHeapStart(s_hdr.srv, &t); s_hdr.rtv->lpVtbl->GetCPUDescriptorHandleForHeapStart(s_hdr.rtv, &rtv);
+    s_hdr.srv->lpVtbl->GetCPUDescriptorHandleForHeapStart(s_hdr.srv, &c); s_hdr.srv->lpVtbl->GetGPUDescriptorHandleForHeapStart(s_hdr.srv, &t); c.ptr += (SIZE_T)s_ld_set_now * 2u * g.srv_step; t.ptr += (u64)s_ld_set_now * 2u * g.srv_step;      /* each frame its own two */
+    s_hdr.rtv->lpVtbl->GetCPUDescriptorHandleForHeapStart(s_hdr.rtv, &rtv);
     D3D12_SHADER_RESOURCE_VIEW_DESC v = {0}; v.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D; v.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; v.Texture2D.MipLevels = 1;
-    v.Format = DXGI_FORMAT_R8G8B8A8_UNORM; g.dev->lpVtbl->CreateShaderResourceView(g.dev, s_hdr.mid, &v, c); c.ptr += g.srv_step;      /* the last present waited for the card */
+    v.Format = DXGI_FORMAT_R8G8B8A8_UNORM; g.dev->lpVtbl->CreateShaderResourceView(g.dev, s_hdr.mid, &v, c); c.ptr += g.srv_step;
     v.Format = DXGI_FORMAT_R11G11B10_FLOAT; g.dev->lpVtbl->CreateShaderResourceView(g.dev, l ? l->r : NULL, &v, c);
     ID3D12Resource* const real = s_hdr.real[bbi]; g.dev->lpVtbl->CreateRenderTargetView(g.dev, real, NULL, rtv);
     ld_barrier(s_hdr.mid, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE); ld_barrier(real, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);

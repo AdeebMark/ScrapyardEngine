@@ -3,7 +3,7 @@
 lan_test.py start [n]      server and n copies (default 2); logs meta/lan_<n>.log, saves are copies in meta/lan_save_<n>
 lan_test.py <n> click X Y | move X Y | pad MASK [REPORTS [LX LY]] | key LETTER|ESC | shot NAME | log PATTERN      n = 1, 2 or all; X Y as on a 1280x720 picture
 lan_test.py stop           ends only what start began
-The server is Calypso's (MIT): CALYPSO_SERVER=<exe>, default sdk/server/calypso-server.exe; LAN_GO=quick,quick: TM_ONLINE_GO of each; 'join' waits for the room of the first; LAN_DELAY=<seconds between the starts>; LAN_HOST=<another server> with LAN_NAMES=a,b and LAN_TICKETS=x,y; LAN_SERVER=<more for its command line, such as --listing FILE>. Pictures are the game's: never commit them."""
+The server is ours (server/rooms): ROOM_SERVER=<exe>, default server/rooms/target/release/scrapyard-rooms.exe; LAN_GO=quick,quick: TM_ONLINE_GO of each; 'join' waits for the room of the first; LAN_DELAY=<seconds between the starts>; LAN_HOST=<another server> with LAN_NAMES=a,b and LAN_TICKETS=x,y; LAN_SERVER=<more for its command line, such as --listing FILE>. Pictures are the game's: never commit them."""
 import ctypes, json, os, re, shutil, subprocess, sys, time
 from ctypes import wintypes as w
 R = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')); os.chdir(R); STATE = 'meta/lan_test.json'
@@ -30,7 +30,7 @@ def room_ip(host):
 def start(n):
     if os.path.exists(STATE): sys.exit('still running? lan_test.py stop first')
     names = os.environ.get('LAN_NAMES', '').split(','); tickets = os.environ.get('LAN_TICKETS', '').split(','); far = os.environ.get('LAN_HOST')
-    exe = os.path.abspath(os.environ.get('CALYPSO_SERVER', 'sdk/server/calypso-server.exe')); st = {'games': []}
+    exe = os.path.abspath(os.environ.get('ROOM_SERVER', 'server/rooms/target/release/scrapyard-rooms.exe')); st = {'games': []}
     st['server'] = None if far else subprocess.Popen([exe, '--bind', '127.0.0.1', '--version', version(), *os.environ.get('LAN_SERVER', '').split()], stdout=open('meta/lan_server.log', 'w'), stderr=subprocess.STDOUT, creationflags=0x08000000).pid
     for i in range(1, n + 1):
         root = os.path.abspath('meta/lan_save_%d' % i); src = save_root()
@@ -38,7 +38,7 @@ def start(n):
         pad = os.path.abspath('meta/lan_pad_%d.txt' % i); open(pad, 'w').close(); log = 'meta/lan_%d.log' % i
         env = dict(os.environ, PS3_VFS_ROOT=os.path.abspath('input'), RSX_LIVE_DRAW='1', GCM_SUBCH1_3D='1', TM_LOADDONE='0', TM_SKIP_INTRO='1', PS3_VERBOSE='0', GCM_SEMA_ACQUIRE='1',
                    TM_NO_MLAA='0', TM_JQ_WORKERS='3', TM_JQ_EXTRA='2', TM_SOUND_CORE='0', PS3_WINDOW='1280x720', PS3_BORDERLESS='0', RSX_RENDER_SCALE='1', TM_REPLAY='0', TM_REPLAY_SAVE='0', TM_HD='0', TM_CHEATS='', TM_MODS=os.environ.get('LAN_MODS', ''),
-                   PS3_GAMEDATA_ROOT=root, PAD_FILE=pad, TM_MENU_MOUSE='log', TM_GAMELOG='1', LD_PRESENT_INTERVAL='0', PS3_NET_ONLINE='1', PS3_NET_LAN=far or '127.0.0.1', PS3_NET_DOOR='0', PS3_NET_LOG='1', TM_NET_POS=os.path.abspath('meta/lan_pos_%d.txt' % i), PS3_NP_ONLINE_ID=names[i - 1] if len(names) >= i and names[i - 1] else 'Tester_%d' % i, PS3_NET_TICKET=tickets[i - 1] if len(tickets) >= i else '')
+                   PS3_GAMEDATA_ROOT=root, PAD_FILE=pad, TM_MENU_MOUSE='log', TM_GAMELOG='1', LD_PRESENT_INTERVAL='0', PS3_NET_ONLINE='1', PS3_NET_LAN=far or '127.0.0.1', PS3_NET_DOOR=os.environ.get('LAN_DOOR', '0'), PS3_NET_LOG='1', TM_NET_POS=os.path.abspath('meta/lan_pos_%d.txt' % i), PS3_NP_ONLINE_ID=names[i - 1] if len(names) >= i and names[i - 1] else 'Tester_%d' % i, PS3_NET_TICKET=tickets[i - 1] if len(tickets) >= i else '')
         fps = os.environ.get('LAN_FPS', '60').split(','); env['TM_FPS'] = fps[min(i, len(fps)) - 1]; go = os.environ.get('LAN_GO', '').split(','); g_ = go[min(i, len(go)) - 1]; env['TM_ONLINE_GO'] = 'join:' + room_ip(names[0] or 'Tester_1') if g_ == 'join' else g_; env['TM_NET_MEET'] = os.path.abspath('meta/lan_meet_%d' % i)      # LAN_FPS=30,0: the first at 30, the second without a limit
         json.dump(st, open(STATE, 'w')); p = subprocess.Popen([os.environ.get('TM_EXE', 'build\\twistedmetal.exe'), os.path.abspath('input/EBOOT.elf')], env=env, stdout=open(log, 'w'), stderr=subprocess.STDOUT, creationflags=0x08000000); st['games'].append(p.pid); time.sleep(float(os.environ.get('LAN_DELAY', 3)) if i < n else 0)
     json.dump(st, open(STATE, 'w')); print(st['games'])

@@ -1,4 +1,5 @@
-/* The title's cameras: photo mode, field of view and wide windows.
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
+/* The title's cameras: photo mode and the camera of a replay (wide windows and the field of view: wide_view.cpp).
  *
  * A camera (0x0066xxxx): +0x080 view matrix, +0x0C0 its place in the world (rows right, forward, up, position; z is up),
  * +0x100 / +0x140 view x projection of the frame before / of this one, +0x2E0 the place as it was asked for (+0x33A = 1: work
@@ -7,15 +8,18 @@
  * func_00658E60 copies them at the start of the drawing into the renderer's table 0x01912290 (4 x 0x2D70). */
 #if defined(TM_TITLE_BCES01400)
 #include "ppu_recomp.h"
+#include "our_cars.h"
 extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on other machines */
 #include "rate_fix.h"
 #include "replay_world.h"
 #include "bench.h"
 #include "game_menu.h"
 #include "editor.h"
+#include "wide_view.h"
 int tm_edit_wanted(); void tm_edit_opened();      /* replay.cpp */
 extern "C" void tm_world_clock(void);
 #include <atomic>
+#include <bit>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -33,17 +37,13 @@ extern "C" void tm_world_clock(void);
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
-void func_0066E970_lifted(ppu_context* ctx); void func_0066ED08_lifted(ppu_context* ctx); void func_0066EEB8_lifted(ppu_context* ctx);
-void func_006AE664_lifted(ppu_context* ctx); void func_006AE888_lifted(ppu_context* ctx); void func_001390E8_lifted(ppu_context* ctx);
-void func_006AE290(ppu_context* ctx);          /* (split layout): every view's camera gets its shape */
-void func_0066E808_lifted(ppu_context* ctx); void func_00658E60_lifted(ppu_context* ctx); void func_004DF010_lifted(ppu_context* ctx); void func_0066E8C8_lifted(ppu_context* ctx);
+void func_0066E808_lifted(ppu_context* ctx); void func_00658E60_lifted(ppu_context* ctx); void func_004DF010_lifted(ppu_context* ctx);
 void func_0066E808(ppu_context* ctx); void func_0066E8C8(ppu_context* ctx);
 
 extern "C" int (*g_rsx_window_key_hook)(int key);                              /* rsx_null_backend.c */
 extern "C" void (*cellPad_taken_hook)(uint32_t port, uint16_t* button);        /* cellPad.c */
 extern "C" void rsx_live_draw_hide_over(int on);                               /* rsx_live_draw.c */
 extern "C" void rsx_live_draw_output_size(uint32_t* w, uint32_t* h);
-extern "C" void rsx_live_draw_wide(float share);
 extern "C" int rsx_live_draw_menu_set(const void* rgba, uint32_t w, uint32_t h, float shade);
 extern "C" void rsx_live_draw_menu_on(int on);
 extern "C" int cellPad_keyboard_active(void);
@@ -51,15 +51,15 @@ extern "C" { extern volatile int g_tm_gpu_postfx; }
 
 namespace {
 constexpr uint32_t CAMERAS = 0x01A05D70u, LAYOUT = 0x01A05D10u, PAUSED = 0x017B0D18u;
-float rf(uint32_t a) { const uint32_t v = vm_read32(a); float f; memcpy(&f, &v, 4); return f; }
-void wf(uint32_t a, float f) { uint32_t v; memcpy(&v, &f, 4); vm_write32(a, v); }
+float rf(uint32_t at) { return std::bit_cast<float>(vm_read32(at)); }
+void wf(uint32_t at, float number) { vm_write32(at, std::bit_cast<uint32_t>(number)); }
 bool there(uint32_t p) { return p >= 0x10000u && p < 0x50000000u; }
 
 /* ---- photo mode: F5 in a match. The match stands still, the camera flies, only the view is drawn. ---- */
 std::atomic<int> s_wish{ 0 }, s_wish_editor{ 0 };                  /* asked for (a key) */
 bool s_photo; uint32_t s_cam; uint8_t s_own[0x340]; double s_pos[3], s_yaw, s_pitch, s_zoom; LARGE_INTEGER s_last;
 std::atomic<uint32_t> s_pad{ 0x80808080u }; std::atomic<uint32_t> s_buttons{ 0 };      /* the controller while it flies the camera */
-std::atomic<ULONGLONG> s_drove{ 0 };           /* when a vehicle was last moved: a match runs */
+std::atomic<uint32_t> s_test_car{ 0 }; std::atomic<ULONGLONG> s_drove{ 0 };           /* when a vehicle was last moved: a match runs */
 bool s_key_cam, s_key_was, s_mouse;
 
 HWND window() { static HWND w; if (!w || !IsWindow(w)) { struct F { static BOOL CALLBACK f(HWND h, LPARAM p) { DWORD id; GetWindowThreadProcessId(h, &id); RECT r;
@@ -129,50 +129,8 @@ void run(ppu_context* ctx, void (*f)(ppu_context*), uint32_t r3, double f1 = 0) 
 {
     static thread_local ppu_context keep; memcpy(&keep, ctx, sizeof keep); ctx->gpr[3] = r3; ctx->fpr[1] = f1; f(ctx); memcpy(ctx, &keep, sizeof keep);
 }
-/* ---- wide windows and field of view (after Calypso's tm_wide.cpp, MIT). TM_WIDE=auto | 21:9 | 32:9 | a number: in a match the
- * title's cameras get that shape, as high as before and wider to the sides; the title's 1280x704 picture holds it squeezed and the
- * renderer draws it out again. TM_FOV=80..130: how much the camera sees, in percent of the title's own. Menus stay 16:9. ---- */
-constexpr uint32_t SHAPE = 0x01A05D80u, SHAPE_VIEW = 0x01A05D84u, TABLE = 0x01912290u, TABLE_NEXT = 0x00F4A448u;
-constexpr float TITLE = 0.5625f; constexpr double DEG = 57.29577951308232;
-double s_more = 1; bool s_again; bool s_new_in_pause;
+constexpr uint32_t TABLE = 0x01912290u, TABLE_NEXT = 0x00F4A448u;
 bool paused() { return vm_read8(PAUSED) || vm_read8(PAUSED + 2); }
-double gain() { const float s = rf(SHAPE); return s > .05f && s < TITLE - .0005f ? (double)TITLE / s : 1; }
-void lens(uint32_t cam)      /* the title works out up-and-down from across: in a wide shape that would cut the top and bottom off */
-{
-    const double k = gain() * s_more; if ((k == 1 && !s_again) || !there(cam) || !vm_read8(cam + 0x338u)) return;
-    const float own = rf(cam + 0x320u); if (fabs(own - rf(SHAPE)) > .001 && fabs(own - rf(SHAPE_VIEW)) > .001) return;      /* mirrors, missiles, the screen's 3D marks */
-    const double t = own * tan(rf(cam + 0x324u) / DEG / 2) * k; if (!(t > 0 && t < 100)) return;
-    wf(cam + 0x32Cu, (float)t); wf(cam + 0x328u, (float)(2 * atan(t) * DEG)); if (s_again) vm_write8(cam + 0x339u, 1);
-}
-std::atomic<double> s_asked{ -2 }, s_wider{ 0 };      /* TM_WIDE: -1 off, 0 the window's; TM_FOV */
-void options(const char* wide, const char* fov)
-{
-    s_asked = [&] { const char* e = wide; if (!e || !*e || !strcmp(e, "0") || !_stricmp(e, "off")) return -1.0; if (!strcmp(e, "auto")) return 0.0; if (!strcmp(e, "21:9")) return 64 / 27.0;
-        char* q; double s = strtod(e, &q); if (*q == ':') s /= atof(q + 1); return s > 1.7 && s < 3.7 ? s : -1.0; }();
-    const int p = fov ? atoi(fov) : 100; s_wider = p >= 60 && p <= 160 ? p / 100.0 : 1;
-}
-float wanted()
-{
-    const double asked = s_asked;
-    if (asked < 0 || vm_read32(LAYOUT) || !g_tm_gpu_postfx) return TITLE;      /* two views fill 16:9 exactly; with the effects on the processor nothing says when the view is finished */
-    static bool in; const ULONGLONG since = GetTickCount64() - s_drove; if (since < 300) in = true; else if (since > 700 && !paused()) in = false;
-    if (!in) return TITLE;
-    double s = asked; uint32_t w = 0, h = 0; rsx_live_draw_output_size(&w, &h); if (w && h) { const double have = (double)w / h; if (!s || fabs(have - s) < .05) s = have; } else if (!s) return TITLE;
-    s = 1 / s; return s > TITLE - .006 ? TITLE : s < .27 ? .27f : (float)s;
-}
-void shape(ppu_context* ctx)
-{
-    const float now = rf(SHAPE); if (!(now > .05f && now < 2)) return;
-    const double more = s_wider;
-    const float s = wanted(); const bool fresh = fabs(s - now) > .0002; if (!fresh && more == s_more) return;
-    s_new_in_pause = paused();
-    if (more != s_more) { s_more = more; s_again = true; wf(0x00138924u, (float)(1 / more)); wf(0x000D86A0u, (float)(1 / more)); fprintf(stderr, "[wide] field of view %.0f %%\n", more * 100); }      /* how far before the camera the screen's 3D parts stand: they keep their size */
-    wf(SHAPE, s); run(ctx, func_006AE290, vm_read32(LAYOUT)); s_again = false;
-    if (fresh) { rsx_live_draw_wide(s / TITLE); fprintf(stderr, "[wide] picture %.3f : 1 (was %.3f : 1)\n", 1 / s, 1 / now); }
-}
-double middle(uint32_t rect) { return (rf(rect) - 8388608.0) + .5 * (rf(rect + 8) - 8388608.0); }      /* x, y, width, height, each a float of 2^23 + the number */
-bool of_view(uint32_t cam) { return gain() != 1 && there(cam) && fabs(rf(cam + 0x320u) - rf(SHAPE)) < .001; }
-thread_local bool s_name; thread_local float s_name_x;
 void end(ppu_context* ctx)
 {
     editor_close();
@@ -227,14 +185,15 @@ void fly(ppu_context* ctx)
     double side = axis(p >> 24), ahead = -axis(p >> 16), look_x = axis(p >> 8), look_y = -axis(p), up = ((b >> 9 & 1) ? 1 : 0) - ((b >> 8 & 1) ? 1 : 0);
     side += key('D') - key('A'); ahead += key('W') - key('S'); up += key('E') - key('Q'); look_x += key(VK_RIGHT) - key(VK_LEFT); look_y += key(VK_UP) - key(VK_DOWN);
     const bool edit = editor_on(); double zoom = key('X') - key('Z') + (edit ? 0 : ((b >> 11 & 1) ? 1 : 0) - ((b >> 10 & 1) ? 1 : 0));
-    if (front) {      /* the mouse turns it; the pointer is held in the middle */
+    static const bool still = getenv("TM_PHOTO_TEST") != nullptr;
+    if (front && !still) {      /* the mouse turns it; the pointer is held in the middle */
         RECT r; GetClientRect(w, &r); POINT m{ r.right / 2, r.bottom / 2 }, now; ClientToScreen(w, &m); if (GetCursorPos(&now)) { if (s_mouse) { if (now.x != m.x || now.y != m.y) s_touched = GetTickCount64(); s_yaw -= (now.x - m.x) * .0022 / s_zoom; s_pitch -= (now.y - m.y) * .0022 / s_zoom; } SetCursorPos(m.x, m.y); } s_mouse = true; } else s_mouse = false;
     if (side || ahead || up || look_x || look_y || zoom || s_key_cam != s_key_was) s_touched = GetTickCount64();
     s_key_was = s_key_cam;
     const double fast = key(VK_SHIFT) ? 4 : key(VK_CONTROL) ? .2 : 1; s_zoom = fmax(.6, fmin(8, s_zoom * exp(zoom * dt)));
     s_yaw -= look_x * 1.8 * dt / s_zoom; s_pitch = fmax(-1.55, fmin(1.55, s_pitch + look_y * 1.4 * dt / s_zoom));
-    if (const char* t = getenv("TM_PHOTO_TEST")) { static FILETIME last; WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExA(t, GetFileExInfoStandard, &a) && CompareFileTime(&a.ftLastWriteTime, &last)) { last = a.ftLastWriteTime;      /* testing: "yaw pitch ahead up zoom", degrees and units */
-        if (FILE* f = fopen(t, "r")) { double y, i, g, u, z; if (fscanf(f, "%lf %lf %lf %lf %lf", &y, &i, &g, &u, &z) == 5) { s_yaw += y / 57.29578; s_pitch = i / 57.29578; s_pos[0] += g * cos(s_yaw); s_pos[1] += g * sin(s_yaw); s_pos[2] += u; s_zoom = z; } fclose(f); } } }
+    if (const char* t = getenv("TM_PHOTO_TEST")) { static FILETIME last; WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExA(t, GetFileExInfoStandard, &a) && CompareFileTime(&a.ftLastWriteTime, &last)) { last = a.ftLastWriteTime;      /* testing: "yaw pitch ahead up zoom", degrees and units; "car angle distance height zoom": looks at the player's vehicle, 0 = from behind, 90 = from its right side; "eye x y z  x y z zoom": stands at the first place, looks at the second */
+        if (FILE* f = fopen(t, "r")) { double y, i, g, u, z, to[3]; if (fscanf(f, "eye %lf %lf %lf %lf %lf %lf %lf", &y, &i, &g, &to[0], &to[1], &to[2], &z) == 7) { const double at[3] = { y, i, g }; for (int k = 0; k < 3; k++) { s_pos[k] = at[k]; to[k] -= at[k]; } s_yaw = atan2(to[1], to[0]); s_pitch = atan2(to[2], hypot(to[0], to[1])); s_zoom = z; } else if (rewind(f), fscanf(f, "car %lf %lf %lf %lf", &y, &g, &u, &z) == 4) { if (const uint32_t c = s_test_car) { const double a = y / 57.29578, hx = rf(c + 0x100u), hy = rf(c + 0x104u), bx = -hx * cos(a) + hy * sin(a), by = -hy * cos(a) - hx * sin(a); s_pos[0] = rf(c + 0x120u) + g * bx; s_pos[1] = rf(c + 0x124u) + g * by; s_pos[2] = rf(c + 0x128u) + u; s_yaw = atan2(-by, -bx); s_pitch = atan2(-u, g); s_zoom = z; } } else if (rewind(f), fscanf(f, "%lf %lf %lf %lf %lf", &y, &i, &g, &u, &z) == 5) { s_yaw += y / 57.29578; s_pitch = i / 57.29578; s_pos[0] += g * cos(s_yaw); s_pos[1] += g * sin(s_yaw); s_pos[2] += u; s_zoom = z; } fclose(f); } } }
     const double cy = cos(s_yaw), sy = sin(s_yaw), cp = cos(s_pitch), sp = sin(s_pitch), v = 40 * fast * dt, m[4][4] = { { sy, -cy, 0, 0 }, { cy * cp, sy * cp, sp, 0 }, { -cy * sp, -sy * sp, cp, 0 }, {} };
     for (int i = 0; i < 3; i++) s_pos[i] += v * (m[0][i] * side + m[1][i] * ahead + (i == 2 ? up : 0));
     for (uint32_t r = 0; r < 4; r++) for (uint32_t i = 0; i < 4; i++) wf(cam + 0x2E0u + 16 * r + 4 * i, (float)(r < 3 ? m[r][i] : i < 3 ? s_pos[i] : 1));
@@ -266,11 +225,12 @@ int on_key(int k)
 }
 }
 
+void tm_camera_test_car(uint32_t body) { s_test_car = body; }      /* cheats.cpp: the vehicle of the player here, for TM_PHOTO_TEST */
 extern "C" void tm_camera_drove(void) { s_drove = GetTickCount64(); }      /* cheats.cpp: a vehicle was moved */
 extern "C" void tm_camera_pad(const uint16_t* b) { s_pad = (uint32_t)(b[6] & 255) << 24 | (b[7] & 255) << 16 | (b[4] & 255) << 8 | (b[5] & 255); s_buttons = b[2] | b[3] << 8; }      /* the controller during a replay */
 void tm_online_frame(void);      /* online.cpp */
 void tm_chat_frame(ppu_context* ctx);      /* chat.cpp */
-void func_004DF010(ppu_context* ctx) { tm_online_frame(); tm_chat_frame(ctx); tm_world_clock(); if (s_photo) vm_write8(PAUSED, 1); menu_pause(); func_004DF010_lifted(ctx); tm_rate_clock(); shape(ctx); }
+void func_004DF010(ppu_context* ctx) { tm_online_frame(); tm_our_cars_frame(); tm_chat_frame(ctx); tm_world_clock(); if (s_photo) vm_write8(PAUSED, 1); menu_pause(); func_004DF010_lifted(ctx); tm_rate_clock(); tm_wide_step(ctx, GetTickCount64() - s_drove, paused()); }
 void func_0066E808(ppu_context* ctx)      /* a camera's matrices, from its place and its lens */
 {
     const uint32_t cam = (uint32_t)ctx->gpr[3];
@@ -282,38 +242,14 @@ void func_00658E60(ppu_context* ctx)
     static const bool test = getenv("TM_PHOTO_TEST") != nullptr; if (test && !s_photo && GetFileAttributesA(getenv("TM_PHOTO_TEST")) != INVALID_FILE_ATTRIBUTES) s_wish = 1;
     fly(ctx); const uint32_t base = TABLE + (vm_read32(TABLE_NEXT) & 3u) * 0x2D70u; func_00658E60_lifted(ctx); const uint32_t n = vm_read32(base + 4u);
     if (s_world_on && n) { s_world_cut = false; world_put(ctx, base + 0x20u); }
-    if (s_new_in_pause && (s_new_in_pause = paused())) for (uint32_t k = 0; k < n && k < 4u; k++) memcpy(vm_base + base + 0x120u + 0x340u * k, vm_base + base + 0x160u + 0x340u * k, 0x40);      /* a new shape while paused: no motion blur of the change */
-    if (gain() * s_more != 1) for (uint32_t k = 0; k < n && k < 4u; k++) {      /* the renderer's copies: how far they really see across */
-        const uint32_t c = base + 0x20u + 0x340u * k; const double t = rf(c + 0x32Cu), s = rf(c + 0x320u); if (s > .01 && t > 0) wf(c + 0x324u, (float)(2 * atan(t / s) * DEG)); }
+    tm_wide_drawn(base + 0x20u, 0x340u, n, paused());
 }
-void func_0066E8C8(ppu_context* ctx) { const uint32_t cam = (uint32_t)ctx->gpr[3]; func_0066E8C8_lifted(ctx); lens(cam); }
-void func_0066E970(ppu_context* ctx) { const uint32_t cam = (uint32_t)ctx->gpr[3]; func_0066E970_lifted(ctx); lens(cam); }
-extern "C" void tm_camera_lens(uint32_t cam) { lens(cam); }      /* 0066EA98 (US 0066DD48), the field of view from its tangent: its wrapper is in hle_extra.cpp */
-/* Asked for by what lies over the view (the radar, texts make themselves square with it): that is drawn for 16:9 and squeezed by the renderer. */
-void func_006AE664(ppu_context* ctx) { func_006AE664_lifted(ctx); if (!vm_read32(LAYOUT) && gain() != 1) ctx->fpr[1] = TITLE; }
-/* The screen's 3D parts (health, turbo, d-pad, arrows) stand before the camera at places made from the shape: those of 16:9 end up in the middle by themselves. */
-void func_006AE888(ppu_context* ctx) { const float s = rf(SHAPE_VIEW); const bool other = !vm_read32(LAYOUT) && gain() != 1; if (other) wf(SHAPE_VIEW, TITLE); func_006AE888_lifted(ctx); if (other) wf(SHAPE_VIEW, s); }
-/* Points of the world on the screen: labels are flat and get squeezed, so they go further out first. */
-void func_0066ED08(ppu_context* ctx)
-{
-    const uint32_t cam = (uint32_t)ctx->gpr[3], rect = (uint32_t)ctx->gpr[7], x = (uint32_t)ctx->gpr[8]; const double k = gain(); const bool on = of_view(cam) && rect && x; const double mid = on ? middle(rect) : 0;
-    func_0066ED08_lifted(ctx); if (on) wf(x, (float)(mid + (rf(x) - mid) * k));
-}
-void func_0066EEB8(ppu_context* ctx)
-{
-    const uint32_t cam = (uint32_t)ctx->gpr[3], out = (uint32_t)ctx->gpr[4], rect = (uint32_t)ctx->gpr[6]; const double k = gain(); s_name = of_view(cam) && out && rect; const double mid = s_name ? middle(rect) : 0;
-    func_0066EEB8_lifted(ctx); if (s_name) { s_name_x = (float)(mid + (rf(out) - mid) * k); wf(out, s_name_x); }
-}
-/* Names, bars and damage numbers: it holds x inside the 16:9 rectangle; a car beside that keeps its name. out + 8: 1 = in the picture. */
-void func_001390E8(ppu_context* ctx) { const uint32_t out = (uint32_t)ctx->gpr[3]; s_name = false; func_001390E8_lifted(ctx); if (s_name && (uint32_t)ctx->gpr[3] == 1 && rf(out + 8) == 1) wf(out, s_name_x); s_name = false; }
-extern "C" void tm_camera_options(const char* wide, const char* fov) { options(wide, fov); }
 void tm_photo_note(const char* what) { note(what, 4000); }      /* editor.cpp */
 extern "C" int tm_camera_photo(void) { s_wish = 1; return 1; }
 extern "C" int tm_camera_editor(void) { s_wish_editor = 1; s_wish = 1; return 1; }
-extern "C" void tm_camera_init(void) { options(getenv("TM_WIDE"), getenv("TM_FOV")); s_key_next = g_rsx_window_key_hook; g_rsx_window_key_hook = on_key; cellPad_taken_hook = on_pad; }
+extern "C" void tm_camera_init(void) { tm_camera_options(getenv("TM_WIDE"), getenv("TM_FOV")); s_key_next = g_rsx_window_key_hook; g_rsx_window_key_hook = on_key; cellPad_taken_hook = on_pad; }
 #else
 extern "C" void tm_camera_init(void) {}
-extern "C" void tm_camera_options(const char*, const char*) {}
 extern "C" int tm_camera_photo(void) { return 0; }
 extern "C" int tm_camera_editor(void) { return 0; }
 #endif

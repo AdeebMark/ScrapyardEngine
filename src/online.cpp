@@ -1,13 +1,16 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /*
- * Matches with other PCs at any frame rate (European build).
+ * Matches with other PCs at any frame rate, and what they may send us (European build). Written from the title's own code.
  *
- * The title moves other players' vehicles towards what their owners send, and turns their gunners, only in frames of at
- * least 8 ms: on the console that meant "not while paused". Above 125 frames a second it meant never. The vehicles' step
- * takes any frame time, so its limit becomes 0.5 ms; the gunners' has 60 a second written into it and runs that often.
- *
- * Found and first solved by Calypso (tm_online.cpp, MIT) in the US build 1.06; the addresses here are of BCES01400, each
- * the same distance in front of the same function (000623C0, 00122A20, 0018AB90, 00167440, 00167658).
- * The length checks of packets (tm_answer_fits, tm_piece_fits) are Calypso's too: US 1.06 007254C0, 0072617C, 0073A690.
+ * 1. Short frames. Five routines for other players' vehicles begin with a comparison: is this frame shorter than 8 ms, then go home. It
+ *    was made for the pause, where a frame lasts nothing. The number stands in front of each routine, so it can be changed there.
+ *    - Three of them move the vehicle itself. They work with any frame time, so only a pause has to stop them: 0.5 ms.
+ *    - Two turn the gunner (00167440, 00167658). They count with the frame's time or with the time between two pictures of the screen,
+ *      whichever is longer, so in shorter frames they would turn him too fast. For these the number is a switch: a clock, one for all
+ *      players, opens it as often as that time has passed. A closed routine still takes note of a new packet: it does so in front of the
+ *      comparison.
+ * 2. Lengths. In three places the title copies as many bytes as a packet says, into room of a fixed size. tools/post_lift.py calls us in
+ *    front of these copies; what does not fit is left out.
  */
 #include <algorithm>
 #include <cstdint>
@@ -18,35 +21,54 @@
 #include "ppu_recomp.h"
 
 #ifdef TM_TITLE_BCES01400
-static float rf(uint32_t a) { const uint32_t u = vm_read32(a); float f; memcpy(&f, &u, 4); return f; }
+namespace {
+float rf(uint32_t at) { float v; const uint32_t bits = vm_read32(at); memcpy(&v, &bits, sizeof v); return v; }
+void put(uint32_t at, float v) { uint32_t bits; memcpy(&bits, &v, sizeof bits); vm_write32(at, bits); }
 
-void tm_online_frame(void)      /* once a frame, src/camera.cpp; the first one does it */
+constexpr float TITLES = 0.008f, PAUSED_ONLY = 0.0005f, CLOSED = 1000.0f;      /* seconds */
+constexpr uint32_t VEHICLES[] = { 0x000622E0u, 0x00122944u, 0x0018AAC0u }, GUNNERS[] = { 0x00167428u, 0x00167640u };
+bool s_known;      /* all five numbers are the ones we expect */
+
+/* The time of a frame, and the shortest one the gunner's routines count with: pictures of the screen for each frame, by 60. */
+float frame_time() { constexpr uint32_t CLOCK = 0x017B0CF0u; return rf(CLOCK + 0x18u) * rf(CLOCK + 0x24u); }
+float gunner_time() { const uint32_t screen = vm_read32(0x00F4A2C8u); return screen ? (float)(int32_t)vm_read32(screen + 0x254u) / rf(0x00F42B24u) : 0.0f; }
+
+void look_at_limits()
 {
-    static bool done; if (done) return; done = true;
-    static const uint32_t at[5] = { 0x000622E0u, 0x00122944u, 0x0018AAC0u, 0x00167428u, 0x00167640u };
-    int n = 0; for (uint32_t a : at) if (vm_read32(a) == 0x3C03126Fu) { vm_write32(a, 0x3A03126Fu); n++; }
-    fprintf(stderr, "[online] frame time limits: %d of 5\n", n);
+    s_known = true;
+    for (uint32_t at : VEHICLES) s_known &= rf(at) == TITLES;
+    for (uint32_t at : GUNNERS) s_known &= rf(at) == TITLES;
+    if (s_known) for (uint32_t at : VEHICLES) put(at, PAUSED_ONLY);
+    fprintf(stderr, "[online] other players' vehicles in short frames: %s\n", s_known ? "yes" : "no, this is not the code we know");
 }
 
-/* The title copies what another PC sent by the length that stands in the packet, without a look at its own room. tools/post_lift.py puts
- * these before the three copies: an answer to a search (007133F0, 007140AC; 300 bytes of room) and a piece of a longer message (007285C0;
- * r29: the whole, its length at +0xC). A piece that lies outside is not copied. */
-void tm_answer_fits(ppu_context* ctx) { if ((uint32_t)ctx->gpr[5] > 300u) ctx->gpr[5] = 300; }
+void gunner_clock()
+{
+    static float waited; const float step = gunner_time();
+    waited += frame_time(); const bool turn = waited >= step;
+    if (turn) waited = std::min(waited - step, step);      /* what is over counts for the next time, but never more than once */
+    for (uint32_t at : GUNNERS) put(at, turn ? PAUSED_ONLY : CLOSED);
+}
+
+/* Register 5 is the length of a copy. */
+void copy_at_most(ppu_context* ctx, uint32_t room) { if ((uint32_t)ctx->gpr[5] > room) ctx->gpr[5] = room; }
+}
+
+void tm_online_frame(void)      /* src/camera.cpp, once a frame */
+{
+    static bool begun; if (!begun) { begun = true; look_at_limits(); }
+    if (s_known) gunner_clock();
+}
+
+/* An answer to the search for games (007133F0, 007140AC): it goes to +0x1F8 of the routine's stack, and its next variable is at +0x330. */
+void tm_answer_fits(ppu_context* ctx) { copy_at_most(ctx, 0x330u - 0x1F8u); }
+
+/* A piece of a longer message (007285C0). The message's record is in register 29, its whole length at +0xC; where the piece belongs is at
+ * +0x94 of the stack. */
 void tm_piece_fits(ppu_context* ctx)
 {
-    const uint32_t at = vm_read32((uint32_t)ctx->gpr[1] + 0x94u), all = vm_read32((uint32_t)ctx->gpr[29] + 0xCu); if (at > all || (uint32_t)ctx->gpr[5] > all - at) ctx->gpr[5] = 0;
-}
-
-static bool gunner_turn(uint32_t player)
-{
-    static float left[32]; player &= 31u;
-    const uint32_t frames = vm_read32(0x00F4A2C8u); const int n = frames ? (int)vm_read32(frames + 0x254u) : 1;
-    const float dt = rf(0x017B0D08u) * rf(0x017B0D14u), step = (float)std::max(1, std::min(n, 4)) / 60.0f;
-    if (!(dt < step * 0.99f)) { left[player] = 0; return true; }
-    if ((left[player] += dt) >= step) { left[player] = std::min(left[player] - step, step); return true; }
-    const uint32_t f = 0x01543B00u + player * 480u + 0x1D0u; const uint8_t b = vm_read8(f);   /* what it does in every frame: the first packet is taken */
-    if (player < 16u && (b >> 5 & 3) == 1) vm_write8(f, (uint8_t)((b & ~0x60) | 0x40));
-    return false;
+    const uint32_t whole = vm_read32((uint32_t)ctx->gpr[29] + 0xCu), place = vm_read32((uint32_t)ctx->gpr[1] + 0x94u);
+    copy_at_most(ctx, whole - std::min(whole, place));
 }
 
 /* TM_NET_POS=<file>: where every vehicle is, ten times a second: ms of the PC's clock, player, place, health. The files of two
@@ -75,10 +97,9 @@ void tm_online_car(uint32_t car)
     fprintf(f, "%lld %u %.3f %.3f %.3f %.2f\n", now, n, rf(body + 0x120u), rf(body + 0x124u), rf(body + 0x128u), rf(car + 0x28u)); fflush(f);
 }
 
-void func_00167440_lifted(ppu_context* ctx);
-void func_00167658_lifted(ppu_context* ctx);
-void func_00167440(ppu_context* ctx) { if (gunner_turn((uint32_t)ctx->gpr[4])) func_00167440_lifted(ctx); }
-void func_00167658(ppu_context* ctx) { if (gunner_turn((uint32_t)ctx->gpr[4])) func_00167658_lifted(ctx); }
+/* Not changed any more. The names stay hooks (tools/post_lift.py), so that nobody has to translate the game's code again. */
+void func_00167440_lifted(ppu_context* ctx); void func_00167440(ppu_context* ctx) { func_00167440_lifted(ctx); }
+void func_00167658_lifted(ppu_context* ctx); void func_00167658(ppu_context* ctx) { func_00167658_lifted(ctx); }
 #else
 void tm_online_frame(void) {}
 void tm_online_car(uint32_t) {}

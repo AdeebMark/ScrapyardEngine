@@ -389,6 +389,55 @@ def patch(path, changed):
             decl = 'extern "C" uint32_t tm_havok_track_fix(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);' + eol
             out = out[:i] + decl + out[i:]
             changed.append(f'{path}: Havok track fix in func_00AF7FD8')
+    # UK: where opponents get a vehicle at random, ours (src/our_cars.cpp) are as good as the title's: (the number's register, the first compare, the label for "take it").
+    if REGION == 'uk':
+        for reg, first_cmp, take in ((3, '385', '00052E14'), (29, '386', '000553C4'), (30, '389', '00055AAC'), (3, '384', '00155188'), (26, '386', '0015530C')):
+            anchor = f'        {{ int64_t a = (int32_t)ctx->gpr[{reg}]; int64_t b = (int64_t)0x{first_cmp};'
+            test = f'        if (tm_our_car_open((uint32_t)ctx->gpr[{reg}])) goto loc_{take};'
+            at = 0
+            while (at := out.find(f'loc_{take}:', at)) >= 0:
+                a, b = out.rfind(chr(10) + 'void func_', 0, at), out.find(chr(10) + '}', at)
+                i = out.find(anchor, a, b)
+                if i >= 0 and test not in out[a:b]:
+                    eol = chr(13) + chr(10) if chr(13) + chr(10) in out else chr(10)
+                    out = out[:i] + test + eol + out[i:]
+                    at += len(test) + len(eol)
+                    changed.append(f'{path}: our vehicles among the random ones at {take}')
+                at += 1
+        # ... and numbers of its own: what reads the driving (0xF2ADF4) and suspension (0xF2B400) tables asks for the vehicle's row; so does 0005EFF0, which gives an opponent the name of its vehicle (0xF28064).
+        for fn in ('0005EFF0', '00091578', '00095590', '0009590C', '00095B70', '000998B8', '0009A434', '0009FEC8'):
+            for m in reversed(list(re.finditer(rf'^(?:static )?void func_{fn}(?:_lifted)?\(ppu_context\* ctx\)\s*\{{', out, re.M))):
+                b = out.find(chr(10) + '}', m.end())
+                body, n = re.subn(r'ctx->gpr\[(\d+)\] = vm_read32\(ctx->gpr\[(\d+)\] \+ 0x6C\);', r'ctx->gpr[\1] = tm_our_car_row((uint32_t)ctx->gpr[\2]);', out[m.end():b])
+                if n:
+                    out = out[:m.end()] + body + out[b:]
+                    changed.append(f'{path}: our vehicles\' own numbers in func_{fn} ({n})')
+        # The name of a vehicle as a text is number + 100 (results page, messages about wrecks): ours has the base's number there.
+        out, n = re.subn(r'(ctx->gpr\[(\d+)\] = )vm_read32\(ctx->gpr\[(\d+)\] \+ 0x68\);((?:[^\n]*\n){1,3}?[^\n]*gpr\[\2\][^\n]*\(int64_t\)\(0x64\))', r'\1tm_our_car_number((uint32_t)ctx->gpr[\3]);\4', out)
+        if n: changed.append(f'{path}: names of our vehicles as texts ({n})')
+        # Vehicle select: the driver's place, from a list by rows (0x01789A74), for each player.
+        out, n = re.subn(r'(loc_003C50EC:\r?\n)(?=        ctx->gpr\[5\] = ppc_rlw64\(ctx->gpr\[3\], 2, 0, 29, 0, 0\);)', lambda m: m[1] + '        ctx->gpr[3] = tm_our_car_driver((uint32_t)ctx->gpr[30], (uint32_t)ctx->gpr[3]);' + m[1][len('loc_003C50EC:'):], out)
+        if n: changed.append(f'{path}: the driver of our vehicles in vehicle select ({n})')
+        if 'tm_our_car_driver(' in out and 'uint32_t tm_our_car_driver(' not in out:
+            first = re.search(r'^(?:static )?void func_', out, re.M)
+            out = out[:first.start()] + 'uint32_t tm_our_car_driver(uint32_t player, uint32_t row);' + (chr(13) + chr(10) if chr(13) + chr(10) in out else chr(10)) + out[first.start():]
+        if 'tm_our_car_number(' in out and 'uint32_t tm_our_car_number(' not in out:
+            first = re.search(r'^(?:static )?void func_', out, re.M)
+            out = out[:first.start()] + 'uint32_t tm_our_car_number(uint32_t car);' + (chr(13) + chr(10) if chr(13) + chr(10) in out else chr(10)) + out[first.start():]
+        if 'tm_our_car_row(' in out and 'uint32_t tm_our_car_row(' not in out:
+            first = re.search(r'^(?:static )?void func_', out, re.M)
+            out = out[:first.start()] + 'uint32_t tm_our_car_row(uint32_t car);' + (chr(13) + chr(10) if chr(13) + chr(10) in out else chr(10)) + out[first.start():]
+        if 'tm_our_car_open(' in out and 'bool tm_our_car_open(' not in out:
+            first = re.search(r'^(?:static )?void func_', out, re.M)
+            out = out[:first.start()] + 'bool tm_our_car_open(uint32_t number);' + (chr(13) + chr(10) if chr(13) + chr(10) in out else chr(10)) + out[first.start():]
+    # UK: the settings of a room have two rows more (src/match_cars.cpp): func_004420B0 spaces 0x2F lines.
+    if REGION == 'uk' and 'uint32_t tm_room_lines(' not in out:
+        for m in reversed(list(re.finditer(r'^(?:static )?void func_004420B0(?:_lifted)?\(ppu_context\* ctx\)\s*\{', out, re.M))):
+            b = out.find(chr(10) + '}', m.end())
+            body, n = re.subn(r'(ctx->gpr\[26\] = )\(int64_t\)\(int32_t\)\(0x2F\);', r'\1tm_room_lines();', out[m.end():b])
+            if n:
+                out = out[:m.start()] + 'uint32_t tm_room_lines();' + (chr(13) + chr(10) if chr(13) + chr(10) in out else chr(10)) + out[m.start():m.end()] + body + out[b:]
+                changed.append(f'{path}: lines of the settings of a room ({n})')
     # UK: the length of what another PC sent, before the title copies it (src/online.cpp tm_answer_fits, tm_piece_fits).
     # Every copy the lifter wrote is found by the return address of the memcpy.
     if REGION == 'uk':
@@ -432,16 +481,57 @@ def patch(path, changed):
 
 # UK addresses, wrapped like TRACE by src/menu_mouse.cpp; not mapped to US ones.
 UK_HOOKS = {
+    '001F02D0': 'what a shot met, before the title goes through it: src/our_weapons.cpp',
+    '001E36B0': 'one thing a shot has just met: src/our_weapons.cpp',
+    '002CD0D8': 'the flame of the rocket on the roof: src/our_weapons.cpp',
+    '000E55A0': 'a thing breaks into pieces: src/our_weapons.cpp',
+    '00602FE0': 'a launcher goes in, its sound by the name of the vehicle: src/our_cars.cpp',
+    '0060319C': 'a launcher comes out, the same: src/our_cars.cpp',
+    '00603680': 'the same for others: src/our_cars.cpp',
+    '0060383C': 'the same for others: src/our_cars.cpp',
+    '0060FFE0': 'the path of a sound file, ours to the one the title has loaded: src/our_cars.cpp',
     '005CD270': 'Menu::updateFocus(this, index)',
     '005E00F0': 'makes a list of rows (how many): src/main_menu.cpp',
     '005E0A4C': 'puts a row into a list: src/main_menu.cpp',
     '0048009C': 'the main menu, which rows can be chosen: src/main_menu.cpp',
     '004809A0': 'the main menu, a row is chosen: src/main_menu.cpp',
+    '007A8BFC': 'the memory of the menu library, up to four blocks: src/main_menu.cpp',
+    '004825E8': 'the page OPTIONS, a row is chosen: src/main_menu.cpp',
+    '0049D890': 'the page behind SINGLE PLAYER, a row is chosen: src/free_roam.cpp',
+    '003E2F58': 'the setup page of a challenge, accept: src/free_roam.cpp',
+    '003E3098': 'the same, default: src/free_roam.cpp',
+    '003E297C': 'the same, its hint: src/free_roam.cpp',
+    '003E2318': 'the same, puts its lines below each other: src/match_cars.cpp',
+    '005E08B4': 'a widget goes into a list or selector: src/match_cars.cpp',
+    '004420B0': 'the room page puts the lines of a pane below each other: src/match_cars.cpp',
+    '0043F454': 'the room page writes its settings into the rules: src/match_cars.cpp',
+    '004ADED4': 'two players at one PC in a room, a vehicle is no longer allowed: src/match_cars.cpp',
+    '004AF9B8': 'one half of the vehicle page of two players at one PC in a room: src/match_cars.cpp',
+    '0043B8C4': 'the text beside the settings of a room: src/match_cars.cpp',
+    '0042DEA4': 'the room page reads its settings from the rules: src/match_cars.cpp',
+    '005D3438': 'a line of a page of settings (page, which, label, value): src/free_roam.cpp',
     '005B37E8': "the menu movie's fscommand handler (.., .., command, arguments)",
     '005BD56C': 'Widget::draw(this, place): in-game menus (pause, quit, ...)',
     '001147CC': 'files a tuning number (registry, name, where, default): whole number, src/arena.cpp',
     '00114800': 'the same: float',
     '00114834': 'the same: byte',
+    '001CB900': 'a vehicle gets its health: src/our_cars.cpp',
+    '005CCF34': 'a page reads the keys: src/our_cars.cpp',
+    '0048D664': 'vehicle select, once a frame: src/our_cars.cpp',
+    '00490438': 'the same in split screen, a page a player: src/our_cars.cpp',
+    '003CD76C': 'show this body in a half of the screen (.., place, row of the vehicle, player): src/our_cars.cpp',
+    '003CD1A8': 'show this body (.., place, row of the vehicle): src/our_cars.cpp',
+    '001F3AB0': 'moves a shot by one step (r3): src/our_weapons.cpp',
+    '003C3DEC': 'takes a menu camera\'s place for the vehicle under it (which, .., player): src/our_cars.cpp',
+    '003CD008': 'the menu camera goes to a vehicle (row, player, ..): src/our_cars.cpp',
+    '004465B4': 'vehicle page of a game room, once a frame: src/our_cars.cpp',
+    '00437A14': 'the same, fills its list: src/our_cars.cpp',
+    '005D0E3C': 'a page sets a picture of its movie (page, part, variable, value): src/our_cars.cpp',
+    '005D0B68': 'the same (page, variable, value): src/our_cars.cpp',
+    '005D0FBC': 'the same (page, part, part, variable, value): src/our_cars.cpp',
+    '005D0CCC': 'the same (page, part, variable, value): src/our_cars.cpp',
+    '001D18DC': "where a vehicle hangs on Road Boat's magnet (vehicle, three places for the answer): src/our_cars.cpp",
+    '001D1D38': "the same for Talon's: src/our_cars.cpp",
     '001826D8': 'is this item owned (item): extra content, src/dlc.cpp',
     '001827A8': 'is this item owned (item, kind): extra content, src/dlc.cpp',
     '00182A1C': 'is this vehicle locked (id, online): extra content, src/dlc.cpp',
@@ -458,8 +548,12 @@ UK_HOOKS = {
     '006AE664': "the picture's shape: src/camera.cpp",
     '006AE888': "where the screen's 3D parts sit: src/camera.cpp",
     '004674C8': 'results page of a challenge match: src/records.cpp',
+    '001FAB18': 'moves all shots, once a frame: src/our_weapons.cpp',
     '001EBD80': 'every shot of every weapon starts here: src/replay_world.cpp',
     '001D9B1C': 'loads a vehicle (kind, player): src/replay_world.cpp',
+    '000CA77C': 'the car of a player, from the list without Talon: src/our_cars.cpp',
+    '0015272C': 'is a challenge match over: src/our_cars.cpp',
+    '0024D70C': 'has anybody logged in to the old servers: src/main_menu.cpp',
     '002AF3AC': 'vehicle, colours and paint of a player: src/replay_world.cpp',
     '001390E8': 'names, bars, damage numbers on the screen: src/camera.cpp',
     '003BF560': 'the pager of detailed textures, once a frame: src/tex_pages.cpp',

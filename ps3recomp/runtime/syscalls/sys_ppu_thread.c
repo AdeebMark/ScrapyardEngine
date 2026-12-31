@@ -22,19 +22,19 @@ static PPU_TLS int     s_exit_armed = 0;
 
 #include <stddef.h>
 #include "sys_ppu_thread.h"
-#include "../../libs/audio/audio_chain.h"
-/* VSCR[NJ] (non-Java mode) at guest thread start (from Calypso, github.com/TheEvilMF/Calypso, MIT). Contexts used to start with VSCR = 0 = Java mode:
- * vector denormals kept. The console flushes them to zero, and titles are built for that: in Java mode the
- * rsqrte + Newton idiom overflows on a length squared below 1/FLT_MAX, and Twisted Metal's air drag turned a dead
- * car's ~1e-20 m/s of sideways speed into an infinite force. PS3_VSCR_NJ=0: as before. */
+#include "../platform/sound_first.h"
+/* The vector status a guest thread starts with. lv2 starts threads in non-Java mode (VSCR[NJ] = 1): results too small for a
+ * normal number, and such operands, count as zero. The titles' maths relies on it. Twisted Metal works out 1 / length from
+ * an estimate and a correction, which is infinite for a length that is almost nothing but not zero; a wreck that crept
+ * sideways at 1e-20 m/s was thrown off by its own air drag. PS3_VSCR_NJ=0: threads start in Java mode, as they used to. */
 uint32_t ppu_vscr_at_thread_start(void)
 {
-    static int v = -1;
-    if (v < 0) { const char* e = getenv("PS3_VSCR_NJ"); v = !(e && e[0] == '0'); }
-    return v ? PPU_VSCR_NJ : 0u;
+    static volatile int java = -1;
+    if (java < 0) { const char* const set = getenv("PS3_VSCR_NJ"); java = set && *set == '0'; }
+    return java ? 0u : PPU_VSCR_NJ;
 }
 
-/* Set by the title's own layer: is the guest thread of this name part of its audio engine? (audio_chain.h) */
+/* The title's side knows which of its threads, by name, the sound waits for: those go ahead of the others (sound_first.h). */
 int (*g_ppu_sound_thread)(const char* name);
 #include "../platform/win32_compat.h"   /* GetCurrentThreadId on POSIX */
 #include "ps3emu/ps3_ftrace.h"           /* PS3_FTRACE: thread names for the report */
@@ -348,6 +348,8 @@ uint64_t ppu_thread_register_main(void)
         ps3_tprof_thread('P', 1);
         ps3_thread_name("ppu main");      /* registered from the boot thread itself */
 #ifdef _WIN32
+        { const char* e = getenv("PS3_BUSY_AFFINITY");      /* <hex>: logical CPUs for the main thread and the RSX walker: off the core of a title's sound mix */
+          if (e && *e) SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)_strtoui64(e, NULL, 16)); }
         t->finish_event = CreateEventA(NULL, TRUE, FALSE, NULL);
 #else
         pthread_mutex_init(&t->finish_mutex, NULL);
@@ -609,7 +611,7 @@ int64_t sys_ppu_thread_create(ppu_context* ctx)
      * ponytail: two host levels only; map the full range if a title needs it. */
     if (priority < 256)
         SetThreadPriority(t->host_thread, THREAD_PRIORITY_ABOVE_NORMAL);
-    if (g_ppu_sound_thread && g_ppu_sound_thread(t->name)) audio_chain_join(t->host_thread);
+    if (g_ppu_sound_thread && g_ppu_sound_thread(t->name)) sound_first(t->host_thread);
 #else
     /* Same reservation, for the same reason. This is the HOST stack the
      * recompiled C frames run on, not the guest stack (allocated above out of

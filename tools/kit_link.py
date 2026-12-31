@@ -6,7 +6,7 @@
     kit_link.py game(<engine.txt>)  -> text of a C file                              on the player's PC (tools/player_build.py)"""
 import hashlib, os, re, subprocess, sys
 # what the engine gives to the game code: its functions of these names, and a few of the C library
-GIVES = re.compile(r'^(\?func_[0-9A-F]{8}(_\w+)?@@|\?tm_\w+@@YAXPEAUppu_context@@@Z$|(tm|ppu|spu|ps3|lv2|vm)_\w+$)'); LIB = ['memcpy', 'memset', 'memmove', 'memcmp']
+GIVES = re.compile(r'^(\?func_[0-9A-F]{8}(_\w+)?@@|\?tm_\w+@@YA(XPEAUppu_context@@@|[A-Z_]+@|[A-Z_]*X)Z$|(tm|ppu|spu|ps3|lv2|vm)_\w+$)'); LIB = ['memcpy', 'memset', 'memmove', 'memcmp', 'getenv']
 DATA = ['g_spu_stack_reset_hint']
 NEEDS = re.compile(r'^\?func_[0-9A-F]{8}(_\w+)?@@')
 def slots(names, first):

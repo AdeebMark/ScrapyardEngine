@@ -145,12 +145,13 @@ int  rsx_live_draw_award_show(const void* rgba, u32 w, u32 h, float secs)
 }
 int  rsx_live_draw_award_on(void) { return (int)s_ov_award.on; }
 
-/* The picture on the card. The last present waited for the card: nothing in flight reads it. */
+/* The picture on the card. ld_idle: nothing in flight reads it. */
 static int ov_upload(ov_picture* o)
 {
     int ok = 1;
     AcquireSRWLockExclusive(&o->lock);
     if (o->serial != o->shown) {
+        ld_idle();
         const u32 w = o->w, h = o->h, pitch = (w * 4u + 255u) & ~255u;
         if (w != o->tw || h != o->th || !o->tex) {
             if (o->tex) { o->tex->lpVtbl->Release(o->tex); o->tex = NULL; }

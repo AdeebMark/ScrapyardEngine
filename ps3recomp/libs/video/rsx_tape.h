@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #ifndef RSX_TAPE_H
 #define RSX_TAPE_H
 /* The replay's two ends on the card. Included once, by rsx_live_draw.c, after rsx_overlay.h.
@@ -95,9 +96,10 @@ static int tp_prepare(void)
     }
     cs->lpVtbl->Release(cs); return s_tp.rs && s_tp.heap && s_tp.pso;
 }
-/* The card is idle here: the last present waited for it. The slots keep their size while one is being read. */
+/* The card is idle here (ld_idle; a frame that was taken is waited for). The slots keep their size while one is being read. */
 static int tp_size(u32 w, u32 h)
 {
+    ld_idle();
     if (s_tp.copy && (s_tp.cw != s_out_w || s_tp.ch != s_out_h)) { s_tp.copy->lpVtbl->Release(s_tp.copy); s_tp.copy = NULL; }
     if (!s_tp.copy) {
         s_tp.copy = tp_resource(D3D12_HEAP_TYPE_DEFAULT, DXGI_FORMAT_R8G8B8A8_UNORM, s_out_w, s_out_h, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE); if (!s_tp.copy) return 0;
@@ -199,6 +201,7 @@ void rsx_live_draw_screen_on(int film, int panel) { InterlockedExchange(&s_sc.on
 static int sc_plane(u32 i, DXGI_FORMAT f, u32 w, u32 h, u32 bpp, const u8* px, int fresh)      /* one texture, made again when the size changes */
 {
     const u32 pitch = (w * bpp + 255u) & ~255u;
+    ld_idle();
     if (fresh) {
         if (s_sc.tex[i]) s_sc.tex[i]->lpVtbl->Release(s_sc.tex[i]);
         if (s_sc.up[i]) s_sc.up[i]->lpVtbl->Release(s_sc.up[i]);

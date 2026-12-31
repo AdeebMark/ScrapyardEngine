@@ -14,6 +14,11 @@ PerfPicture replay_panel_draw(const ReplayPanel& p, int screen_h);
 struct ReplayPage { std::string title, about, note; std::vector<std::string> items; int focus = 0, step = 0 /* of the moving dots */; bool keys = true, xbox = false; };
 constexpr double REPLAY_ITEM_TOP = .47, REPLAY_ITEM_STEP = .085, REPLAY_ITEM_HIGH = .068, REPLAY_ITEM_WIDE = .30;      /* parts of the picture's height, and of its width */
 std::vector<uint8_t> replay_page_draw(const ReplayPage& p, int w, int h);
+/* The list of the replays (main menu, EXTRAS): REPLAY_LINES of them at a time, from `first` on. */
+struct ReplayLine { std::string map, result, about /* opponents, time */, made; bool kept = false, bad = false; };
+struct ReplayListPage { std::vector<ReplayLine> lines; int first = 0, focus = 0; std::string note; bool keys = true, xbox = false; };
+constexpr int REPLAY_LINES = 8; constexpr double REPLAY_LINE_TOP = .235, REPLAY_LINE_STEP = .079, REPLAY_LINE_HIGH = .068, REPLAY_LINE_WIDE = .80;
+std::vector<uint8_t> replay_list_draw(const ReplayListPage& p, int w, int h);
 /* The photo mode's bar (camera.cpp); on = false: only the note, as a message. */
 struct PhotoPanel { bool on = true, keys = true, xbox = false; std::string note; bool operator==(const PhotoPanel&) const = default; };
 PerfPicture photo_panel_draw(const PhotoPanel& p, int screen_w, int screen_h);

@@ -11,7 +11,7 @@ bool world_wanted();                     /* about to be: "Battle" has to be chos
 void world_play(); void world_forget();
 bool world_running();                    /* its vehicles are there: loading is done */
 bool world_over();                       /* the last recorded moment has passed; the title's own results come some seconds later */
-bool world_from_file(); std::string world_about();      /* map, result, opponents, time */
+bool world_from_file(); std::string world_about(); std::string world_map_name(const std::string& map) /* "suburbs": SUNSPRINGS */;      /* map, result, opponents, time */
 bool world_open(const std::wstring& path); bool world_open_bytes(const uint8_t* p, size_t n); std::string world_map(); bool world_opening();      /* a file: true while the menus are gone through */
 bool world_setup_right(); void world_go(); const std::string& world_look();      /* the page has the file's choices; the vehicle page is left; mood=<name> or a design's lines with ; */
 std::string tm_arena_look();             /* arena.cpp: the same words for the match that runs */

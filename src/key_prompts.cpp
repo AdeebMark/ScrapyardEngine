@@ -57,6 +57,8 @@ extern "C" int cellPad_has_motion(uint32_t port);
 extern "C" const char* (*g_ppu_fs_override_hook)(const char* guest_path);
 extern "C" int tm_inflate(uint8_t* out, uint32_t out_cap, const uint8_t* src, uint32_t src_len);
 
+extern "C" volatile int g_tm_roam_row = 0;      /* the page behind SINGLE PLAYER has a button for FREE ROAM (free_roam.cpp) */
+extern "C" volatile int g_tm_setup_lines = 0;   /* the settings of a challenge have four lines more (match_cars.cpp) */
 extern "C" volatile int g_tm_exit_row = 0;      /* the main menu has a button for EXIT (main_menu.cpp) */
 extern "C" int tm_menu_mouse_on(void);      /* src/menu_mouse.cpp */
 extern "C" void tm_menu_mouse_init(void);
@@ -635,8 +637,8 @@ void add_layout_reporter(Bytes& o)
     tag(o, 26, place(60000, id));
 }
 
-bool s_exit_row;                /* patch_movie: this copy has it */
-/* ---- 1c. EXIT, a fifth row of the main menu (main_menu.cpp) ------------- */
+bool s_exit_row, s_roam_row, s_setup_lines;    /* patch_movie: this copy has it */
+/* ---- 1c. EXTRAS and EXIT, two more rows of the main menu (main_menu.cpp) -- */
 
 /* A placement's matrix moved down by `down` twips; false = not as expected. end: where the matrix ends. */
 bool lower(Bytes& body, int down, size_t* end = nullptr)
@@ -651,22 +653,160 @@ bool lower(Bytes& body, int down, size_t* end = nullptr)
     for (int i = 0; i < n; i++) { uint8_t& b = body[(at + i) / 8]; const uint8_t m = (uint8_t)(0x80 >> (at + i) % 8); b = (uint8_t)(v >> (n - 1 - i) & 1 ? b | m : b & ~m); }
     return true;
 }
-/* The page: every placement of btn3 (depth 22) once more, a row lower, as btn4 at a depth nothing uses. */
-bool exit_row(const Bytes& in, Bytes& out)
+/* The page: every placement of btn3 (depth 22) twice more, as btn4 and btn5 at depths nothing uses. Six rows would reach into the line of buttons at the
+ * bottom, so the title's four stand a row higher and only btn5 is below them all: there is room under the logo. */
+bool more_rows(const Bytes& in, Bytes& out)
 {
-    constexpr uint8_t BTN3 = 22, OURS = 20; constexpr int ROW = 757; int made = 0; TagRef k;
+    constexpr uint8_t ROWS[4] = { 154, 110, 66, 22 }, OURS[2] = { 20, 21 }; constexpr int ROW = 757; int made = 0; TagRef k;
+    out.assign(in.begin(), in.begin() + 4);
+    for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
+        const uint8_t depth = k.code == 26 && k.len >= 8 && !in[k.body + 2] ? in[k.body + 1] : 0; const bool title = depth && std::find(ROWS, ROWS + 4, depth) != ROWS + 4;
+        if (depth && (depth == OURS[0] || depth == OURS[1])) return false;
+        if (!title) { out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len); continue; }
+        const Bytes was(in.begin() + k.body, in.begin() + k.body + k.len); if (!(was[0] & 4)) return false;
+        Bytes up = was; if (!lower(up, -ROW)) return false; tag(out, 26, up); made++;
+        if (depth == ROWS[3]) for (int i = 0; i < 2; i++) {
+            Bytes b = was; b[1] = OURS[i]; if (!lower(b, i * ROW)) return false;
+            if (b[0] & 32) { if (b.size() < 6 || memcmp(&b[b.size() - 5], "btn3", 5)) return false; b[b.size() - 2] = (uint8_t)('4' + i); }
+            tag(out, 26, b); made++; }
+    }
+    return made == 18;      /* six rows: outside the picture, in it, outside again */
+}
+/* The page behind SINGLE PLAYER: btn3 (depth 1652) once more, a row lower, as btn4. Two of its three placements only change the light. */
+bool mode_row(const Bytes& in, Bytes& out)
+{
+    constexpr uint16_t BTN3 = 1652, OURS = 1690; constexpr int ROW = 800; int made = 0; TagRef k;
     out.assign(in.begin(), in.begin() + 4);
     for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
         out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len);
-        if (k.code != 26 || k.len < 8 || in[k.body + 2]) continue;
-        if (in[k.body + 1] == OURS) return false;
-        if (in[k.body + 1] != BTN3) continue;
-        Bytes b(in.begin() + k.body, in.begin() + k.body + k.len); b[1] = OURS;
-        if (!(b[0] & 4) || !lower(b, ROW)) return false;
+        if (k.code != 26 || k.len < 4) continue;
+        const int depth = in[k.body + 1] | in[k.body + 2] << 8; if (depth == OURS) return false; if (depth != BTN3) continue;
+        Bytes b(in.begin() + k.body, in.begin() + k.body + k.len); b[1] = OURS & 255; b[2] = OURS >> 8;
+        if (b[0] & 4 && !lower(b, ROW)) return false;
         if (b[0] & 32) { if (b.size() < 6 || memcmp(&b[b.size() - 5], "btn3", 5)) return false; b[b.size() - 2] = '4'; }
         tag(out, 26, b); made++;
     }
-    return made == 3;      /* outside the picture, in it, outside again */
+    return made == 3;
+}
+/* The names in vehicle select are drawings: sprite 495, a frame for each vehicle (number - 899). Those of ours are empty: their names go there. */
+struct Corner { int8_t x, y; };
+struct Card { uint32_t number; const char* word; int left; uint8_t fill[3], edge[3]; int speed, armour, special; int emblem = 0, size = 100; };      /* one of our vehicles in vehicle select: its name's letters, where they begin, colours; the dial's steps, which have to agree with src/our_cars.cpp */
+constexpr Card CARDS[] = { { 916, "TRAPPER", -138, { 0xD8, 0xBE, 0x86 }, { 0x1E, 0x0E, 0x06 }, 3, 4, 3 } /* sand with a dark edge */, { 920, "SPECTRE", -87, { 0xE6, 0xF0, 0xFA }, { 0x10, 0x2A, 0x6E }, 4, 1, 4, 1, 90 } /* white with a blue edge */, { 906, "CRAZY", -133, { 0xF0, 0x74, 0x1E }, { 0x24, 0x0C, 0x06 }, 3, 3, 4, 2 } /* its orange with a dark edge */, { 922, "BRIMS+ONE", -176, { 0xE6, 0xDC, 0xC4 }, { 0x3A, 0x08, 0x06 }, 4, 3, 4, 3, 80 } /* old bone with an edge like dried blood */, { 923, "MANSLAUGHTER", -231, { 0xCB, 0xB8, 0x78 }, { 0x24, 0x18, 0x0A }, 2, 5, 4, 4, 62 } /* its worn khaki with a dark edge */ };
+/* the 8 is a letter and the emblem of Crazy 8 */
+const std::vector<Corner> EIGHT = { {9,0},{27,0},{35,7},{35,21},{31,28},{36,35},{36,49},{28,57},{8,57},{0,49},{0,35},{5,28},{1,21},{1,7} }, UPPER = { {13,11},{13,22},{23,22},{23,11} }, LOWER = { {13,34},{13,46},{23,46},{23,34} };
+using Outline = std::vector<std::pair<int, int>>;      /* in twips */
+/* One drawing of one colour; edge null: none round it. */
+Bytes drawing(uint16_t id, const uint8_t* colour, const uint8_t* edge, const std::vector<Outline>& forms)
+{
+    Bytes o; u16le(o, id); append(o, rect(-3600, 3600, -900, 900)); const uint8_t fill[] = { 1, 0x00, colour[0], colour[1], colour[2], (uint8_t)(edge ? 1 : 0) }; o.insert(o.end(), fill, fill + sizeof fill);
+    if (edge) { const uint8_t line[] = { 84, 0, edge[0], edge[1], edge[2] }; o.insert(o.end(), line, line + sizeof line); }
+    Bits w; w.put(1, 4); w.put(edge ? 1 : 0, 4); bool first = true;
+    for (const Outline& f : forms) {
+        const int n = std::max(sbits(f[0].first), sbits(f[0].second)); w.put(first ? edge ? 13 : 5 : 1, 6); w.put((uint32_t)n, 5); w.put((uint32_t)f[0].first, n); w.put((uint32_t)f[0].second, n); if (first) w.put(edge ? 3 : 1, edge ? 2 : 1); first = false;      /* move; the first time: fill on the right, and the edge */
+        for (size_t i = 1; i <= f.size(); i++) { const int dx = f[i % f.size()].first - f[i - 1].first, dy = f[i % f.size()].second - f[i - 1].second, k = std::max(2, std::max(sbits(dx), sbits(dy))); w.put(3, 2); w.put((uint32_t)(k - 2), 4); w.put(1, 1); w.put((uint32_t)dx, k); w.put((uint32_t)dy, k); } }
+    w.put(0, 6); append(o, w.b); return o;
+}
+/* A name: its word, and over it the layers of its emblem (owner, 2026-12-30: as the cross of Meat Wagon): 1 the ghost that flies before SPECTRE, 2 the number plate of Crazy 8 behind CRAZY, 3 the cross in the place of the T of BRIMSTONE, 4 cracks through MANSLAUGHTER and the stones that break off it. */
+constexpr size_t LAYERS = 5;
+std::vector<Bytes> card_name(uint16_t id, const Card& card)
+{
+    static const std::vector<Corner> T = { {0,2},{38,0},{36,14},{25,13},{24,50},{19,64},{13,50},{14,14},{2,16} }, HOLE = { {13,11},{13,25},{22,25},{22,11} },
+        R = { {0,0},{26,0},{35,8},{35,24},{27,33},{38,58},{25,56},{16,36},{13,36},{13,52},{7,60},{0,52} }, A = { {13,0},{26,0},{40,52},{34,58},{27,54},{25,42},{14,42},{12,54},{5,58},{-1,52} }, EYE = { {19,14},{16,31},{23,31} },
+        P = { {0,0},{26,0},{35,8},{35,27},{26,36},{13,36},{13,52},{7,60},{0,52} }, E = { {0,0},{31,0},{29,12},{13,12},{13,22},{26,22},{25,33},{13,33},{13,43},{32,43},{34,56},{0,55} };
+    static const std::vector<Corner> S = { {8,0},{33,0},{31,13},{16,13},{13,17},{16,22},{28,24},{35,31},{34,46},{26,56},{1,56},{3,43},{19,43},{22,39},{19,35},{7,33},{0,26},{0,9} }, C = { {9,0},{33,0},{31,13},{16,13},{13,17},{13,38},{17,43},{33,43},{35,55},{8,57},{0,48},{0,9} },
+        Z = { {0,0},{34,0},{34,12},{16,43},{35,43},{33,56},{0,55},{0,45},{18,13},{1,13} }, Y = { {-1,0},{13,0},{20,20},{27,0},{40,0},{26,34},{26,54},{20,61},{13,53},{13,34} };
+    static const std::vector<Corner> B = { {0,0},{25,0},{33,7},{33,20},{28,27},{36,33},{36,47},{27,57},{0,56} }, B1 = { {13,11},{13,22},{21,22},{21,11} }, B2 = { {13,33},{13,46},{23,46},{23,33} }, I = { {0,0},{13,0},{13,52},{7,60},{0,53} }, M = { {0,2},{11,0},{23,24},{35,0},{46,2},{46,52},{40,60},{33,53},{33,28},{23,46},{13,28},{13,53},{6,60},{0,52} },
+        O = { {8,0},{28,0},{36,8},{36,48},{28,57},{8,57},{0,48},{0,8} }, RING = { {13,12},{13,45},{23,45},{23,12} }, N = { {0,2},{11,0},{25,30},{25,0},{38,0},{38,53},{31,60},{25,55},{13,29},{13,53},{6,60},{0,52} };
+    static const std::vector<Corner> L = { {0,0},{13,0},{13,43},{31,43},{33,56},{0,55} }, U = { {0,0},{13,0},{13,42},{17,45},{23,45},{23,0},{36,0},{36,48},{28,57},{8,57},{0,48} }, G = { {9,0},{34,0},{32,13},{16,13},{13,17},{13,40},{17,45},{23,45},{23,35},{18,35},{18,25},{36,25},{36,57},{8,57},{0,48},{0,9} }, H = { {0,0},{13,0},{13,22},{24,22},{24,0},{37,0},{37,53},{31,60},{24,53},{24,34},{13,34},{13,53},{6,60},{0,53} };
+    static const struct { char c; const std::vector<Corner>* form, * hole; int wide; const std::vector<Corner>* second; } LETTERS[] = { { 'T', &T, nullptr, 38 }, { 'R', &R, &HOLE, 38 }, { 'A', &A, &EYE, 40 }, { 'P', &P, &HOLE, 35 }, { 'E', &E, nullptr, 34 }, { 'S', &S, nullptr, 35 }, { 'C', &C, nullptr, 35 }, { 'Z', &Z, nullptr, 35 }, { 'Y', &Y, nullptr, 39 }, { '8', &EIGHT, &UPPER, 36, &LOWER }, { ' ', nullptr, nullptr, 14 }, { 'B', &B, &B1, 36, &B2 }, { 'I', &I, nullptr, 13 }, { 'M', &M, nullptr, 46 }, { 'O', &O, &RING, 36 }, { 'N', &N, nullptr, 38 }, { '+', nullptr, nullptr, 37 }, { 'L', &L, nullptr, 32 }, { 'U', &U, nullptr, 36 }, { 'G', &G, nullptr, 36 }, { 'H', &H, nullptr, 37 } };
+    std::vector<Bytes> made; std::vector<Outline> forms; const double unit = card.size / 5.; int left = card.left; const int left_ = left; const auto at = [&](double x, double y) { return std::pair<int, int>{ (int)lround(x * unit), (int)lround((y - 28) * unit) }; };
+    const auto layer = [&](std::initializer_list<uint8_t> colour, const uint8_t* edge, const std::vector<Outline>& f) { made.push_back(drawing((uint16_t)(id + made.size()), colour.begin(), edge, f)); };
+    int cross = 0; for (const char* c_ = card.word; *c_; c_++) for (const auto& l : LETTERS) if (l.c == *c_) {
+        if (*c_ == '+') cross = left;
+        for (const auto* form : { l.form, l.hole, l.second }) if (form) { Outline f; for (const Corner& c : *form) f.push_back(at(left + c.x + (28 - c.y) * .15, c.y)); forms.push_back(f); }
+        left += l.wide + 3; }
+    layer({ card.fill[0], card.fill[1], card.fill[2] }, card.edge, forms);
+    if (card.emblem == 1) {      /* rounded through its points; a point written twice is a corner */
+        static const std::vector<Corner> GHOST = { {-34,48},{-34,48},{-20,47},{-8,42},{-1,33},{-6,29},{-15,27},{-15,27},{-10,22},{-4,20},{3,21},{8,8},{19,-2},{33,-4},{45,4},{48,18},{52,17},{60,11},{60,11},{60,20},{55,29},{46,34},{43,45},{47,58},{47,58},{38,54},{34,49},{31,55},{30,64},{30,64},{22,58},{18,51},{12,57},{3,63},{3,63},{5,57},{5,52},{-6,56},{-20,57},{-20,57},{-13,53},{-10,50} },
+            SHADE = { {-34,48},{-34,48},{-20,47},{-8,42},{-1,33},{3,21},{6,12},{12,4},{12,4},{10,20},{15,36},{26,50},{26,50},{18,51},{12,57},{3,63},{3,63},{5,57},{5,52},{-6,56},{-20,57},{-20,57},{-13,53},{-10,50} },
+            FACE[] = { { {17,8},{17,8},{24,10},{31,16},{31,16},{28,22},{22,21},{18,16} }, { {46,8},{46,8},{42,10},{37,16},{37,16},{39,21},{43,20},{46,14} }, { {20,29},{20,29},{25,31},{25,31},{28,28},{28,28},{32,31},{32,31},{36,28},{36,28},{39,31},{39,31},{44,27},{44,27},{42,37},{34,43},{25,39} } };
+        const auto round = [&](const std::vector<Corner>& p) { Outline f; const size_t m = p.size(); for (size_t i = 0; i < m; i++) { const Corner a = p[(i + m - 1) % m], b = p[i], c = p[(i + 1) % m], d = p[(i + 2) % m]; if (b.x == c.x && b.y == c.y) continue;
+            for (int k = 0; k < 6; k++) { const double t = k / 6., q = t * t, u = q * t; const auto v = [&](int A, int B, int C, int D) { return .5 * (2 * B + (C - A) * t + (2 * A - 5 * B + 4 * C - D) * q + (3 * B - A - 3 * C + D) * u); }; f.push_back(at(v(a.x, b.x, c.x, d.x) - 148, v(a.y, b.y, c.y, d.y))); } } return f; };
+        layer({ card.fill[0], card.fill[1], card.fill[2] }, card.edge, { round(GHOST) }); layer({ 0xA8, 0xBC, 0xE6 }, nullptr, { round(SHADE) }); layer({ card.edge[0], card.edge[1], card.edge[2] }, nullptr, { round(FACE[0]), round(FACE[1]), round(FACE[2]) }); }
+    if (card.emblem == 2) {      /* as on its doors */
+        const auto disc = [&](double r) { Outline f; for (int i = 0; i < 48; i++) f.push_back(at(103 + r * cos(i * 3.14159265358979 / 24), 29 + r * sin(i * 3.14159265358979 / 24))); return f; };
+        const auto part = [&](const std::vector<Corner>& p) { Outline f; for (const Corner& c : p) f.push_back(at(103 + (c.x - 18) * .76, 29 + (c.y - 28.5) * .76)); return f; };
+        layer({ 0xF4, 0xEC, 0xDC }, card.edge, { disc(32) }); layer({ card.edge[0], card.edge[1], card.edge[2] }, nullptr, { disc(28.8) }); layer({ 0xF4, 0xEC, 0xDC }, nullptr, { disc(27.2) }); layer({ 0x1A, 0x12, 0x10 }, nullptr, { part(EIGHT), part(UPPER), part(LOWER) }); }
+    if (card.emblem == 3) {      /* the cross of Brimstone's doors stands for the T: two boards, the upright with a point, a cord where they meet */
+        const auto part = [&](std::initializer_list<Corner> p) { Outline f; for (const Corner& c : p) f.push_back(at(cross + c.x + (28 - c.y) * .15, c.y)); return f; };
+        layer({ 0x8E, 0x4A, 0x2C }, card.edge, { part({ {12,-14},{26,-15},{26,62},{19,84},{12,63} }) }); layer({ 0xA6, 0x5E, 0x38 }, card.edge, { part({ {-3,2},{41,0},{42,15},{-2,17} }) }); layer({ 0xD8, 0xC0, 0x92 }, nullptr, { part({ {8,-2},{12,-3},{30,19},{26,20} }), part({ {30,-3},{26,-3},{8,19},{12,20} }) }); }
+    if (card.emblem == 4) {
+        const auto piece = [&](double x, double y, double k, std::initializer_list<Corner> p) { Outline f; for (const Corner& c : p) f.push_back(at(left_ + x + k * c.x + (28 - y - k * c.y) * .15, y + k * c.y)); return f; };
+        layer({ card.edge[0], card.edge[1], card.edge[2] }, nullptr, { piece(52, 0, 1, { {14,-1},{18,10},{12,18},{20,30},{17,30},{8,18},{14,10} }), piece(150, 0, 1, { {4,57},{9,44},{3,36},{11,24},{14,25},{7,36},{13,45},{8,58} }), piece(236, 0, 1, { {2,-1},{8,12},{2,20},{9,33},{5,33},{-3,20},{3,12} }), piece(318, 0, 1, { {10,57},{6,46},{13,40},{8,27},{12,27},{18,40},{11,47},{14,57} }), piece(410, 0, 1, { {6,-1},{12,9},{7,17},{15,28},{11,29},{2,17},{8,9} }) });
+        const auto stone = [&](double x, double y, double k) { return piece(x, y, k, { {4,0},{13,1},{18,8},{15,15},{5,16},{0,8} }); }; const auto light = [&](double x, double y, double k) { return piece(x, y, k, { {4,1},{12,2},{9,7},{2,8} }); };
+        layer({ 0x8C, 0x86, 0x7C }, card.edge, { stone(-20, 46, 1.25), stone(-28, 26, .8), stone(466, 48, 1.2), stone(478, 24, .75), stone(462, 6, .55) }); layer({ 0xC4, 0xBE, 0xB2 }, nullptr, { light(-20, 46, 1.25), light(-28, 26, .8), light(466, 48, 1.2), light(478, 24, .75) }); }
+    return made;
+}
+constexpr uint32_t NAMES = 495, NAME_FRAMES = 30; constexpr uint16_t OUR_NAME = 62000 /* + LAYERS * its place in CARDS + the layer */;
+uint16_t name_id(const Card& c) { return (uint16_t)(OUR_NAME + LAYERS * (size_t)(&c - CARDS)); }
+const Card* card_at(uint32_t row) { for (const Card& c : CARDS) if (c.number == 900 + row) return &c; return nullptr; }
+size_t layers(const Card& c) { return c.emblem == 1 || c.emblem == 3 ? 4 : c.emblem == 2 ? 5 : c.emblem == 4 ? 3 : 1; }
+bool name_frame(const Bytes& in, Bytes& out)
+{
+    constexpr int DEPTH = 900; uint32_t frame = 1; TagRef k; if (in.size() < 4 || (in[2] | in[3] << 8) != NAME_FRAMES) return false;
+    out.assign(in.begin(), in.begin() + 4);
+    for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
+        if (k.code == 26 && ((frame && card_at(frame - 1)) || k.len < 5 || (uint32_t)((in[k.body + 1] | in[k.body + 2] << 8) - DEPTH) < LAYERS)) return false;      /* not empty: not the movie we know */
+        if (k.code == 1) { if (const Card* const c = card_at(frame - 1)) for (size_t i = 0; i < layers(*c); i++) tag(out, 26, place((uint16_t)(DEPTH + i), (uint16_t)(name_id(*c) + i))); frame++; }
+        out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len);
+        if (const Card* const c = k.code == 1 ? card_at(frame - 2) : nullptr) for (size_t i = 0; i < layers(*c); i++) { Bytes gone; u16le(gone, (uint16_t)(DEPTH + i)); tag(out, 28, gone); }
+    }
+    return frame == NAME_FRAMES + 1;
+}
+/* The dial in vehicle select, sprite 310: ten frames for each vehicle, at the end of them (19 + 10 * row) its red fields stand still. Those of ours are empty. The title's fields: a middle of (2.3, -11.7), five steps of 16.4. */
+Bytes dial(uint16_t id, int speed, int armour, int special)
+{
+    Bytes o; u16le(o, id); append(o, rect(-1700, 1740, -1960, 1500)); const uint8_t fill[] = { 1, 0x00, 0x99, 0x00, 0x00, 0 }; o.insert(o.end(), fill, fill + sizeof fill);
+    Bits w; w.put(1, 4); w.put(0, 4); bool first = true;
+    const struct { int steps, from; } FIELD[] = { { armour, -90 }, { special, 30 }, { speed, 150 } };      /* degrees, clockwise; each a third of the round */
+    for (const auto& f : FIELD) {
+        std::vector<std::pair<int, int>> at{ { 46, -234 } }; for (int a = 0; a <= 120; a += 5) { const double t = (f.from + a) * 3.14159265358979 / 180, r = f.steps * 328.0; at.push_back({ 46 + (int)lround(r * cos(t)), -234 + (int)lround(r * sin(t)) }); }
+        const int n = std::max(sbits(46), sbits(-234)); w.put(first ? 5 : 1, 6); w.put((uint32_t)n, 5); w.put(46, n); w.put((uint32_t)-234, n); if (first) w.put(1, 1); first = false;
+        for (size_t i = 1; i <= at.size(); i++) { const int dx = at[i % at.size()].first - at[i - 1].first, dy = at[i % at.size()].second - at[i - 1].second, k = std::max(2, std::max(sbits(dx), sbits(dy))); w.put(3, 2); w.put((uint32_t)(k - 2), 4); w.put(1, 1); w.put((uint32_t)dx, k); w.put((uint32_t)dy, k); } }
+    w.put(0, 6); append(o, w.b); return o;
+}
+constexpr uint32_t DIALS = 310, DIAL_FRAMES = 280, SPREAD = 10; constexpr uint16_t OUR_DIAL = 61000 /* + the number */;
+const Card* dial_at(uint32_t frame) { return frame >= 19 && (frame - 19) % SPREAD == 0 ? card_at((frame - 19) / SPREAD) : nullptr; }
+bool dial_frame(const Bytes& in, Bytes& out)
+{
+    constexpr int DEPTH = 4; uint32_t frame = 1, made = 0; TagRef k; if (in.size() < 4 || (uint32_t)(in[2] | in[3] << 8) != DIAL_FRAMES) return false;
+    out.assign(in.begin(), in.begin() + 4); bool there = true;
+    for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
+        const int depth = k.code == 26 && k.len >= 3 ? in[k.body + 1] | in[k.body + 2] << 8 : k.code == 28 && k.len >= 2 ? in[k.body] | in[k.body + 1] << 8 : 0;
+        if (depth == DEPTH) { if (k.code == 28) there = false; else if (in[k.body] & 2) there = true; }
+        if (depth == DEPTH && dial_at(frame)) return false;      /* not empty: not the movie we know */
+        if (k.code == 1) { if (const Card* const c = dial_at(frame)) { if (there) return false; made++; tag(out, 26, place(DEPTH, (uint16_t)(OUR_DIAL + c->number))); tag(out, 26, Bytes{ 9, 7, 0, 4 }); } frame++; }      /* depth 7, the special weapons' names: seen again, as at the title's vehicles */
+        out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len);
+        if (k.code == 1 && dial_at(frame - 1)) { Bytes gone; u16le(gone, DEPTH); tag(out, 28, gone); }
+    }
+    return frame == DIAL_FRAMES + 1 && made == sizeof CARDS / sizeof CARDS[0];
+}
+/* The settings of a challenge: line8 (depth 23, the one the title does not use) three times more, as line9 to line11 at depths nothing uses; with it there are the four of match_cars.cpp. */
+bool setup_lines(const Bytes& in, Bytes& out)
+{
+    constexpr uint8_t LINE8 = 23, OURS[3] = { 11, 10, 9 }; static const char* const NAMES[3] = { "line9", "line10", "line11" }; int made = 0; TagRef k;
+    out.assign(in.begin(), in.begin() + 4);
+    for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
+        out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len);
+        if (k.code != 26 || k.len < 4) continue;
+        const int depth = in[k.body + 1] | in[k.body + 2] << 8; if (depth >= OURS[2] && depth <= OURS[0]) return false; if (depth != LINE8) continue;
+        for (int i = 0; i < 3; i++) {
+            Bytes b(in.begin() + k.body, in.begin() + k.body + k.len); b[1] = OURS[i];
+            if (b[0] & 32) { if (b.size() < 7 || memcmp(&b[b.size() - 6], "line8", 6)) return false; b.resize(b.size() - 6); b.insert(b.end(), NAMES[i], NAMES[i] + strlen(NAMES[i]) + 1); }
+            tag(out, 26, b); }
+        made++;
+    }
+    return made == 4;      /* it comes, and goes out in three steps */
 }
 /* The sprite that stands in the movie under this name. */
 uint32_t sprite_named(const Bytes& b, uint32_t first, const char* name)
@@ -678,6 +818,36 @@ uint32_t sprite_named(const Bytes& b, uint32_t first, const char* name)
     return ~0u;
 }
 
+/* ---- 1f. the drops of blood on the pages of modes; ONLINE and LAN are one row -- */
+constexpr uint32_t DROPS = 438 /* a clip of the title: blood flies in from the left and fades within three seconds */; constexpr uint8_t DROPS_AT = 2 /* a depth nothing uses on mpMenu */, FIRST_ROW = 107, TITLE = 151; constexpr int LINE = 880;
+uint32_t id_of(const Bytes& b, const TagRef& t) { return t.len >= 2 ? (uint32_t)(b[t.body] | b[t.body + 1] << 8) : 0; }
+/* The title puts the clip into a page's first frame. A page stands in that frame from the start of the game, unseen, so at its first opening the blood had long faded; only a page left and opened again had it
+ * (owner, 2026-12-31: "sometimes they show, sometimes not"). In the second frame it begins with the page, every time. Nothing changes its length. */
+void drops_late(Bytes& b, uint32_t first)
+{
+    TagRef s, t; int n = 0;
+    for (uint32_t p = first; next_tag(b, p, (uint32_t)b.size(), s); p = s.body + s.len) if (s.code == 39 && s.len > 8) {
+        uint32_t from = 0, to = 0;
+        for (uint32_t q = s.body + 4; next_tag(b, q, s.body + s.len, t); q = t.body + t.len) {
+            if (t.code == 26 && t.len >= 5 && (b[t.body] & 3) == 2 && (uint32_t)(b[t.body + 3] | b[t.body + 4] << 8) == DROPS) { from = t.start; to = t.body + t.len; }
+            if (t.code == 1) { if (from) { std::rotate(b.begin() + from, b.begin() + to, b.begin() + t.body); n++; } break; } } }
+    if (n != 4) fprintf(stderr, "[keys] the drops of blood: %d pages, 4 known\n", n);
+}
+/* MULTI-PLAYER MODE SELECT (owner, 2026-12-31): its row ONLINE led to servers that are gone and is not shown; LAN, which our online play goes through, says ONLINE/LAN (main_menu.cpp), and the page has the drops like its neighbours.
+ * The row stays in the title's list, switched off, so all others keep their numbers. The page's heading comes down into its place. */
+bool one_row(const Bytes& in, Bytes& out)
+{
+    TagRef k; int rows = 0, titles = 0, frames = 0; out.assign(in.begin(), in.begin() + 4);
+    for (uint32_t p = 4; next_tag(in, p, (uint32_t)in.size(), k); p = k.body + k.len) {
+        const uint8_t depth = k.code == 26 && k.len >= 4 && !in[k.body + 2] ? in[k.body + 1] : 0; if (depth == DROPS_AT) return false;
+        if (depth == FIRST_ROW) { rows++; continue; }
+        if (depth == TITLE && in[k.body] & 4) { Bytes t(in.begin() + k.body, in.begin() + k.body + k.len); if (!lower(t, LINE)) return false; tag(out, 26, t); titles++; continue; }
+        out.insert(out.end(), in.begin() + k.start, in.begin() + k.body + k.len);
+        if (k.code == 1 && !frames++) { Bits m; m.put(0, 2); const int x = -5513, y = 242, n = sbits(x); m.put((uint32_t)n, 5); m.put((uint32_t)x, n); m.put((uint32_t)y, n);      /* where they are on _1pModes */
+            Bytes d = { 6, DROPS_AT, 0, (uint8_t)DROPS, (uint8_t)(DROPS >> 8) }; append(d, m.b); tag(out, 26, d); }
+    }
+    return rows && titles;
+}
 bool patch_movie(const Bytes& in, Bytes& out, bool keyboard)
 {
     if (in.size() < 16 || memcmp(in.data(), "CFX\x08", 4)) return false;
@@ -687,6 +857,11 @@ bool patch_movie(const Bytes& in, Bytes& out, bool keyboard)
     Bytes b(len - 8);
     if (tm_inflate(b.data(), (uint32_t)b.size(), &in[8], (uint32_t)in.size() - 8) != (int)b.size()) return false;
     const uint32_t first = (5 + (b[0] >> 3) * 4 + 7) / 8 + 4;
+    drops_late(b, first);
+    if (const uint32_t many = sprite_named(b, first, "mpMenu"); many != ~0u) { TagRef s; Bytes page;
+        for (uint32_t q = first; next_tag(b, q, (uint32_t)b.size(), s); q = s.body + s.len) if (s.code == 39 && id_of(b, s) == many) {
+            if (one_row(Bytes(b.begin() + s.body, b.begin() + s.body + s.len), page)) { Bytes whole; tag(whole, 39, page); b.erase(b.begin() + s.start, b.begin() + s.body + s.len); b.insert(b.begin() + s.start, whole.begin(), whole.end()); } else fprintf(stderr, "[keys] mpMenu: not the page this knows\n");
+            break; } }
     Bytes o(b.begin(), b.begin() + first);
     s_scripts = 0;
     size_t done = 0;
@@ -702,14 +877,18 @@ bool patch_movie(const Bytes& in, Bytes& out, bool keyboard)
         if (f) shapes[f - FACES] = t;
     }
     for (const TagRef& s : shapes) if (faces && !s.len) return false;
-    const uint32_t menu = sprite_named(b, first, "MainMenu"); s_exit_row = false;
+    const uint32_t menu = sprite_named(b, first, "MainMenu"), modes = sprite_named(b, first, "_1pModes"), setup = sprite_named(b, first, "GameSetup_1P"); s_exit_row = s_roam_row = s_setup_lines = false;
     for (p = first; next_tag(b, p, (uint32_t)b.size(), t); p = t.body + t.len) {
         const uint32_t id = t.len >= 2 ? (uint32_t)(b[t.body] | b[t.body + 1] << 8) : 0;
         const bool shape = t.code == 83 || t.code == 22 || t.code == 32 || t.code == 11;
         const Face* f = shape && faces ? face_of(id) : nullptr;
         if (t.code == 1 && !reporter) { add_layout_reporter(o); reporter = true; }
         if (t.code == 1 && !watcher) { add_watcher(o, keyboard); watcher = true; }
-        if (Bytes page; t.code == 39 && id == menu && exit_row(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { tag(o, 39, page); s_exit_row = true; continue; }      /* no button of a controller stands in it */
+        if (Bytes page; t.code == 39 && id == menu && more_rows(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { tag(o, 39, page); s_exit_row = true; continue; }      /* no button of a controller stands in it */
+        if (Bytes page; t.code == 39 && id == modes && mode_row(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { tag(o, 39, page); s_roam_row = true; continue; }
+        if (Bytes page; t.code == 39 && id == setup && setup_lines(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { tag(o, 39, page); s_setup_lines = true; continue; }
+        if (Bytes page; t.code == 39 && id == NAMES && name_frame(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { for (const Card& c : CARDS) for (const Bytes& l : card_name(name_id(c), c)) tag(o, 22, l); tag(o, 39, page); continue; }
+        if (Bytes page; t.code == 39 && id == DIALS && dial_frame(Bytes(b.begin() + t.body, b.begin() + t.body + t.len), page)) { for (const Card& c : CARDS) tag(o, 22, dial((uint16_t)(OUR_DIAL + c.number), c.speed, c.armour, c.special)); tag(o, 39, page); continue; }
         if (f)                 { add_button(o, b, t, *f, keyboard, shapes); done++; }
         else if (t.code == 39 && faces) copy_sprite(o, b, t);
         else                   o.insert(o.end(), b.begin() + t.start, b.begin() + t.body + t.len);
@@ -755,7 +934,7 @@ const char* fs_override(const char* guest)
                     path = MoveFileExA(fresh.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING) ? file : fresh;
             }
         }
-        g_tm_exit_row = !path.empty() && s_exit_row;
+        g_tm_exit_row = !path.empty() && s_exit_row; g_tm_roam_row = !path.empty() && s_roam_row; g_tm_setup_lines = !path.empty() && s_setup_lines;
         fprintf(stderr, path.empty() ? "[keys] ui.gfx not recognised: menus keep the PS3 buttons\n"
                                      : "[keys] menus: key names added to a copy of ui.gfx\n");
     }

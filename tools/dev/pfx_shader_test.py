@@ -14,7 +14,7 @@ def build():
         cl = r'C:\Program Files\LLVM\bin\clang-cl.exe'
         subprocess.check_call([cl, '/nologo', '/O2', '/EHsc', SRC, '/Fo' + EXE[:-4] + '.obj', '/Fe' + EXE, '/link', 'd3d11.lib', 'd3dcompiler.lib', 'dxguid.lib'])
     t = open(HLSL).read(); t = t[t.index('rsx_postfx_hlsl[] ='):]
-    open(W + '/s.hlsl', 'w').write('#define RS 1\n' + ''.join(bytes(x, 'ascii').decode('unicode_escape') for x in re.findall(r'^"(.*)";?$', t, re.M)))
+    open(W + '/s.hlsl', 'w').write('#define RS 1\n#define LIT_RS 1.0\n#define MIX mix\n' + ''.join(bytes(x, 'ascii').decode('unicode_escape') for x in re.findall(r'^"(.*)";?$', t, re.M)))
 def rgba(b):
     """Guest A R G B -> R G B A."""
     o = bytearray(len(b)); o[0::4] = b[1::4]; o[1::4] = b[2::4]; o[2::4] = b[3::4]; o[3::4] = b[0::4]; return bytes(o)
@@ -24,6 +24,7 @@ class Script:
         p = '%s/in%d.bin' % (W, self.n); self.n += 1; open(p, 'wb').write(d); return p
     def tex(self, n, w, h, fmt='rgba8', d=None): self.l.append('tex %s %d %d %s %s' % (n, w, h, fmt, self.file(d) if d else ''))
     def buf(self, n, size, d=None): self.l.append('buf %s %d %s' % (n, size, self.file(d) if d else ''))
+    def counts(self, n, size): self.l.append('counts %s %d' % (n, size))
     def run(self, e, gx, gy, c=(), **b): self.l.append('run %s %d %d %s %s' % (e, gx, gy, self.file(struct.pack('<%df' % len(c), *c)) if c else '-', ' '.join('%s=%s' % x for x in b.items())))
     def go(self, save):
         for n in save: self.l.append('save %s %s/%s.bin' % (n, W, n))
@@ -122,9 +123,9 @@ def tail(folder, v):
         i = int(name[:2]); j = m.u32(first_of(first, n, stride), 32)
         if i == 8:
             e, lo, cap = F(j[13] + 16, 3); s.tex('pic', W0, H0, d=rgba(m.read(j[15], W0*4*H0)))
-            w = m.read(j[17], W0*H0); s.tex('part', W0, H0, d=rgba(m.read(j[16], W0*4*H0))); s.buf('log', 256); s.tex('mixed', W0, H0); s.tex('glow', W0//2, H0//2)
+            w = m.read(j[17], W0*H0); s.tex('part', W0, H0, d=rgba(m.read(j[16], W0*4*H0))); s.counts('log', 256); s.tex('mixed', W0, H0); s.tex('glow', W0//2, H0//2)
             s.tex('weight', W0, H0, 'r32f', struct.pack('<%df' % (W0*H0), *(w[(y >> 1)*W0*2 + (y & 1)*4 + (x >> 2)*8 + (x & 3)] for y in range(H0) for x in range(W0))))
-            s.run('mix', W0//16, H0//22, pad((e, lo*16, cap*16)), t0='pic', t1='part', t4='weight', u0='mixed', u1='glow', u3='log')
+            s.run('mix', W0//16, H0//22, pad((e, lo*16, cap*16)), t0='pic', t1='part', t4='weight', u0='mixed', u1='glow', u2='log')
         if i == 18: fl = pad(F(j[13], 32) + F(first + 76, 1))
         if i == 26:
             names = bloom(s, 'glow', fl); gain, white, A, B, C, D, E, FF, tr, tg, tb, sat = F(j[15] + 12, 12)

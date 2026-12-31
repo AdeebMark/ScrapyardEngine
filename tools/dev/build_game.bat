@@ -19,6 +19,8 @@ if not defined TM_AVX512 (
 echo AVX-512 SPU code: %TM_AVX512%
 rem Profile-guided build: AUTO = with build\pgo\ppu.profdata if present, GEN = record one, OFF.
 if not defined TM_PGO set TM_PGO=AUTO
+rem Vulkan for the renderer (tools\get_vulkan.py); without it the game has DirectX only.
+python tools\get_vulkan.py || echo The Vulkan files are missing: the game is built with DirectX only.
 cmake -S . -B build -G Ninja -DTM_SPU_AVX512=%TM_AVX512% -DTM_PGO=%TM_PGO% -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DTM_REGION=%REGION% -DCMAKE_EXE_LINKER_FLAGS=/errorlimit:0 || exit /b 1
 rem TM_JOBS=<n>: at most n compilers at a time (little memory).
 set J=

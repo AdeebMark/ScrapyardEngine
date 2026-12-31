@@ -1,60 +1,48 @@
-/* rsx_upscale_engine.h: a temporal upscaler as this renderer uses one. One engine per library (rsx_upscale_dlss.c, _fsr.c, _xess.c); all three are
- * loaded at run time, so the program starts without any of their DLLs. Every call from ONE thread at a time (none of the libraries is thread safe);
- * rsx_upscale_lib.c sees to that. No frame generation: none of its DLLs is ever asked for.
- * Built without a maker's SDK (CMakeLists.txt, UPSCALE_SDKS) an engine is there, but says that it is not in this build.
- * From Calypso (github.com/TheEvilMF/Calypso, MIT, (c) 2026 Calypso contributors), adapted for Scrapyard Engine. */
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
+/* What an upscaler of a maker looks like to rsx_upscale_run.cpp: DLSS, FSR and XeSS for Direct3D 12 (rsx_upscale_nvidia.cpp, _amd.cpp, _intel.cpp), and for
+ * another API those that come with its layer (rsx_d3d_api.h). None of their files is needed to start the program. One call at a time. */
 #ifndef RSX_UPSCALE_ENGINE_H
 #define RSX_UPSCALE_ENGINE_H
-#define COBJMACROS
-#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-typedef uint32_t u32; typedef uint64_t u64; typedef uint8_t u8;
+#include <cstdint>
+#include <cstdio>
+#include <string>
 
-enum { UP_NATIVE, UP_QUALITY, UP_BALANCED, UP_PERFORMANCE, UP_ULTRA, UP_MODES };
-enum { UP_HDR = 1,        /* the colour is linear and may pass 1; else 0..1 and sRGB encoded */
-       UP_AUTOEXP = 2,    /* the library measures the exposure itself */
-       UP_DYNRES = 4,     /* the render size may change from frame to frame (up to the size given to make) */
-       UP_CHECK = 8,      /* the library checks its inputs and speaks up (FSR) */
-       UP_MASK = 16 };    /* up_frame.reactive is given and used */
-
-enum { UP_VIEWS = 4 };
-typedef struct up_frame {
-    ID3D12GraphicsCommandList* list;                              /* the REAL list. Its heaps, root signatures and pipeline are gone afterwards */
-    ID3D12Resource *color, *depth, *motion, *reactive, *exposure, *composition; /* inputs, all NON_PIXEL_SHADER_RESOURCE; the last three may be NULL. composition: FSR's second mask */
-    ID3D12Resource* out;                                          /* UNORDERED_ACCESS */
-    u32 rw, rh, ow, oh;
-    float jx, jy;                      /* how far the picture was moved this frame: render pixels, x right, y down, -0.5 .. 0.5 */
-    float mvx, mvy;                    /* scale of the motion texture; 1: "where it was last frame minus where it is", render pixels, x right, y down */
-    float dt_ms, znear, zfar, fovy;
-    float expo;                        /* what brings the light to the range of the screen: the number that is in the exposure texture (XeSS takes it as a number); 0: not given */
-    int view;                          /* which history: one per camera (split screen). 0 .. UP_VIEWS - 1 */
-    int reset;                         /* the first frame after a cut */
-} up_frame;
-
-typedef struct up_engine {
-    const char* name;
-    /* The library and what this card can do. 0: not offered, and why (plain words). dir: the folder of the library's DLLs. */
-    int  (*open)(ID3D12Device* dev, IDXGIAdapter1* ad, const wchar_t* dir, const wchar_t* data, char* why, size_t n);
-    /* The render size of a mode for an output size; 0: the library does not offer the mode there. */
-    int  (*size)(int mode, u32 ow, u32 oh, u32* rw, u32* rh);
-    /* The history and the network for these sizes (records into l, which must be executed). model: 0 = the library's own choice. */
-    int  (*make)(ID3D12GraphicsCommandList* l, int mode, u32 rw, u32 rh, u32 ow, u32 oh, u32 flags, int model, int view);
-    int  (*draw)(const up_frame* f);
-    u64  (*memory)(void);
-    void (*drop)(void);                /* what make made, all views; the card must have finished with it */
-    void (*close)(void);
-    /* only where the library can compile its shaders in the background (else NULL): start it with the flags of make; then 1 = done, 0 = not yet */
-    int  (*ahead)(u32 flags);
-    int  (*ready)(void);
-} up_engine;
-extern const up_engine up_dlss, up_fsr, up_xess;
-extern int g_up_verbose;                     /* LD_UPSCALE_LOG=1: the libraries' own messages */
-int up_whole(const wchar_t* file);           /* signed by its maker and unchanged? */
-int up_software(IDXGIAdapter1* ad);
+struct up_sizes {
+    uint32_t w = 0, h = 0, out_w = 0, out_h = 0;
+    bool operator==(const up_sizes&) const = default;
+    /* the steps the makers know, by how many points of the picture one of the scene stands for, across */
+    enum Step { native, quality, half, third };
+    Step step() const { return out_w <= w ? native : out_w * 5 <= w * 8 ? quality : out_w * 2 <= w * 5 ? half : third; }
+};
+struct up_frame {
+    ID3D12GraphicsCommandList* list;
+    ID3D12Resource *light, *depth, *motion, *exposure;      /* NON_PIXEL_SHADER_RESOURCE. motion: where it was less where it is, in points of the scene, right and down */
+    ID3D12Resource* to;                                     /* UNORDERED_ACCESS */
+    up_sizes size; float aside[2];                          /* how far the scene was moved: points, right and down */
+    float ms, nearest, farthest, fov /* radians, up and down */, bright /* what is in exposure */;
+    bool fresh;                                             /* nothing to do with the last one */
+};
+struct up_engine {
+    virtual const char* name() const = 0;
+    virtual const wchar_t* file() const = 0;                /* without this one it is not there */
+    /* "" when it can run here, else why not, for the player. folder: of its files; keep: where it may write. */
+    virtual std::string open(ID3D12Device*, IDXGIAdapter1*, const std::wstring& folder, const std::wstring& keep) = 0;
+    /* For pictures of these sizes, without a past. What goes into the list has to be run. */
+    virtual bool make(ID3D12GraphicsCommandList*, const up_sizes&, const std::string& card) = 0;
+    virtual bool draw(const up_frame&) = 0;
+    virtual void drop() = 0;                                /* what was made; the card is done with it */
+    virtual uint64_t memory() { return 0; }
+};
+extern up_engine *const up_nvidia, *const up_amd, *const up_intel;      /* nullptr: built without the maker's headers */
+extern bool g_up_talk;                                                  /* LD_UPSCALE_LOG=1: what the libraries say themselves */
+bool up_untouched(const std::wstring& file);                            /* there, and as its maker signed it */
+bool up_no_card(IDXGIAdapter1*);                                        /* Windows' own drawing without one */
+/* A step went wrong: the first few times into the log. */
+bool up_wrong(const char* who, const char* what, long long code);
 #endif

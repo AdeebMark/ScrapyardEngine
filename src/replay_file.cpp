@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstring>
 #include "replay_file.h"
+#include "our_cars.h"
+#include "lzms.h"
 #pragma comment(lib, "cabinet.lib")
 
 namespace {
@@ -51,7 +53,7 @@ constexpr double CLOCK = 20000, HEALTH = 256;
 constexpr int POINTERS[] = { 2, 4, 6 };      /* who, target, weapon */
 
 /* The 17 vehicles of vehicle select, by their numbers in the title's table (900 Darkside ... 924); the others are bosses, missiles and the like. */
-bool a_vehicle(uint32_t k) { return k >= 900 && k <= 924 && k != 903 && k != 906 && k != 907 && k != 911 && k != 916 && k != 920 && k != 922 && k != 923; }
+bool a_vehicle(uint32_t k) { return tm_our_car_name(k) || (k >= 900 && k <= 924 && k != 903 && k != 906 && k != 907 && k != 911 && k != 916 && k != 920 && k != 922 && k != 923); }
 bool fine(float f) { return std::isfinite(f) && fabs(f) < 1e7f; }
 bool line_ok(const std::string& s) { return std::all_of(s.begin(), s.end(), [](char c) { return (unsigned char)c >= 32; }); }
 
@@ -116,8 +118,12 @@ std::string replay_write(const std::wstring& path, const ReplayMatch& m)
 {
     for (const ReplayDriver& d : m.who) if (!d.way.empty() && !a_vehicle(d.kind)) return "vehicle " + std::to_string(d.kind) + " cannot be replayed";
     Out raw; body(raw, m); if (raw.b.size() > MOST) return "too long";
-    COMPRESSOR_HANDLE c = nullptr; if (!CreateCompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &c)) return "Windows cannot pack";
-    SIZE_T need = 0; Compress(c, raw.b.data(), raw.b.size(), nullptr, 0, &need); std::vector<uint8_t> packed(need); const bool done = need && Compress(c, raw.b.data(), raw.b.size(), packed.data(), need, &need); CloseCompressor(c); if (!done) return "Windows cannot pack";
+    std::vector<uint8_t> packed; SIZE_T need = 0;
+    if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) { packed = lzms_wrap(raw.b.data(), raw.b.size()); need = packed.size(); }      /* Wine cannot pack: as it is, any Windows reads it */
+    else {
+        COMPRESSOR_HANDLE c = nullptr; if (!CreateCompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &c)) return "Windows cannot pack";
+        Compress(c, raw.b.data(), raw.b.size(), nullptr, 0, &need); packed.resize(need); const bool done = need && Compress(c, raw.b.data(), raw.b.size(), packed.data(), need, &need); CloseCompressor(c); if (!done) return "Windows cannot pack";
+    }
     std::string text = MAGIC; for (const auto& [k, v] : m.head) if (!v.empty() && line_ok(v)) text += k + "=" + v + "\n"; text += "\n"; if (text.size() > HEAD) return "its head is too long";
     const uint32_t sizes[3] = { (uint32_t)need, (uint32_t)raw.b.size(), fnv(raw.b.data(), raw.b.size()) };
     const std::wstring part = path + L".part"; HANDLE f = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); if (f == INVALID_HANDLE_VALUE) return "it cannot be written";
@@ -139,10 +145,25 @@ std::string replay_read(const std::vector<uint8_t>& all, ReplayMatch& m)
         size_t e = at; while (e < all.size() && e < HEAD && all[e] != '\n') e++; if (e >= all.size() || e >= HEAD) return bad;
         const std::string l((const char*)&all[at], e - at); at = e + 1; if (l.empty()) break; const size_t q = l.find('='); if (q == std::string::npos || !line_ok(l)) return bad; m.head[l.substr(0, q)] = l.substr(q + 1); }
     uint32_t sizes[3]; if (all.size() - at < sizeof sizes) return bad; memcpy(sizes, &all[at], sizeof sizes); at += sizeof sizes; if (sizes[0] != all.size() - at || !sizes[1] || sizes[1] > MOST) return bad;
-    DECOMPRESSOR_HANDLE d = nullptr; if (!CreateDecompressor(COMPRESS_ALGORITHM_LZMS, nullptr, &d)) return "Windows cannot unpack";
-    std::vector<uint8_t> raw(sizes[1]); SIZE_T got = 0; ok = Decompress(d, &all[at], sizes[0], raw.data(), raw.size(), &got) && got == raw.size(); CloseDecompressor(d);
+    std::vector<uint8_t> raw(sizes[1]); ok = lzms_unpack(&all[at], sizes[0], raw.data(), raw.size());
     if (!ok || fnv(raw.data(), raw.size()) != sizes[2]) return bad;
     In in{ raw.data(), raw.data() + raw.size() }; return body(in, m) ? "" : bad;
+}
+void replay_list(const std::wstring& folder, bool kept, std::vector<ReplayItem>& to)
+{
+    WIN32_FIND_DATAW d; HANDLE h = FindFirstFileW((folder + L"\\*.syreplay").c_str(), &d); if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        const std::wstring n = d.cFileName; if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY || !n.ends_with(L".syreplay") || to.size() >= 2000) continue;
+        ReplayItem i; i.path = folder + L"\\" + n; i.kept = kept; i.bad = true; std::string b(HEAD, 0); DWORD did = 0;
+        HANDLE f = CreateFileW(i.path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) continue;
+        if (!ReadFile(f, b.data(), (DWORD)b.size(), &did, nullptr)) did = 0; CloseHandle(f); b.resize(did);
+        const size_t first = sizeof MAGIC - 1, end = b.find("\n\n"); uint32_t packed = 0;
+        if (did > first && !b.compare(0, first, MAGIC) && end != std::string::npos && end >= first - 1 && end + 14 <= b.size()) {
+            memcpy(&packed, &b[end + 2], 4); i.bad = ((uint64_t)d.nFileSizeHigh << 32 | d.nFileSizeLow) != end + 14 + (uint64_t)packed;
+            for (size_t at = first; at < end;) { const size_t e = std::min(b.find('\n', at), end); const std::string l = b.substr(at, e - at); const size_t q = l.find('='); if (q == std::string::npos || !line_ok(l)) { i.bad = true; break; } i.head[l.substr(0, q)] = l.substr(q + 1); at = e + 1; } }
+        to.push_back(std::move(i));
+    } while (FindNextFileW(h, &d)); FindClose(h);
+    std::stable_sort(to.begin(), to.end(), [](const ReplayItem& a, const ReplayItem& b) { const auto t = [](const ReplayItem& i) { const auto m = i.head.find("made"); return m == i.head.end() ? std::string() : m->second; }; return t(a) > t(b); });
 }
 int replay_thin(const std::wstring& folder, int most)
 {

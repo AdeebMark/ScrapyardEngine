@@ -1,40 +1,28 @@
-/* Part of rsx_live_draw.c: what DLSS asks of this renderer (rsx_upscale.h). */
-static void ld_ups_unbind(void) { g_ld_list_epoch++; }
-static void ld_ups_nothing(void) { }
-static void ld_ups_mark(u32 tag) { (void)tag; }
-static void ld_ups_call(void (*f)(ID3D12GraphicsCommandList* l, const void* data), const void* data, uint32_t bytes) { (void)bytes; f(g.list, data); }
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
+/* Part of rsx_live_draw.c: where the upscaler (rsx_upscale.h) comes in between two pictures. */
 static ID3D12Resource* ld_ups_depth(void)              /* the depth buffer of the scene */
 {
-    for (u32 i = 0; i < g.n_zdepths; i++)
-        if (g.zdepths[i].tex && g.zdepths[i].location == 0u && g.zdepths[i].offset == 0x1870000u && g.zdepths[i].k == ld_scene_scale()) return g.zdepths[i].tex;
-    return NULL;
+    const u32 scale = ld_scene_scale(); const zdepth_t *z = g.zdepths, *const end = z + g.n_zdepths;
+    while (z < end && !(z->offset == 0x1870000u && z->k == scale && !z->location && z->tex)) z++;
+    return z < end ? z->tex : NULL;
 }
-static volatile LONG s_ups_flip;                       /* F6 */
-void rsx_live_draw_toggle_dlss(void) { if (pf_ups_wanted()) InterlockedExchange(&s_ups_flip, 1); }
+void rsx_live_draw_toggle_dlss(void) { ups_switch(); }  /* F6 */
 /* The title's frame ends where it flips, not where it is presented: a present may come late, with the next scene
  * begun, or once for two frames. Without flip snapshots the present is all there is. */
 static void ld_frame_over(void)
 {
     s_ld_flips++; g.rsx.gen_rs++; ld_hud_frame();
-    if (ld_step_used()) { ld_step_phase(0); s_step_done = 0; if (s_step_a) ld_step_twins(0, 0); }
+    if (ld_two_sizes()) ld_frame_goes(LD_FRAME_NEW);
     ups_frame_over();
 }
 static void ld_ups_present(void)
 {
     extern u8* vm_base;
-    static int off, kind, quality;
     static u32 seen;
     if (seen == s_ld_flips) ld_frame_over();
     seen = s_ld_flips;
     if (!pf_ups_wanted() || !vm_base) return;
-    const ups_host_t h = { g.dev, vm_base, ld_ups_unbind, ld_ups_mark, retire_texture, ld_ups_nothing, g.queue, ld_ups_call, NULL };
-    if (InterlockedExchange(&s_ups_flip, 0)) {
-        if (!off) rsx_upscale_get(&kind, &quality);
-        off = !off;
-        rsx_upscale_set(off ? UPS_OFF : kind, quality);
-        const char* const u = getenv("LD_UPSCALER"); char say[16];
-        snprintf(say, sizeof say, "%s %s", u && !strcmp(u, "fsr") ? "FSR" : u && !strcmp(u, "xess") ? "XESS" : "DLSS", off ? "OFF" : "ON"); rsx_live_draw_notice(say, 2500);
-    }
-    ups_scene_size(ld_scene_scale() * 4u);
-    ups_present(&h, g_ld_frames, ReadAcquire(&s_pf.state) < 0 ? 0u : ld_render_scale() * 4u, ReadAcquire(&s_pf.state) == 2);
+    const ups_host host = { g.dev, g.queue, vm_base, retire_texture, rsx_live_draw_notice }; const LONG chain = ReadAcquire(&s_pf.state);      /* what lays its picture out: 2 there, 0 and 1 coming, below never */
+    ups_sizes size = { PF_W * ld_scene_scale(), PF_H * ld_scene_scale(), PF_W * ld_render_scale(), PF_H * ld_render_scale() }; if (chain < 0) size.w = 0;
+    ups_between(&host, &size, chain == 2);
 }

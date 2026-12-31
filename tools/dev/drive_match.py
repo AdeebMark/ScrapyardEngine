@@ -74,12 +74,12 @@ def post(msg, x, y, wp=0):
 def move(x, y): post(0x200, x, y); time.sleep(.9)
 def click(x, y): post(0x200, x, y); time.sleep(.05); post(0x201, x, y, 1); post(0x202, x, y); time.sleep(.9)
 def cross(): open(PAD, 'w').write('0x4000 3'); time.sleep(.6)
-VK = dict(F1=0x70, F2=0x71, F3=0x72, F4=0x73, F5=0x74, F7=0x76, F9=0x78, F10=0x79, F11=0x7A, UP=0x26, DOWN=0x28, LEFT=0x25, RIGHT=0x27, ENTER=13, ESC=27, TAB=9)
+VK = dict(F1=0x70, F2=0x71, F3=0x72, F4=0x73, F5=0x74, F6=0x75, F7=0x76, F9=0x78, F10=0x79, F11=0x7A, UP=0x26, DOWN=0x28, LEFT=0x25, RIGHT=0x27, ENTER=13, ESC=27, TAB=9)
 def keys():
     for i, step in enumerate(A.keys.split()):
         name, secs = step.split(','); post_key(VK.get(name) or ord(name)); time.sleep(float(secs)); shot('k%d' % i)
 def post_key(v): h = hwnd()[0]; u.PostMessageW(w.HWND(h), 0x100, w.WPARAM(v), w.LPARAM(1)); time.sleep(.05); u.PostMessageW(w.HWND(h), 0x101, w.WPARAM(v), w.LPARAM(0xC0000001))
-env = dict(os.environ, TM_EXE=A.exe, TM_LOG=LOG, PAD_FILE=PAD, TM_MENU_MOUSE='log', TM_GAMELOG='1')
+env = dict(os.environ, TM_ONLINE=os.environ.get('TM_ONLINE', '0'), TM_EXE=A.exe, TM_LOG=LOG, PAD_FILE=PAD, TM_MENU_MOUSE='log', TM_GAMELOG='1')
 env.setdefault('TM_FPS', '60'); env.setdefault('PS3_BORDERLESS', '0'); REPLAY = env['TM_REPLAY_TEST'] = os.path.join(R, 'meta', 'drive_replay_%s.txt' % A.tag); open(REPLAY, 'w').write('0')
 if 'RSX_VSYNC' not in env: env.setdefault('LD_PRESENT_INTERVAL', '0')
 open(PAD, 'w').close()
@@ -98,7 +98,7 @@ menu('MainMenu', 90); time.sleep(6)
 if A.in_menu: keys(); stop(); sys.exit()
 if A.menu:
     time.sleep(A.menu); shot('menu'); stop(); print('fps', ' '.join(l.split()[1] for l in log().split('\n') if l.startswith('[fps]'))); sys.exit()
-move(900, 100); move(800, 120); click(200, 460); menu('_1pModes'); time.sleep(3)
+move(900, 100); move(800, 120); click(200, 415); menu('_1pModes'); time.sleep(3)
 click(300, 543); menu('GameSetup_1P'); time.sleep(4)
 for _ in range(A.map): click(490, 257); time.sleep(.6)
 cross(); menu('carsel_MP'); time.sleep(5)

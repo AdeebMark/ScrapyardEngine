@@ -1,5 +1,6 @@
 /* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 #include "map_plan.h"
+#include "car_picture.h"
 #include "backend.h"
 #include "../src/crosshair_draw.h"
 #include "version.h"
@@ -26,6 +27,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include "own_zip.h"
 namespace fs = std::filesystem;
 
 /* ---- text ----------------------------------------------------------------------------------------------------------- */
@@ -99,11 +101,11 @@ void write_whole(const fs::path& p, const std::string& data)
 /* ---- settings.ini ---------------------------------------------------------------------------------------------------- */
 /* The names the launcher may write. Others in the file stay as they are. */
 static const char* const k_names[] = {
-    "PS3_BORDERLESS", "PS3_WINDOW", "LD_GPU", "RSX_RENDER_SCALE", "RSX_FSR", "RSX_FSR_SHARPNESS", "TM_NO_MLAA", "TM_FPS", "TM_DRAW_DISTANCE", "RSX_VSYNC", "RSX_FPS_LIMIT", "RSX_REFLEX", "RSX_PERF_CORNER",
+    "PS3_BORDERLESS", "PS3_WINDOW", "PS3_SCREEN", "LD_GPU", "TM_RENDERER", "RSX_RENDER_SCALE", "RSX_FSR", "RSX_FSR_SHARPNESS", "TM_NO_MLAA", "TM_FPS", "TM_DRAW_DISTANCE", "RSX_VSYNC", "RSX_FPS_LIMIT", "RSX_REFLEX", "RSX_PERF_CORNER",
     "PAD_KEYS", "PAD_BUTTONS", "PAD_PLAYERS", "PAD_VIBRATION", "PAD_DEADZONE_LEFT", "PAD_DEADZONE_RIGHT", "PAD_SENS_RIGHT", "PAD_INVERT_RIGHT_Y",
     "PAD_LIGHT_BAR", "PAD_DASH", "TM_VOICE", "TM_VOICE_KEY", "TM_VOICE_VOLUME", "TM_CHAT_KEY", "TM_PAD_STYLE", "TM_MENU_MOUSE", "TM_HIGH_PERF", "TM_JQ_WORKERS", "TM_JQ_EXTRA", "TM_SOUND_CORE", "RSX_SHOW_FPS", "TM_TROPHY_NOTE",
-    "TM_SKIP_INTRO", "TM_UNLOCK_ALL", "TM_DLC", "TM_ARENA", "TM_MOOD", "TM_HD", "TM_DLSS", "TM_UPSCALER", "TM_UPSCALE", "TM_HDR", "TM_HDR_WHITE", "TM_HDR_HIGHLIGHTS", "TM_GAME_MENU", "TM_MENU_OPACITY", "TM_MENU_SIZE", "TM_MENU_FULL", "TM_LAUNCHER_MOTION", "TM_UPDATE_CHECK", "TM_MODS", "TM_CHEATS", "TM_WIDE", "TM_FOV",
-    "TM_HUD", "TM_HUD_MAP", "TM_HUD_HEALTH", "TM_HUD_WEAPONS", "TM_HUD_SCORES", "TM_HUD_AIM", "TM_HUD_NAMES", "TM_HUD_MESSAGES", "TM_HUD_BUTTONS", "TM_HUD_SIZE", "TM_HUD_ALPHA", "TM_HUD_EDGE", "TM_CROSSHAIR", "TM_CROSSHAIR_SIZE",
+    "TM_SKIP_INTRO", "TM_UNLOCK_ALL", "TM_DLC", "TM_EXTRAS_OFF", "TM_ARENA", "TM_MOOD", "TM_HD", "TM_DLSS", "TM_UPSCALER", "TM_UPSCALE", "TM_HDR", "TM_HDR_WHITE", "TM_HDR_HIGHLIGHTS", "TM_GAME_MENU", "TM_MENU_OPACITY", "TM_MENU_SIZE", "TM_MENU_FULL", "TM_LAUNCHER_MOTION", "TM_LAUNCHER_LANG", "TM_UPDATE_CHECK", "TM_MODS", "TM_CHEATS", "TM_WIDE", "TM_FOV",
+    "TM_HUD", "TM_HUD_MAP", "TM_HUD_HEALTH", "TM_HUD_WEAPONS", "TM_HUD_SCORES", "TM_HUD_AIM", "TM_HUD_NAMES", "TM_HUD_MESSAGES", "TM_HUD_BUTTONS", "TM_HUD_SIZE", "TM_HUD_ALPHA", "TM_HUD_EDGE", "TM_HUD_RADAR", "TM_SOUND_MUSIC", "TM_SOUND_EFFECTS", "TM_SOUND_VOICES", "TM_SOUND_FORMAT", "TM_SUBTITLES", "TM_CROSSHAIR", "TM_CROSSHAIR_SIZE",
     "TM_REPLAY", "TM_REPLAY_SAVE", "TM_REPLAY_KEEP",
     "PS3_NP_ONLINE_ID", "TM_ONLINE", "TM_ONLINE_SERVER", "TM_ONLINE_LINKS" };
 static bool known(const std::string& n) { return std::any_of(std::begin(k_names), std::end(k_names), [&](const char* k) { return n == k; }); }
@@ -126,6 +128,7 @@ static std::map<std::string, std::string> ini_values()   /* the first one of a n
 {
     std::map<std::string, std::string> m;
     for (auto& l : ini_read()) if (!l.name.empty()) m.emplace(l.name, l.value);
+    if (!env(L"TM_ONLINE")) m.emplace("TM_ONLINE", "1");      /* online play is on unless it was switched off (owner, 2026-12-30), as in the game */
     if (const auto on = m.find("TM_ONLINE"); on != m.end() && on->second == "1") if (auto& at = m["TM_ONLINE_SERVER"]; at.empty()) at = SCRAPYARD_SERVER;      /* switched on elsewhere: ours, as in the game */
     return m;
 }
@@ -181,6 +184,34 @@ static std::string gpus()
         f->Release(); }
     return "[" + out + "]";
 }
+/* The connected screens from left to right. The id is the one the game knows a screen by (PS3_SCREEN): made the same way in ps3recomp's rsx_screens.h. */
+std::vector<Screen> screens()
+{
+    std::vector<Screen> out;
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM to) -> BOOL {
+        MONITORINFOEXW mi = {}; mi.cbSize = sizeof mi; if (!GetMonitorInfoW(m, (MONITORINFO*)&mi)) return TRUE;
+        Screen s; s.x = mi.rcMonitor.left; s.y = mi.rcMonitor.top; s.w = mi.rcMonitor.right - s.x; s.h = mi.rcMonitor.bottom - s.y; s.main = mi.dwFlags & MONITORINFOF_PRIMARY;
+        DEVMODEW dm = {}; dm.dmSize = sizeof dm; if (EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm)) { s.w = dm.dmPelsWidth; s.h = dm.dmPelsHeight; s.hz = dm.dmDisplayFrequency > 1 ? dm.dmDisplayFrequency : 0; }
+        DISPLAY_DEVICEW d = {}; d.cb = sizeof d; std::wstring from = mi.szDevice; const size_t number = from.find(L"DISPLAY"); if (number != from.npos) from.erase(0, number);
+        if (EnumDisplayDevicesW(mi.szDevice, 0, &d, EDD_GET_DEVICE_INTERFACE_NAME)) { const std::wstring all = d.DeviceID; const size_t a = all.find(L"DISPLAY#"); if (a != all.npos) { from = all.substr(a + 8); from.resize(std::min(from.size(), from.find(L"#{"))); } }
+        for (wchar_t c : from.substr(0, 95)) s.id += c < 128 && isalnum((int)c) ? (char)c : '-';
+        /* the name on its box; Windows only knows it by the way of the cable */
+        UINT32 np = 0, nm = 0; std::vector<DISPLAYCONFIG_PATH_INFO> paths; std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+        if (!GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm)) { paths.resize(np); modes.resize(nm); if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, paths.data(), &nm, modes.data(), nullptr)) np = 0; } else np = 0;
+        for (UINT32 i = 0; i < np && s.name.empty(); i++) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME a = {}; a.header = { DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof a, paths[i].sourceInfo.adapterId, paths[i].sourceInfo.id };
+            if (DisplayConfigGetDeviceInfo(&a.header) || wcscmp(a.viewGdiDeviceName, mi.szDevice)) continue;
+            DISPLAYCONFIG_TARGET_DEVICE_NAME b = {}; b.header = { DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof b, paths[i].targetInfo.adapterId, paths[i].targetInfo.id };
+            if (!DisplayConfigGetDeviceInfo(&b.header)) s.name = utf8(b.monitorFriendlyDeviceName); }
+        ((std::vector<Screen>*)to)->push_back(s); return TRUE; }, (LPARAM)&out);
+    std::sort(out.begin(), out.end(), [](const Screen& a, const Screen& b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    return out;
+}
+static std::string screens_json()
+{
+    std::string o; for (auto& s : screens()) o += (o.empty() ? "" : ",") + std::string("{\"id\":") + jstr(s.id) + ",\"name\":" + jstr(s.name) + ",\"w\":" + num((uint64_t)s.w) + ",\"h\":" + num((uint64_t)s.h) + ",\"main\":" + yes(s.main) + "}";
+    return "[" + o + "]";
+}
 static int threads() { return (int)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS); }
 static void auto_workers(int& w, int& x) { const int t = threads(); w = t >= 12 ? 6 : 4; x = t >= 16 ? 6 : t >= 12 ? 2 : 0; }     /* 6 + 6 is the measured one, on 16 threads */
 
@@ -207,6 +238,15 @@ bool running(unsigned long* exit_code)
           DWORD c = 0; GetExitCodeProcess(s_game, &c); if (exit_code) { *exit_code = c; CloseHandle(s_game); s_game = nullptr; return false; } } }
     return any_game();
 }
+/* The launcher's language: the player's choice, else that of Windows; what there is no file for is English. */
+std::string language()
+{
+    static const char* const have[] = { "ar", "fr", "es", "de", "tr" }; std::string want;
+    try { std::lock_guard l(s_lock); const auto ini = ini_values(); if (const auto i = ini.find("TM_LAUNCHER_LANG"); i != ini.end()) want = i->second; else want = env(L"TM_LAUNCHER_LANG").value_or(""); } catch (const std::exception&) {}
+    if (want.empty()) switch (PRIMARYLANGID(GetUserDefaultUILanguage())) { case LANG_ARABIC: want = "ar"; break; case LANG_FRENCH: want = "fr"; break; case LANG_SPANISH: want = "es"; break; case LANG_GERMAN: want = "de"; break; case LANG_TURKISH: want = "tr"; break; }
+    for (auto h : have) if (want == h) return want; return "en";
+}
+
 static void not_while_running() { if (running()) throw Error("Close the game first."); }
 
 typedef std::map<std::wstring, std::wstring> Extra;      /* for this one start: before what the player set */
@@ -590,11 +630,19 @@ std::string arena_plan(const std::string& map)
     try { return map_plan::make((s_root / L"input" / L"PS3_GAME" / L"USRDIR").string(), map, (s_root / L"build" / L"plans").string()); }
     catch (const std::exception& e) { throw Error(std::string("The map could not be drawn: ") + e.what()); }
 }
+/* Pictures for the pages, made when they are asked for the first time: of the maps, card-<vehicle>.png, clown.png, title.png (car_picture.h) */
 bool plan_file(const std::wstring& name, std::vector<char>& out)
 {
-    const size_t k = name.find(L'-'); if (k == std::wstring::npos || !MAPS.count(utf8(name.substr(0, k)))) return false; const std::wstring what = name.substr(k); if (what != L"-ground.jpg" && what != L"-things.png" && what != L"-looks.png" && what != L"-photo.jpg") return false;
-    if (what == L"-photo.jpg") try { if (!map_plan::photo((s_root / L"input" / L"PS3_GAME" / L"USRDIR").string(), utf8(name.substr(0, k)), (s_root / L"build" / L"plans").string())) return false; } catch (const std::exception&) { return false; }
-    std::ifstream f(s_root / L"build" / L"plans" / name, std::ios::binary); if (!f) return false; out.assign(std::istreambuf_iterator<char>(f), {}); return true;
+    const std::string usr = (s_root / L"input" / L"PS3_GAME" / L"USRDIR").string(), dir = (s_root / L"build" / L"plans").string(), n = utf8(name); std::wstring file = name; static std::mutex one;
+    try {
+        if (n == "clown.png" || n == "title.png") { std::lock_guard l(one); const std::string what = n.substr(0, 5); if (!car_picture::art(usr, what, dir)) return false; file = wide(what) + L"-2.png"; }
+        else if (const size_t k = n.find('-'), e = n.rfind(".png"); k != std::string::npos && e == n.size() - 4 && !n.compare(0, k, "card")) {
+            const std::string car = n.substr(k + 1, e - k - 1); const bool ours = car == "trapper" || car == "spectre" || car == "crazy8" || car == "brimston" || car == "manslaug"; if (!ours && car != "axel") return false;
+            const fs::path from = ours ? s_root / L"build" / L"vehicles" / wide(car) / L"files" : fs::path(usr); std::lock_guard l(one); if (!car_picture::car(usr, from.string(), car, dir)) return false; file = L"card-" + wide(car) + L"-1.png"; }
+        else { if (k == std::string::npos || !MAPS.count(n.substr(0, k))) return false; const std::string what = n.substr(k); if (what != "-ground.jpg" && what != "-things.png" && what != "-looks.png" && what != "-photo.jpg") return false;
+            if (what == "-photo.jpg") { std::lock_guard l(one); if (!map_plan::photo(usr, n.substr(0, k), dir)) return false; } }
+    } catch (const std::exception&) { return false; }
+    std::ifstream f(fs::path(dir) / file, std::ios::binary); if (!f) return false; out.assign(std::istreambuf_iterator<char>(f), {}); return true;
 }
 std::string arena_delete(const std::string& name) { std::lock_guard l(s_lock); std::error_code ec; fs::remove(arena_file(name), ec); if (ec) throw Error("The design could not be deleted."); return arenas(); }
 std::string arena_import(const fs::path& from)
@@ -776,8 +824,10 @@ static DWORD run_quiet(std::wstring cmd, std::wstring block, HANDLE group, const
 }
 /* Windows' own tar (part of Windows 10 and 11) reads and writes zip files; both names are inside the project's folder. */
 static std::wstring tar() { wchar_t d[MAX_PATH]; GetSystemDirectoryW(d, MAX_PATH); return L"\"" + std::wstring(d) + L"\\tar.exe\""; }
+static bool has_tar() { wchar_t d[MAX_PATH]; GetSystemDirectoryW(d, MAX_PATH); return GetFileAttributesW((std::wstring(d) + L"\\tar.exe").c_str()) != INVALID_FILE_ATTRIBUTES; }      /* Wine has none: own_zip.h */
 void unpack(const std::wstring& zip, const std::wstring& into)
 {
+    if (!has_tar()) { if (!own_zip::unpack(s_root / zip, s_root / into)) throw Error("The package could not be unpacked."); return; }
     if (run_quiet(tar() + L" -xf \"" + zip + L"\" -C \"" + into + L"\"", L"", nullptr, L"NUL", [](const std::string&) {})) throw Error("The package could not be unpacked.");
 }
 static std::wstring in_quotes(const std::wstring& a)        /* no argument here ends in a backslash or holds a quote: checked by the caller */
@@ -1008,7 +1058,7 @@ std::string report(const std::string& words)
     for (auto& [a, b] : ini) if (known(a)) r += a + "=" + b + "\r\n";
     try {
         put(L"report.txt", r); for (const wchar_t* f : { L"run.log", L"run_previous.log", L"prepare.log", L"setup.log", L"tools.log", L"hd.log", L"launcher_crash.txt" }) put(f, ends_of(s_root / L"meta" / f));
-        const std::wstring rel = L"reports\\" + std::wstring(n); if (run_quiet(tar() + L" -a -cf \"" + rel + L".zip\" -C \"" + rel + L"\" .", L"", nullptr, L"NUL", [](const std::string&) {})) throw Error("The report could not be packed."); }
+        const std::wstring rel = L"reports\\" + std::wstring(n); if (!has_tar() ? !own_zip::pack(d, s_root / (rel + L".zip")) : run_quiet(tar() + L" -a -cf \"" + rel + L".zip\" -C \"" + rel + L"\" .", L"", nullptr, L"NUL", [](const std::string&) {}) != 0) throw Error("The report could not be packed."); }
     catch (...) { fs::remove_all(d, ec); throw; }
     fs::remove_all(d, ec); return jstr(utf8(std::wstring(n) + L".zip"));
 }
@@ -1072,13 +1122,20 @@ void look_back()
     if (!was || *was != stamp()) seen_log();
 }
 
-/* The maker's files are here (tools/get_dlss.py) and the game was built after they came. */
-static bool has_upscaler(const wchar_t* name, const wchar_t* built_with, const wchar_t* dll)
+/* The maker's files are here (tools/get_dlss.py) and the game was built after they came. Vulkan needs files of its own, which an older download has not. */
+static bool has_upscaler(const std::string& which, bool vulkan)
 {
-    std::error_code a, b; const fs::path sdk = s_root / L"sdk" / name; const auto part = fs::last_write_time(sdk / built_with, a), exe = fs::last_write_time(game_exe(), b);
-    return !a && !b && exe > part && fs::exists(sdk / L"bin" / dll, a);
+    static const struct { const char* name; const wchar_t *built_with, *dll, *vulkan_with, *vulkan_dll; } k[] = {
+        { "dlss", L"lib\\nvsdk_ngx_d.lib", L"nvngx_dlss.dll", L"include\\nvsdk_ngx_vk.h", L"nvngx_dlss.dll" },
+        { "fsr", L"upscalers\\include\\ffx_upscale.h", L"amd_fidelityfx_upscaler_dx12.dll", L"api\\include\\vk\\ffx_api_vk.h", L"amd_fidelityfx_upscaler_vk.dll" },
+        { "xess", L"include\\xess\\xess_d3d12.h", L"libxess.dll", L"include\\xess\\xess_vk.h", L"libxess.dll" } };
+    for (auto& u : k) if (which == u.name) {
+        std::error_code a, b; const fs::path sdk = s_root / L"sdk" / u.name; const auto part = fs::last_write_time(sdk / (vulkan ? u.vulkan_with : u.built_with), a), exe = fs::last_write_time(game_exe(), b);
+        return !a && !b && exe > part && fs::exists(sdk / L"bin" / (vulkan ? u.vulkan_dll : u.dll), a); }
+    return false;
 }
-bool can_upscale(const std::string& w) { return w == "dlss" ? has_upscaler(L"dlss", L"lib\\nvsdk_ngx_d.lib", L"nvngx_dlss.dll") && gpus().find("RTX") != std::string::npos : w == "fsr" ? has_upscaler(L"fsr", L"upscalers\\include\\ffx_upscale.h", L"amd_fidelityfx_upscaler_dx12.dll") : w == "xess" && has_upscaler(L"xess", L"include\\xess\\xess_d3d12.h", L"libxess.dll"); }
+static std::string upscalers_json(bool vulkan) { std::string o; for (const char* n : { "dlss", "fsr", "xess" }) o += (o.empty() ? "{" : ",") + jstr(n) + ":" + yes(has_upscaler(n, vulkan)); return o + "}"; }
+bool can_upscale(const std::string& w) { auto ini = ini_values(); return has_upscaler(w, ini["TM_RENDERER"] == "vulkan") && (w != "dlss" || gpus().find("RTX") != std::string::npos); }
 bool has_hd() { std::error_code ec; for (auto& d : fs::directory_iterator(s_root / L"hd" / L"pack", ec)) if (d.path().extension() == L".dds") return true; return false; }
 /* ---- all of it for the pages ---------------------------------------------------------------------------------------------------- */
 std::string state()
@@ -1091,10 +1148,11 @@ std::string state()
     for (auto& d : fs::directory_iterator(shader_dir(), ec)) if (d.path().extension() == L".bin") { shaders++; bytes += d.file_size(ec); }
     uint64_t hd = 0, hd_bytes = 0;
     for (auto& d : fs::directory_iterator(s_root / L"hd" / L"pack", ec)) if (d.path().extension() == L".dds") { hd++; hd_bytes += d.file_size(ec); }
+    std::string cars; for (const wchar_t* c : { L"trapper", L"spectre", L"crazy8", L"brimston", L"manslaug" }) if (fs::exists(s_root / L"build" / L"vehicles" / c / L"files" / L"cars" / (std::wstring(c) + L".psarc"), ec)) cars += (cars.empty() ? "" : ",") + jstr(utf8(c));
     int w, x; auto_workers(w, x);
     return "{\"setup\":" + setup_info() + ",\"version\":" + jstr(SCRAPYARD_VERSION) + ",\"updates\":" + jstr(update_mode()) + ",\"server\":" + jstr(SCRAPYARD_SERVER) + ",\"signed_in\":" + yes(signed_in()) + ",\"rebuild_due\":" + yes(fs::exists(s_root / L"meta" / L"rebuild_due.txt")) + ",\"installed\":" + yes(fs::exists(game_exe()) && fs::exists(game_elf())) + ",\"files\":" + yes(fs::exists(game_elf())) + ",\"has_disc\":" + yes(fs::exists(s_root / L"input" / L"PS3_GAME" / L"PARAM.SFO") && !fs::exists(s_root / L"input" / L".unfinished")) + ",\"disc\":" + (fs::exists(game_elf()) || !fs::exists(s_root / L"input" / L"PS3_GAME") ? "null" : check_copy(s_root / L"input")) + ",\"root\":" + jstr(utf8(s_root.wstring())) + ",\"running\":" + yes(running()) +
-           ",\"can_rebuild\":" + yes(fs::exists(setup_script())) + ",\"job\":" + job() + ",\"settings\":{" + s + "},\"env\":{" + e + "},\"gpus\":" + gpus() + ",\"cpu\":" + jstr(cpu_name()) +
-           ",\"threads\":" + num((uint64_t)threads()) + ",\"auto_jobs\":" + num((uint64_t)(w + x)) + ",\"shaders\":" + num(shaders) + ",\"shader_bytes\":" + num(bytes) + ",\"hd\":" + num(hd) + ",\"hd_bytes\":" + num(hd_bytes) + ",\"upscalers\":{\"dlss\":" + yes(has_upscaler(L"dlss", L"lib\\nvsdk_ngx_d.lib", L"nvngx_dlss.dll")) + ",\"fsr\":" + yes(has_upscaler(L"fsr", L"upscalers\\include\\ffx_upscale.h", L"amd_fidelityfx_upscaler_dx12.dll")) + ",\"xess\":" + yes(has_upscaler(L"xess", L"include\\xess\\xess_d3d12.h", L"libxess.dll")) + "}" + ",\"hd_done\":" + yes(fs::exists(s_root / L"hd" / L"pack" / L"recipe.txt")) + "}";
+           ",\"can_rebuild\":" + yes(fs::exists(setup_script())) + ",\"job\":" + job() + ",\"settings\":{" + s + "},\"env\":{" + e + "},\"screens\":" + screens_json() + ",\"gpus\":" + gpus() + ",\"cpu\":" + jstr(cpu_name()) +
+           ",\"threads\":" + num((uint64_t)threads()) + ",\"auto_jobs\":" + num((uint64_t)(w + x)) + ",\"shaders\":" + num(shaders) + ",\"shader_bytes\":" + num(bytes) + ",\"hd\":" + num(hd) + ",\"hd_bytes\":" + num(hd_bytes) + ",\"upscalers\":" + upscalers_json(false) + ",\"upscalers_vulkan\":" + upscalers_json(true) + ",\"vehicles\":[" + cars + "],\"hd_done\":" + yes(fs::exists(s_root / L"hd" / L"pack" / L"recipe.txt")) + "}";
 }
 fs::path place(const std::string& what)
 {
@@ -1117,5 +1175,7 @@ void init()
     s_root = !fs::exists(s_here / L"input") && (fs::exists(up / L"input") || fs::exists(up / L"tools" / L"setup_game.py")) ? up : s_here;
     if (setup_info() != "null") return;      /* the installer: nothing is here yet */
     update_recover();
+    /* a name of its own from the start: online play is on, and two players cannot both be called Player */
+    try { std::lock_guard l(s_lock); if (!env(L"PS3_NP_ONLINE_ID") && !ini_values().count("PS3_NP_ONLINE_ID")) { unsigned char r[2]; BCryptGenRandom(nullptr, r, sizeof r, BCRYPT_USE_SYSTEM_PREFERRED_RNG); ini_set("PS3_NP_ONLINE_ID", "Player_" + std::to_string(1000 + (r[0] << 8 | r[1]) % 9000)); } } catch (const std::exception&) {}
 }
 }

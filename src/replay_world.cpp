@@ -15,6 +15,9 @@
  * TM_WORLD_LOG=<file>: testing, what was recorded and how far the title was from it. */
 #if defined(_WIN32) && defined(TM_TITLE_BCES01400)
 #include "ppu_recomp.h"
+#include "match_cars.h"
+#include "our_cars.h"
+#include "our_weapons.h"
 extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on other machines */
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -36,7 +39,7 @@ extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on o
 #include "bench.h"
 
 void func_001EBD80_lifted(ppu_context* ctx); void func_002AF3AC_lifted(ppu_context* ctx); void func_001D9B1C_lifted(ppu_context* ctx);
-static uint32_t kind_of(uint32_t vehicle) { return vm_read32(vehicle + 0x68u); }      /* its number in the title's table */
+static uint32_t kind_of(uint32_t vehicle) { return tm_our_car_number(vehicle); }      /* its number in the title's table; ours: our_cars.cpp */
 extern "C" void rsx_live_draw_hide_over(int on);
 
 namespace {
@@ -76,7 +79,7 @@ void fire(ppu_context* ctx, const Fired& f)
     for (int i = 1; i < 8; i++) ctx->gpr[3 + i] = f.r[i]; ctx->gpr[3] = POOL; for (int i = 0; i < 4; i++) vm_write64(sp + STACK[i] - 4u, f.s[i]);
     ctx->gpr[5] = here(f.r[2]); ctx->gpr[7] = here(f.r[4]); ctx->gpr[9] = here(f.r[6]);      /* a target that is not a vehicle: another object by now */
     for (int k = 0; k < 4; k++) { const uint32_t at = f.have[k] ? sp + 0x200u + 16u * k : 0; for (int j = 0; j < 4; j++) vm_write32(sp + 0x200u + 16u * k + 4u * j, f.v[k][j]); if (!k) ctx->gpr[10] = at; else vm_write64(sp + (k == 3 ? 0x88u : 0x68u + 8u * k), at); }
-    ctx->fpr[1] = f.f1; ctx->fpr[2] = f.f2; s_deep++; func_001EBD80_lifted(ctx); s_deep--; const int slot = (int32_t)ctx->gpr[3]; memcpy(ctx, &keep, sizeof keep);
+    ctx->fpr[1] = f.f1; ctx->fpr[2] = f.f2; s_deep++; tm_our_shot(ctx, func_001EBD80_lifted); s_deep--; const int slot = (int32_t)ctx->gpr[3]; memcpy(ctx, &keep, sizeof keep);
     if (s_log) fprintf(s_log, "fired %.3f kind %u slot %d\n", f.t, (unsigned)f.r[1], slot);
 }
 void step(ppu_context* ctx)      /* once a frame, with its first vehicle */
@@ -97,11 +100,11 @@ void end_soon() { s_t = s_length + 2; s_start = rd(CLOCK) - s_t; s_speed = 3; s_
 
 void func_001EBD80(ppu_context* ctx)      /* every shot of every weapon: r3 the pool, r4 kind, r5 who, r6 player, r7 target, r9 weapon, r10 place, stack +0x74 direction, +0x7C speed, +0x8C another place or none, more; gives a slot or -1 */
 {
-    const int state = s_state; if (s_deep || (state != RECORD && state != PLAY)) { func_001EBD80_lifted(ctx); return; }
+    const int state = s_state; if (s_deep || (state != RECORD && state != PLAY)) { tm_our_shot(ctx, func_001EBD80_lifted); return; }
     if (state == PLAY) { ctx->gpr[3] = (uint64_t)-1; return; }
     Fired f{}; f.t = s_t; const uint32_t sp = (uint32_t)ctx->gpr[1]; for (int i = 0; i < 8; i++) f.r[i] = ctx->gpr[3 + i]; for (int i = 0; i < 4; i++) f.s[i] = vm_read32(sp + STACK[i]);
     for (int k = 0; k < 4; k++) { const uint32_t p = k == 3 ? f.s[1] : k ? vm_read32(sp + 0x6Cu + 8u * k) : (uint32_t)ctx->gpr[10]; f.have[k] = there(p); if (f.have[k]) for (int j = 0; j < 4; j++) f.v[k][j] = vm_read32(p + 4u * j); }
-    f.f1 = ctx->fpr[1]; f.f2 = ctx->fpr[2]; s_deep++; func_001EBD80_lifted(ctx); s_deep--;
+    f.f1 = ctx->fpr[1]; f.f2 = ctx->fpr[2]; s_deep++; tm_our_shot(ctx, func_001EBD80_lifted); s_deep--;
     if ((int32_t)ctx->gpr[3] < 0 || s_fired.size() > 200000) return;
     if (driver_of((uint32_t)f.r[2]) >= 0 && (driver_of((uint32_t)f.r[6]) >= 0 || !f.r[6])) s_fired.push_back(f);
     else { static int n; if (n++ < 20) fprintf(stderr, "[world] a shot of kind %u is not kept: from %08X, weapon %08X\n", (unsigned)f.r[1], (unsigned)f.r[2], (unsigned)f.r[6]); }
@@ -110,13 +113,15 @@ void func_002AF3AC(ppu_context* ctx)      /* (record, kind, colours, colours and
 {
     const uint32_t at = (uint32_t)ctx->gpr[3] - RECORDS, i = at / FLAGS_EACH;
     if (again() && at % FLAGS_EACH == 0 && i < 16 && s_who[i].kind) { ctx->gpr[4] = s_who[i].kind; ctx->gpr[5] = s_who[i].paint[0]; ctx->gpr[6] = s_who[i].paint[1]; }
+    else if (!again() && at % FLAGS_EACH == 0 && i < 16) tm_match_car_written(ctx, i);      /* match_cars.cpp */
     func_002AF3AC_lifted(ctx);
 }
 void func_001D9B1C(ppu_context* ctx)      /* VehicleMgr::loadNewVehicle(kind, player) */
 {
     const uint32_t i = (uint32_t)ctx->gpr[5] & 0xFFu; if (again() && i < 16 && s_who[i].kind) ctx->gpr[4] = s_who[i].kind;
+    if (!again()) tm_match_car_loaded(ctx, i);      /* match_cars.cpp */
     if (i > 15) { ctx->gpr[3] = 0; return; }      /* there are 16 places; the title does not look */
-    func_001D9B1C_lifted(ctx);
+    tm_our_car_load(ctx, func_001D9B1C_lifted);      /* our_cars.cpp */
 }
 extern "C" void tm_world_car(ppu_context* ctx, uint32_t car)      /* cheats.cpp: once a frame for every vehicle, before the title moves it */
 {
@@ -144,6 +149,7 @@ extern "C" void tm_world_car(ppu_context* ctx, uint32_t car)      /* cheats.cpp:
     place(1);
 }
 /* A match is loaded (hle_extra.cpp): 1 = it is the replay's. */
+extern "C" int tm_roam_on(void);      /* free_roam.cpp: not kept */
 extern "C" int tm_world_load(int match)
 {
     static const bool off = [] { const char* e = getenv("TM_REPLAY"); return e && *e == '0'; }(); static const bool logged = [] { const char* e = getenv("TM_WORLD_LOG"); if (e) s_log = fopen(e, "w"); return s_log != nullptr; }(); (void)logged;
@@ -151,7 +157,7 @@ extern "C" int tm_world_load(int match)
     finish(); { std::lock_guard<std::mutex> l(s_pad_lock); s_pad_at = 0; if (!(match && (s_state == WAIT || s_state == OPEN))) s_pad.clear(); } s_begun = false; s_t = 0; s_next = 0; s_frame = 0; const bool again = match && (s_state == WAIT || s_state == OPEN);
     for (Driver& d : s_who) { d.dead = d.was = false; d.now = 0; d.told = {}; if (!again) { d.car = d.kind = 0; d.way.clear(); d.way.shrink_to_fit(); } }
     s_go = false; if (again) { s_paused = false; s_speed = 2; s_view = -1; s_free = false; s_cut = true; s_told_at = 0; s_told_speed = 1; s_state = PLAY; fprintf(stderr, "[world] playing: %.1f s, %zu shots, %zu wrecks\n", s_length, s_fired.size(), s_wrecks.size()); return 1; }
-    s_fired.clear(); s_wrecks.clear(); s_from_file = false; s_state = match && !off ? RECORD : OFF; return 0;
+    s_fired.clear(); s_wrecks.clear(); s_from_file = false; s_state = match && !off && !tm_roam_on() ? RECORD : OFF; return 0;
 }
 /* Before the results page is made: a replay shows the numbers of the match itself. */
 constexpr uint32_t ROWS = 0x015CEB94u, ROW = REPLAY_ROW; uint8_t s_rows[16 * ROW];
@@ -221,12 +227,17 @@ bool world_kept() { return s_state == KEPT; }
 bool world_running() { return s_state == PLAY && s_begun; }
 bool world_over() { return s_state == PLAY && s_begun && s_t > s_length + .15; }
 bool world_from_file() { return s_from_file; }
+std::string world_map_name(const std::string& map)
+{
+    static const std::map<std::string, const char*> maps = { { "suburbs", "SUNSPRINGS" }, { "park", "THRILLS AND SPILLS PARK" }, { "rooftops", "SKYLINE" }, { "city", "DIESEL CITY" }, { "canals", "WATKYNS HARBOR" }, { "chase", "DIABLO PASS" }, { "times", "METRO SQUARE" }, { "arena", "BLACK ROCK STADIUM" } };
+    const auto i = maps.find(map); return i == maps.end() ? "CHALLENGE" : i->second;
+}
 std::string world_about()
 {
-    std::lock_guard<std::mutex> l(s_about_lock); static const std::map<std::string, const char*> maps = { { "suburbs", "SUNSPRINGS" }, { "park", "THRILLS AND SPILLS PARK" }, { "rooftops", "SKYLINE" }, { "city", "DIESEL CITY" }, { "canals", "WATKYNS HARBOR" }, { "chase", "DIABLO PASS" }, { "times", "METRO SQUARE" }, { "arena", "BLACK ROCK STADIUM" } };
-    const auto of = [](const char* k) { const auto i = s_about.find(k); return i == s_about.end() ? std::string() : i->second; }; const auto m = maps.find(of("map")); if (s_about.empty()) return "";
+    std::lock_guard<std::mutex> l(s_about_lock); 
+    const auto of = [](const char* k) { const auto i = s_about.find(k); return i == s_about.end() ? std::string() : i->second; }; if (s_about.empty()) return "";
     const std::string r = of("result"); char b[64]; snprintf(b, sizeof b, "   %s OPPONENTS   %d:%02d", of("others").substr(0, 2).c_str(), (int)s_length / 60, (int)s_length % 60);
-    return (m == maps.end() ? std::string("CHALLENGE") : std::string(m->second)) + (r == "won" ? "   WON" : r == "lost" ? "   LOST" : r == "tie" ? "   TIE" : "") + b;
+    return world_map_name(of("map")) + (r == "won" ? "   WON" : r == "lost" ? "   LOST" : r == "tie" ? "   TIE" : "") + b;
 }
 bool world_playing() { return s_state == PLAY || s_state == WAIT || s_state == OPEN; }
 bool world_opening() { return s_state == OPEN; }

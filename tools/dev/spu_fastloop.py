@@ -290,6 +290,34 @@ def transform(src):
     return "\n".join(res), names
 
 
+# The geometry job's triangle test: not another form of the lifted loop but one of our own, eight
+# triangles at a time (src/compat/spu_edge.h). The lifted pass stays as ..._lifted for what that hands back.
+EDGE = "job_36DBDE8DC251D8C4"
+
+
+def edge(text):
+    f = EDGE + "_spu_func_0000"
+    head = "void %sB54C(spu_context* ctx) {\n" % f
+    inc = '#include "../../compat/spu_fastloop.h"\n'
+    if text.count(head) != 1 or text.count(inc) != 1:
+        raise SystemExit("%s: the triangle test is not where it was" % EDGE)
+    at = text.index(head)
+    end = text.index("\n}\n", at) + 3
+    ours = """#ifdef SPF_ON
+void {f}B54C(spu_context* ctx) {{
+        switch (tm_edge_on() ? tm_edge_passes(ctx) : EDGE_PASS) {{
+        case EDGE_NEXT_INDICES: SPU_DIRECT(ctx, 0xBDD8, {f}BDD8);
+        case EDGE_DONE: SPU_DIRECT(ctx, 0xC0F8, {f}C0F8);
+        default: __attribute__((musttail)) return {f}B54C_lifted(ctx);
+        }}
+}}
+#endif
+""".format(f=f)
+    lifted = "#ifdef SPF_ON\nvoid %sB54C_lifted(spu_context* ctx) {\n#else\n%s#endif\n" % (f, head) + text[at + len(head):end]
+    text = text[:at] + lifted + ours + text[end:]
+    return text.replace(inc, inc + '#include "../../compat/spu_edge.h"\n', 1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("dirs", nargs="*")
@@ -310,6 +338,8 @@ def main():
             os.makedirs(os.path.dirname(bak), exist_ok=True)
             shutil.copyfile(src, bak)
         new, names = transform(text)
+        if d == EDGE and names:
+            new = edge(new)
         with open(src, "w", encoding="utf-8", newline="\n") as f:
             f.write(new if names else text)
         nl = sum(k == "loop" for _, k in names)

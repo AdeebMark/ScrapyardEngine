@@ -7,6 +7,8 @@
 #include <cstring>
 #include <random>
 #include "replay_file.h"
+#include "our_cars.h"
+const char* tm_our_car_name(uint32_t number) { return number == 916 ? "TRAPPER" : nullptr; }      /* our_cars.cpp */
 static int bad; static void is(bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); bad |= !ok; }
 static std::vector<uint8_t> slurp(const std::wstring& p) { std::vector<uint8_t> v; if (FILE* f = _wfopen(p.c_str(), L"rb")) { uint8_t b[4096]; size_t n; while ((n = fread(b, 1, sizeof b, f))) v.insert(v.end(), b, b + n); fclose(f); } return v; }
 static void put(const std::wstring& p, const std::vector<uint8_t>& v) { FILE* f = _wfopen(p.c_str(), L"wb"); fwrite(v.data(), 1, v.size(), f); fclose(f); }

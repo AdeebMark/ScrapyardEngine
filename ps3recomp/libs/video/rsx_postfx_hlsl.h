@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Shaders of the post-processing pass that runs on the graphics card instead of
  * SPU jobs (rsx_live_draw_postfx_*, rsx_live_draw.c). Written from the formulas in
  * Scrapyard Engine's docs/postfx.md; checked there against recorded passes.
@@ -22,7 +23,7 @@ static const char rsx_postfx_hlsl[] =
 "RWTexture2D<unorm float4> u0 : register(u0);\n"
 "RWTexture2D<unorm float4> u1 : register(u1);\n"
 "RWTexture2D<float4> f0 : register(u2);\n"
-"RWByteAddressBuffer s0 : register(u3);\n"
+"RWBuffer<uint> s0 : register(u2);\n"
 "float3 dec(float4 t) { float4 v = round(t * 255); return v.rgb * v.a; }\n"
 "float top(float3 v) { return max(v.r, max(v.g, v.b)); }\n"
 "float4 enc(float3 v) { float M = min(floor(top(v) / 256) + 1, 255); return float4(min(floor(v / M), 255), M) / 255; }\n"
@@ -206,7 +207,7 @@ static const char rsx_postfx_hlsl[] =
 "    u1[id.xy] = enc(glow * 16);\n"
 "    InterlockedAdd(g_log, (uint)(lg * 16384 / (RS * RS) + 0.5));\n"
 "    GroupMemoryBarrierWithGroupSync();\n"
-"    if (gi == 0) { uint old; s0.InterlockedAdd((((uint)c[11].w * 8 + grp.y / (2 * RS)) * 4 + grp.x / ((uint)c[11].x / 64 * RS)) * 4, g_log, old); }\n"
+"    if (gi == 0) { uint old; InterlockedAdd(s0[((uint)c[11].w * 8 + grp.y / (2 * RS)) * 4 + grp.x / ((uint)c[11].x / 64 * RS)], g_log, old); }\n"
 "}\n"
 
 /* With DLSS (rsx_upscale.h) mix comes in two: light = the picture with its particles as plain
@@ -256,9 +257,9 @@ static const char rsx_postfx_hlsl[] =
 "void flare(uint3 id : SV_DispatchThreadID) {\n"
 "    int2 wh = size0(), hw = wh / 2; float2 n = 2 * float2(id.xy) / wh - 1; float3 s = 0;\n"
 "    for (int k = 0; k < 8; k++) {\n"
-"        int2 q = int2(trunc(-n * hw / c[k].w));\n"
+"        float2 at = trunc(-n * hw / c[k].w); int2 q = int2(at);\n"
 "        if (any(q < -hw) || any(q >= hw)) continue;\n"
-"        q += hw; float2 r = 2 * float2(q) / wh - 1; float d = dot(r, r);\n"
+"        q += hw; float2 r = 2 * (at + hw) / wh - 1; float d = dot(r, r);\n"
 "        s += dec(round(255 * enc(dec(t0[q]) * max(0, 1 - d * d))) / 255) * c[k].rgb;\n"
 "    }\n"
 "    u0[id.xy] = enc(s * c[8].x); }\n"
@@ -283,7 +284,7 @@ static const char rsx_postfx_hlsl[] =
 "[numthreads(8, 8, 1)]\n"
 "void final(uint3 id : SV_DispatchThreadID) {\n"
 "    float3 x = (dec(t0[id.xy]) + c[0].x * up(int2(id.xy), 2 * RS)) / 4096, v = curve(x) * c[5].x;\n"
-"    float2 e = c[4].xy + (c[4].zw - c[4].xy) * float2(id.xy) / size0();\n"
+"    float2 at = int2(id.xy); at += 0.0; float2 e = c[4].xy + (c[4].zw - c[4].xy) * at / size0();\n"
 "    float3 q = lerp(dot(v, float3(0.2126, 0.7152, 0.0722)).xxx, v, c[2].w) * c[2].rgb;\n"
 "    q += (c[3].rgb - q) * min(1, dot(e, e));\n"
 "#ifdef HDR\n"

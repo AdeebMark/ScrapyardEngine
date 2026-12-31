@@ -2,18 +2,18 @@
 """Puts the corrections of the 60 mode (src/rate_fix.h) into the lifted UK code: rate_fix.py [recomp folder]
 The places are in tools/rate_places_uk.txt; all must be found, or nothing is changed. May be run again.
 moment, pause: a store of a float register. smooth: a call of the title's smoothing (share in f3, least step in f4).
-share, keep, step with a register: that register is corrected before this instruction; way: a vector register. vshare: a share held in all four parts of one. push: speed = share * speed + push, both vector registers. skip: from here to that address only in a frame that completes a 1/30 s. press: what one press of a button adds, worked out with the frame's length squared. count: a whole number just changed by one. ground, over60: one place each of their own. wander: a random factor. inl60: the third smoothing written out in place (registers: frame, share, step); turn: the same for a car's turning, and the value itself."""
+share, keep, step with a register: that register is corrected before this instruction; way: a vector register. vshare: a share held in all four parts of one. push: speed = share * speed + push, both vector registers. skip: from here to that address only in a frame that completes a 1/30 s. press: what one press of a button adds, worked out with the frame's length squared. count: a whole number just changed by one. ground, over60, rise: one place each of their own. wander: a random factor. inl60: the third smoothing written out in place (registers: frame, share, step); turn: the same for a car's turning, and the value itself."""
 import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, 'dev'))
 from lift_lines import Lift
 STORE = re.compile(r'\{ float ftmp = \(float\)ctx->fpr\[(\d+)\];.*?vm_write32\((.*), tmp\); \}')
-OURS = re.compile(r'(tm_rate_(?:way|ground|vshare|push|over60|inl60|turn|pad)\([^;]*\); |if \(tm_rate_twice\(ctx\)\) return; |if \(tm_rate_skip\(\)\) goto loc_\w+; |ctx->[fg]pr\[\d+\] = tm_rate_\w+\([^;]*\); )+(/\* tm_rate_smooth \*/ )?')
+OURS = re.compile(r'(tm_rate_(?:way|ground|vshare|push|over60|inl60|turn|pad|rise)\([^;]*\); |if \(tm_rate_twice\(ctx\)\) return; |if \(tm_rate_skip\(\)\) goto loc_\w+; |ctx->[fg]pr\[\d+\] = tm_rate_\w+\([^;]*\); )+(/\* tm_rate_smooth \*/ )?')
 def place(L, at, a, kind, reg, bad):
     line = L.text[at[0]][at[1]]
     if kind not in ('moment', 'pause'):
         if kind == 'smooth': new = 'ctx->fpr[3] = tm_rate_share(ctx->fpr[3]); ctx->fpr[4] = tm_rate_step(ctx->fpr[4]); /* tm_rate_smooth */ '
         elif kind == 'ground': new = 'tm_rate_ground(ctx); '
-        elif kind in ('over60', 'pad'): new = 'tm_rate_%s(ctx); ' % kind
+        elif kind in ('over60', 'pad', 'rise'): new = 'tm_rate_%s(ctx); ' % kind
         elif kind == 'twice': new = 'if (tm_rate_twice(ctx)) return; '
         elif kind == 'skip': new = 'if (tm_rate_skip()) goto loc_%s; ' % reg[0].zfill(8)
         elif kind == 'script': new = 'ctx->gpr[3] = tm_rate_script(ctx->gpr[3], ctx->gpr[31], ctx->gpr[1]); '
@@ -61,6 +61,8 @@ def place2(L, at, a, rule, bad):
     L.text[at[0]][at[1]] = head + (mark(before) if before else '') + body + (mark(after) if after else '') + cr; return 1
 def apply(recomp='src/recomp'):
     L = Lift(recomp); n = 0; bad = []; before = {f: list(t) for f, t in L.text.items()}
+    ours = [tuple(l.split()[:2]) for l in open(os.path.join(HERE, 'rate_places_uk.txt')) if l.strip() and l[0] != '#']; twice = {a for a in ours if ours.count(a) > 1}
+    if twice: raise SystemExit('rate_fix: twice in the list: ' + ' '.join(a for a, _ in sorted(twice)))
     for f in L.text: L.text[f] = [OURS.sub('', MARKED.sub('', l)) if 'tm_rate_' in l or '+cal*/' in l else l for l in L.text[f]]      # start from the title's own code
     for l in open(os.path.join(HERE, 'rate_places_uk.txt')):
         if l.startswith('#') or not l.strip(): continue

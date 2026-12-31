@@ -18,6 +18,7 @@
  * needs the lifter to split output into multiple TUs (88 MB single-file
  * otherwise).
  */
+#include "renderer.h"
 #include "ppu_recomp.h"
 #include "region.h"
 #include <thread>
@@ -432,9 +433,7 @@ static void tm_unlock_tick(void)
 extern "C" volatile int g_tm_jq_prio, g_tm_jq_wake1, g_tm_gpu_postfx, g_ld_postfx_direct, g_ld_draw_memo, g_tm_jq_sync_nb, g_tm_nosleep;
 extern "C" { extern volatile int g_tm_draw_distance; void tm_draw_distance_init(void); }   /* src/draw_distance.cpp */
 static volatile int s_catchup = 1;   /* TM_CATCHUP: tm_catchup */
-static volatile int s_audio_ab;  /* TM_AUDIO_AB=ab: the phase for AUDIO_HOLD=ab, AUDIO_CHAIN_PRIO=ab */
-extern "C" int (*g_audio_ab_phase)(void);
-extern "C" void cellAudio_open_early(void);
+#include "sound_out.h"
 extern "C" void cellPad_early(void);
 extern "C" void tm_arena_init(void);      /* src/arena.cpp */
 extern "C" void tm_cheats_init(void);     /* src/cheats.cpp */
@@ -444,8 +443,12 @@ extern "C" void tm_trophies_init(const char* vfs_root);      /* src/trophies.cpp
 int tm_ping(void); extern "C" void tm_online_people_init(void);   /* src/online_people.cpp */
 extern "C" void tm_online_go_init(void);  /* src/online_go.cpp */
 extern "C" void tm_camera_init(void);     /* src/camera.cpp */
+extern "C" void tm_game_options_init(void);      /* src/game_options.cpp */
 extern "C" void tm_hud_init(void);        /* src/hud.cpp */
 extern "C" void tm_dlc_init(void);        /* src/dlc.cpp */
+void tm_read_ahead_init(void);   /* src/read_ahead.cpp */
+extern "C" void tm_sound_mix_init(void);   /* src/sound_mix.c */
+extern "C" void tm_our_cars_init(void);   /* src/our_cars.cpp */
 extern "C" void tm_text_entry_init(void);  /* src/text_entry.cpp */
 extern "C" void tm_chat_init(void);  /* src/chat.cpp */
 extern "C" { void tm_game_menu_boot(void); void tm_game_menu_init(void); }      /* src/game_menu.cpp */
@@ -453,10 +456,10 @@ extern "C" void tm_perf_panel_start(int fps);
 extern "C" void rsx_live_draw_title_fps(double fps);
 extern "C" void rsx_reflex_input(void);
 extern "C" void (*cellPad_read_hook)(void);
-extern "C" void cellPad_at_end(void);
+extern "C" void cellPad_quiet(void);
 extern "C" void tm_sound_install(void);   /* hle_extra.cpp */
 static volatile int s_ab_mark;   /* TM_AB_MARK=ab: only the marks, for something switched from outside at the same moments */
-static const struct { const char* name; volatile int* on; } s_ab_table[] = { { "TM_AUDIO_AB", &s_audio_ab }, { "TM_AB_MARK", &s_ab_mark }, { "TM_CATCHUP", &s_catchup }, { "TM_JQ_SYNC_NB", &g_tm_jq_sync_nb }, { "TM_NOSLEEP", &g_tm_nosleep }, { "TM_JQ_PRIO", &g_tm_jq_prio }, { "TM_JQ_WAKE1", &g_tm_jq_wake1 }, { "TM_GPU_POSTFX", &g_tm_gpu_postfx },
+static const struct { const char* name; volatile int* on; } s_ab_table[] = { { "TM_AB_MARK", &s_ab_mark }, { "TM_CATCHUP", &s_catchup }, { "TM_JQ_SYNC_NB", &g_tm_jq_sync_nb }, { "TM_NOSLEEP", &g_tm_nosleep }, { "TM_JQ_PRIO", &g_tm_jq_prio }, { "TM_JQ_WAKE1", &g_tm_jq_wake1 }, { "TM_GPU_POSTFX", &g_tm_gpu_postfx },
                  { "LD_POSTFX_DIRECT", &g_ld_postfx_direct }, { "LD_DRAW_MEMO", &g_ld_draw_memo },
                  { "TM_DRAW_DISTANCE", &g_tm_draw_distance } };
 #include "ps3emu/ps3_ftrace.h"
@@ -489,7 +492,6 @@ static void tm_ab_start(void)
             else *s_ab_table[i].on = atoi(e) != 0;
         }
     tm_draw_distance_init();
-    g_audio_ab_phase = [] { return (int)s_audio_ab; };
 }
 
 /* TM_CATCHUP (60 fps mode; default 1, 0 = off): a late frame is made up for.
@@ -642,7 +644,7 @@ static DWORD WINAPI vblank_ticker(LPVOID)
                  * before the next clear, which is the timing every hand-rolled
                  * dump from the ticker kept getting wrong. */
                 if (getenv("YZ_RSX_A010_PROBE")) rsx_live_draw_a010_probe_begin();
-                fprintf(stderr, "[rsx] live-draw engine up (D3D12); GDI present suppressed\n");
+                fprintf(stderr, "[rsx] live-draw engine up (%s); GDI present suppressed\n", tm_renderer_vulkan() ? "Vulkan" : "D3D12");
             } else {
                 fprintf(stderr, "[rsx] live-draw init FAILED (%d) -- GDI present only\n", r);
             }
@@ -1210,10 +1212,10 @@ int main(int argc, char** argv)
                 fclose(ini);
                 fprintf(stderr, "[boot] settings read from %s\n", path);
             } }
-          /* TM_ONLINE=1 with TM_ONLINE_SERVER=host[:port] (launcher: Online): the LAN mode over the players' network
-           * (ps3recomp np_vlan.h). Without it the LAN mode stays in the PC's own network. */
+          /* On unless TM_ONLINE=0 (owner, 2026-12-30), with TM_ONLINE_SERVER=host[:port] (launcher: Online): the LAN mode over the players' network
+           * (src/net/players_net.h). Without it the LAN mode stays in the PC's own network. */
           { const char *on = getenv("TM_ONLINE"), *server = getenv("TM_ONLINE_SERVER");
-            if (on && *on == '1' && !getenv("PS3_NET_LAN")) _putenv_s("PS3_NET_LAN", server && *server ? server : SCRAPYARD_SERVER);
+            if ((!on || *on != '0') && !getenv("PS3_NET_LAN")) _putenv_s("PS3_NET_LAN", server && *server ? server : SCRAPYARD_SERVER);
             /* Among others the game must run at the same speed on every PC, whatever its frame rate. */
             if (const char* lan = getenv("PS3_NET_LAN"); lan && *lan) _putenv_s("TM_RATE_FIX", "1"); }
           tm_high_perf_init();
@@ -1262,6 +1264,24 @@ int main(int argc, char** argv)
               {"SPURS_IDLE_PROBE", "0"}, {"PS3RECOMP_SPURS_STORE_WAKE", "1"},
               {"PS3RECOMP_SPURS_WORKER_WAKE", "1"},   /* a dispatch wakes only its worker */
               {"SPURS_PM_PRIO", "1"} };
+          /* On Linux through Wine (its ntdll says so). Measured there only: the
+           * card gets its work in small pieces, one more frame may be under way,
+           * and short sleeps wait on a timer instead of spinning. */
+          if (HMODULE nt = GetModuleHandleA("ntdll.dll"); nt && GetProcAddress(nt, "wine_get_version")) {
+              static const char* wine[][2] = { {"LD_SUBMIT_DRAWS", "50"}, {"LD_FRAMES", "2"}, {"PS3_USLEEP_WAIT_US", "60"} };
+              for (auto& kv : wine)
+                  if (!getenv(kv[0])) _putenv_s(kv[0], kv[1]);
+          }
+          /* Windows, measured 2026-12-30 (benchmark, suburbs and Metro Square; notes): a
+           * second frame under way gives 23% more fps where the processor has room, for
+           * about 0.6 GB of memory, so not on a PC with less than 8 GB. The title's
+           * sleeps of 60 us and more wait on a timer: spinning took more than half a
+           * core all the time, a seventh of a processor with four. The drawing helpers
+           * spin only shortly where there are few processors (four: 41 -> 54 fps with both). */
+          { MEMORYSTATUSEX ms = { sizeof ms }; SYSTEM_INFO si = {}; GetSystemInfo(&si);
+            if (!getenv("LD_FRAMES") && GlobalMemoryStatusEx(&ms) && ms.ullTotalPhys > (7ull << 30)) _putenv_s("LD_FRAMES", "2");
+            if (!getenv("PS3_USLEEP_WAIT_US")) _putenv_s("PS3_USLEEP_WAIT_US", "60");
+            if (!getenv("LD_POOL_SPIN") && si.dwNumberOfProcessors < 12) _putenv_s("LD_POOL_SPIN", "100"); }
           for (auto& kv : defs)
               if (!getenv(kv[0])) _putenv_s(kv[0], kv[1]);
           /* The sound mix has one thread and must finish a block every 10.7 ms;
@@ -1285,6 +1305,8 @@ int main(int argc, char** argv)
                   _putenv_s("SPURS_PM_AFFINITY", m);
                   snprintf(m, sizeof m, "%llx", (unsigned long long)(pmask & ~core));
                   _putenv_s("TM_JQ_AFFINITY", m);
+                  /* The main thread and the drawing thread keep off it too: on its other half they made the mix 10% slower. */
+                  if (cores >= 6 && !getenv("PS3_BUSY_AFFINITY")) _putenv_s("PS3_BUSY_AFFINITY", m);
               }
           }
       } }
@@ -1292,9 +1314,10 @@ int main(int argc, char** argv)
     { const char* p = getenv("TM_PING"); if (p && *p == '1') return tm_ping(); }
     /* testing what the launcher makes of it: TM_TEST_CRASH=crash|abort|end:<seconds> */
     if (const char* e = getenv("TM_TEST_CRASH")) if (const char* t = strchr(e, ':')) std::thread([e, t] { Sleep(1000 * atoi(t + 1)); if (*e == 'c') *(volatile int*)16 = 1; else if (*e == 'a') abort(); else TerminateProcess(GetCurrentProcess(), 5); }).detach();
+    tm_renderer_choose();      /* TM_RENDERER=vulkan */
     /* TM_PREPARE=1: make every shader ahead and end; =check: only say whether that is done. */
     { const char* p = getenv("TM_PREPARE");
-      if (p && *p && *p != '0') { derive_vfs_root(argv[1]); return tm_prepare(ppu_vfs_root, argv[1], !strcmp(p, "check")); } }
+      if (p && *p && *p != '0') { derive_vfs_root(argv[1]); const int made = tm_prepare(ppu_vfs_root, argv[1], !strcmp(p, "check")); tm_renderer_save(); return made; } }
 
 #pragma comment(lib, "winmm.lib")
     /* Windows 11 ignores timeBeginPeriod for a process whose window is hidden
@@ -1315,9 +1338,9 @@ int main(int argc, char** argv)
                   ok ? "on" : "refused by Windows");
       } }
     cellPad_early();          /* the prompts want to know which controller there is */
-    atexit(cellPad_at_end);   /* no motor goes on turning */
+    atexit(cellPad_quiet);   /* no motor goes on turning */
     tm_sound_install();
-    cellAudio_open_early();   /* a headset that was asleep can need seconds */
+    sound_prepare();   /* a headset that was asleep can need seconds */
     timeBeginPeriod(1);   /* 1ms timer resolution: the default ~15.6ms granularity
                            * inflates every sub-15ms wait (the game's event polls,
                            * usleeps) and throttled the whole title. */
@@ -1400,8 +1423,10 @@ int main(int argc, char** argv)
     tm_cache_init();
 #endif
     tm_key_prompts_init();   /* button prompts follow the device in use */
-    tm_cheats_init(); tm_camera_init(); tm_bench_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_chat_init(); tm_game_menu_init(); tm_text_entry_init();
+    tm_cheats_init(); tm_camera_init(); tm_bench_init(); tm_replay_init(); tm_online_go_init(); tm_online_people_init(); tm_hud_init(); tm_game_options_init(); tm_chat_init(); tm_game_menu_init(); tm_text_entry_init();
     tm_trophies_init(ppu_vfs_root);
+    tm_read_ahead_init(); tm_sound_mix_init();
+    tm_our_cars_init();      /* before the mods: their files win */
     tm_arena_init();         /* a design of the Arena Designer: how the map looks, the numbers of the match */
 
 #ifdef TM_ENGINE_ONLY

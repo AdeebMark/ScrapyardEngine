@@ -9,8 +9,8 @@
  * - TM_PING=1: no game and no window. Measures the way to the players whose addresses come in on stdin ("10.77.x.y 10.77.x.y" a line) and writes
  *   "10.77.x.y ms" lines; ends with its input. The launcher's list of rooms uses it.
  *
- * The ping is measured by the players' network itself, straight to the other PC (np_vlan_look, np_vlan_quality). Which address a player of the room
- * has, his PC tells the others once a second: "NAME" and the name (np_vlan_side). The places come from the account service (server/community.py
+ * The ping is measured by the players' network itself, straight to the other PC (net/players_net.h: look, quality). Which address a player of the room
+ * has, his PC tells the others once a second: "NAME" and the name (side). The places come from the account service (server/community.py
  * places), which is known by its certificate, as in the launcher. TM_ONLINE_ACCOUNTS=host:port:certificate: another one, for tests.
  */
 #define NOMINMAX
@@ -30,13 +30,12 @@
 #include <thread>
 #include <vector>
 #include "ppu_recomp.h"
-#include "np_vlan.h"
+#include "net/players_net.h"
 #include "../launcher/version.h"
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "bcrypt.lib")
 
-extern "C" void psnr_set_version(const char* version);
 #ifdef TM_TITLE_BCES01400
 extern "C" void tm_menu_mouse_page(char* name, int size);
 extern std::atomic<bool> tm_online_lone; extern std::atomic<uint32_t> tm_online_lone_ip; extern std::atomic<uint64_t> tm_online_lone_at;      /* online_go.cpp */
@@ -46,21 +45,21 @@ constexpr uint32_t COUNT = 0x014F3A74u, LIST = 0x014F3A7Cu, SIZE = 0x1E8u, G_IP 
 constexpr uint32_t TEXTS = 0x5FFF0000u;      /* behind those of key_prompts.cpp: unused by the title */
 constexpr uint64_t FORGET = 6000, ASK_AGAIN = 60000;
 
-struct Address { uint8_t ip[4]; uint64_t at; }; struct Place { int place; uint64_t at; };
+struct Address { uint32_t ip; uint64_t at; }; struct Place { int place; uint64_t at; };
 std::mutex s_lock; std::map<std::string, Address> s_address; std::map<std::string, Place> s_place; bool s_on;
 
 bool letter(char x) { return (x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z'); }
 bool good(const std::string& n) { return n.size() >= 3 && n.size() <= 16 && letter(n[0]) && std::all_of(n.begin(), n.end(), [](char x) { return letter(x) || (x >= '0' && x <= '9') || x == '_' || x == '-'; }); }
 std::string name_of(uint32_t player) { std::string n; for (uint32_t i = 0; i < 17; i++) { const char x = (char)vm_read8(PEOPLE + player * EACH + P_NAME + i); if (!x) break; n += x; } return good(n) ? n : std::string(); }
-std::string my_name() { const char* e = getenv("PS3_NP_ONLINE_ID"); return e && good(e) ? e : std::string(); }
+std::string my_name() { const std::string s = pnet::name(3000); return good(s.c_str()) ? s : std::string(); }
 
 /* On the network's own thread: copy and go. */
-void heard(const uint8_t from[4], const void* data, uint32_t len)
+void heard(uint32_t from, const void* data, uint32_t len)
 {
-    if (len == 6 && !memcmp(data, "ALONE!", 6)) { tm_online_lone_ip = (uint32_t)from[0] << 24 | from[1] << 16 | from[2] << 8 | from[3]; tm_online_lone_at = GetTickCount64(); return; }
+    if (len == 6 && !memcmp(data, "ALONE!", 6)) { tm_online_lone_ip = from; tm_online_lone_at = GetTickCount64(); return; }
     if (len < 7 || len > 20 || memcmp(data, "NAME", 4)) return; const std::string n((const char*)data + 4, len - 4); if (!good(n)) return;
     std::lock_guard g(s_lock); if (s_address.size() > 64 && !s_address.count(n)) { const uint64_t t = GetTickCount64(); std::erase_if(s_address, [&](auto& x) { return t - x.second.at > FORGET; }); if (s_address.size() > 64) return; }
-    Address& a = s_address[n]; memcpy(a.ip, from, 4); a.at = GetTickCount64();
+    Address& a = s_address[n]; a.ip = from; a.at = GetTickCount64();
 }
 
 /* {"places": {"Name": 3, ...}}: only places come back, 0 = none */
@@ -94,14 +93,16 @@ void work()
 {
     const std::string mine = my_name(); uint64_t asked = 0, wait = 0; std::string told; std::map<uint32_t, uint64_t> rooms;      /* whose rooms were seen, when */
     for (;; Sleep(1000)) {
-        char page[40] = ""; tm_menu_mouse_page(page, sizeof page); const uint64_t t = GetTickCount64(); uint8_t ip[4]; np_vlan_quality_t q;
-        if (!mine.empty() && np_vlan_state() == NP_VLAN_JOINED) { uint8_t to[32][4]; const int n = np_vlan_peers(to, 32); const std::string say = "NAME" + mine; for (int i = 0; i < n; i++) { np_vlan_side(to[i], say.data(), (uint32_t)say.size()); if (tm_online_lone) np_vlan_side(to[i], "ALONE!", 6); } }
-        if (tm_online_lone) for (const auto& [a, seen] : rooms) if (t - seen < 300000) { for (int k = 0; k < 4; k++) ip[k] = (uint8_t)(a >> (24 - 8 * k)); np_vlan_look(ip); }      /* the way to them stays open: they may be alone as well */
+        char page[40] = ""; tm_menu_mouse_page(page, sizeof page); const uint64_t t = GetTickCount64(); net::Quality q;
+        if (!mine.empty() && pnet::state() == pnet::JOINED) { const std::string say = "NAME" + mine; for (const uint32_t to : pnet::players()) { pnet::side(to, say.data(), (uint32_t)say.size()); if (tm_online_lone) pnet::side(to, "ALONE!", 6); } }
+        if (tm_online_lone) for (const auto& [a, seen] : rooms) if (t - seen < 300000) pnet::look(a);      /* the way to them stays open: they may be alone as well */
+        /* somebody else who sits alone in his room: found from our own, nobody has to leave his to look */
+        if (tm_online_lone) { static uint64_t brought; const bool ask = t - brought > 6000; if (ask) brought = t; for (const auto& r : pnet::rooms(ask)) if (r.what.size() >= 300 && r.what[176 + 0x76] == 2 /* waiting */ && r.what[176 + 0x7A] == 1 && !r.what[176 + 0x7B]) rooms[r.host] = t; }
         if (rooms.size() > 24) rooms.clear();
         if (!strcmp(page, "_lanLobby")) for (uint32_t i = 0, n = std::min(vm_read32(COUNT), 30u); i < n; i++) {
             const uint32_t g = LIST + i * SIZE, a = vm_read32(g + G_IP); if (a >> 16 != 0x0A4D) continue;
-            for (int k = 0; k < 4; k++) ip[k] = (uint8_t)(a >> (24 - 8 * k)); np_vlan_look(ip); rooms[a] = t;
-            if (np_vlan_quality(ip, &q) && (q.rtt_ms >= 0 || q.state == 4 /* no way to him */) && vm_read32(g + G_IP) == a) vm_write32(g + G_PING, q.rtt_ms < 0 ? 999u : (uint32_t)std::clamp(q.rtt_ms, 1, 999)); }
+            pnet::look(a); rooms[a] = t;
+            if (pnet::quality(a, q) && (q.rtt_ms >= 0 || q.state == 4 /* no way to him */) && vm_read32(g + G_IP) == a) vm_write32(g + G_PING, q.rtt_ms < 0 ? 999u : (uint32_t)std::clamp(q.rtt_ms, 1, 999)); }
         if (!strstr(page, "_gameRoom") && !strstr(page, "_pane_") && strcmp(page, "netGameResults")) continue;
         std::vector<std::string> names; std::string all; { std::lock_guard g(s_lock);
             for (uint32_t i = 0; i < 16; i++) { if (vm_read32(PEOPLE + i * EACH + P_STATE) < 2) continue; const std::string n = name_of(i); if (n.empty()) continue; all += n + " "; const auto p = s_place.find(n); if (p == s_place.end() || t - p->second.at > ASK_AGAIN) names.push_back(n); } }
@@ -126,13 +127,13 @@ uint32_t tm_online_room_text(ppu_context* ctx)
     const std::string n = name_of(i); char s[12] = "-"; std::unique_lock g(s_lock);
     if (rank) { const auto p = s_place.find(n); if (p != s_place.end() && p->second.place > 0) snprintf(s, sizeof s, "#%d", p->second.place); return text((int)i, s); }
     const auto a = s_address.find(n); if (n.empty() || a == s_address.end() || GetTickCount64() - a->second.at > FORGET) return text(16 + (int)i, "");      /* ourselves too */
-    uint8_t ip[4]; memcpy(ip, a->second.ip, 4); g.unlock(); np_vlan_quality_t q; if (np_vlan_quality(ip, &q) && q.rtt_ms >= 0) snprintf(s, sizeof s, "%d ms", std::clamp(q.rtt_ms, 1, 999)); else s[0] = 0;
+    const uint32_t ip = a->second.ip; g.unlock(); net::Quality q; if (pnet::quality(ip, q) && q.rtt_ms >= 0) snprintf(s, sizeof s, "%d ms", std::clamp(q.rtt_ms, 1, 999)); else s[0] = 0;
     return text(16 + (int)i, s);
 }
 extern "C" void tm_online_people_init(void)
 {
     const char* lan = getenv("PS3_NET_LAN"); if (!lan || !*lan) return; const char* e = getenv("TM_ONLINE_PEOPLE"); if (e && *e == '0') return;
-    s_on = true; np_vlan_side_handler(heard); std::thread(work).detach();
+    s_on = true; pnet::on_side(heard); std::thread(work).detach();
 }
 #else
 uint32_t tm_online_room_text(ppu_context*) { return 0; }
@@ -142,15 +143,15 @@ extern "C" void tm_online_people_init(void) {}
 /* TM_PING=1 */
 int tm_ping(void)
 {
-    WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); psnr_set_version("scrapyard " SCRAPYARD_VERSION);
+    WSADATA w; WSAStartup(MAKEWORD(2, 2), &w); pnet::version("scrapyard " SCRAPYARD_VERSION);
     { char me[17]; snprintf(me, sizeof me, "Look-%06x", (unsigned)(GetCurrentProcessId() * 2654435761u >> 8)); _putenv_s("PS3_NP_ONLINE_ID", me); _putenv_s("PS3_NET_TICKET", ""); _putenv_s("PS3_NET_ONLINE", "1"); }
-    if (!np_vlan_on()) { printf("off\n"); return 1; }
+    if (!pnet::on()) { printf("off\n"); return 1; }
     std::mutex lock; std::vector<uint32_t> want; bool over = false;
     std::thread([&] { char l[1024]; while (fgets(l, sizeof l, stdin)) { std::vector<uint32_t> v; unsigned a, b; int n; for (const char* p = l; v.size() < 30 && sscanf(p, " 10.77.%3u.%3u%n", &a, &b, &n) == 2; p += n) if (a < 256 && b < 256) v.push_back(a << 8 | b); std::lock_guard g(lock); want = v; } std::lock_guard g(lock); over = true; }).detach();
     for (;; Sleep(1000)) {
         std::vector<uint32_t> v; { std::lock_guard g(lock); if (over) break; v = want; }
-        const int state = np_vlan_state(); if (state == NP_VLAN_WRONG_VERSION || state == NP_VLAN_OFF) { printf("off\n"); fflush(stdout); break; }
-        for (const uint32_t a : v) { const uint8_t ip[4] = { 10, 77, (uint8_t)(a >> 8), (uint8_t)a }; np_vlan_look(ip); np_vlan_quality_t q; if (np_vlan_quality(ip, &q) && q.rtt_ms >= 0) printf("10.77.%u.%u %d\n", a >> 8, a & 255, std::max(1, q.rtt_ms)); }
+        const int state = pnet::state(); if (state == pnet::WRONG_VERSION || state == pnet::OFF) { printf("off\n"); fflush(stdout); break; }
+        for (const uint32_t a : v) { pnet::look(pnet::NET | a); net::Quality q; if (pnet::quality(pnet::NET | a, q) && q.rtt_ms >= 0) printf("10.77.%u.%u %d\n", a >> 8, a & 255, std::max(1, q.rtt_ms)); }
         fflush(stdout); }
-    np_vlan_stop(); fflush(stdout); TerminateProcess(GetCurrentProcess(), 0); return 0;      /* the reader of stdin may still be inside */
+    pnet::stop(); fflush(stdout); TerminateProcess(GetCurrentProcess(), 0); return 0;      /* the reader of stdin may still be inside */
 }

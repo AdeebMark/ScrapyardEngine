@@ -12,7 +12,7 @@ function hud_draw(canvas, o) {   // o: on, the parts, SIZE, ALPHA, EDGE
   if (!o.on) return;
   const s = o.SIZE / 100, e = o.EDGE / 100 * W;
   const part = (k, ax, ay, draw) => { if (!o[k]) return; c.save(); c.globalAlpha = o.ALPHA / 100; if (ax !== null) { const px = (ax + 1) / 2 * W, py = (ay + 1) / 2 * H; c.translate(px - ax * e, py - ay * e); c.scale(s, s); c.translate(-px, -py); } draw(); c.restore(); };
-  const text = (t, x, y, size, colour = '#e8e2d6', align = 'left') => { c.fillStyle = colour; c.font = `600 ${size}px Oswald, Impact, sans-serif`; c.textAlign = align; c.fillText(t, x, y); };
+  const text = (t, x, y, size, colour = '#e8e2d6', align = 'left') => { c.fillStyle = colour; c.font = `600 ${size}px Oswald, Cairo, Impact, sans-serif`; c.textAlign = align; c.fillText(t, x, y); };
   part('MAP', -1, -1, () => { c.fillStyle = '#0e1216cc'; c.strokeStyle = '#c9a25a'; c.lineWidth = 3; c.beginPath(); c.arc(104, 100, 62, 0, 7); c.fill(); c.stroke(); c.strokeStyle = '#5d6670'; c.beginPath(); c.moveTo(60, 120); c.lineTo(100, 80); c.lineTo(150, 100); c.stroke();
     for (const [x, y] of [[82, 72], [134, 118], [120, 66]]) { c.fillStyle = '#e04a32'; c.beginPath(); c.arc(x, y, 4, 0, 7); c.fill(); } c.fillStyle = '#fff'; c.beginPath(); c.moveTo(104, 92); c.lineTo(110, 108); c.lineTo(98, 108); c.fill(); });
   part('SCORES', -1, 1, () => { text('4:32', 40, 424, 26); [['1', '#ffd27a'], ['2', '#e8e2d6'], ['3', '#e8e2d6']].forEach(([n, f], i) => { c.fillStyle = '#0e1216b0'; c.fillRect(40, 434 + i * 24, 130, 21); text(n, 48, 451 + i * 24, 16, f); c.fillStyle = f; c.fillRect(66, 442 + i * 24, 92 - i * 24, 5); }); });
@@ -32,10 +32,12 @@ pages.hud = function () {
     const r = h('input', { type: 'range', min: lo, max: hi, step, 'aria-label': title, title: sub, oninput: () => { o[k] = +r.value; say(); paint(); }, onchange: () => keep('TM_HUD_' + k, o[k], def) }); r.value = o[k]; say();
     return h('div', { className: 'slide' }, h('div', { title: sub }, title), r, out); };
   const preset = async k => { const list = HUD_PRESETS[k]; await keep('TM_HUD', list ? 1 : 0, 1); if (list) for (const p of HUD_PARTS) await keep('TM_HUD_' + p, list.includes(p) ? 1 : 0, 1); again(); };
-  const reset = async () => { for (const k of ['TM_HUD', ...[...HUD_PARTS, ...Object.keys(HUD_SLIDERS)].map(x => 'TM_HUD_' + x), 'TM_CROSSHAIR', 'TM_CROSSHAIR_SIZE']) await unset(k); again(); };
+  const reset = async () => { for (const k of ['TM_HUD', ...[...HUD_PARTS, ...Object.keys(HUD_SLIDERS)].map(x => 'TM_HUD_' + x), 'TM_HUD_RADAR', 'TM_CROSSHAIR', 'TM_CROSSHAIR_SIZE']) await unset(k); again(); };
+  const look = select(t.radar, 'TM_HUD_RADAR', '0', Object.entries(t.radars)); look.hidden = !o.MAP;      // how the map looks
   return [head(T.pages.hud, t.sub, btn(t.reset, reset)),
     h('div', { className: 'two' }, h('section', { className: 'card' }, h('h2', {}, t.preview), view, h('div', { className: 'small' }, t.preview_sub), Object.keys(HUD_SLIDERS).map(slider)),
       card(t.shown, row(t.preset, Object.keys(HUD_PRESETS).map(k => btn(t.presets[k], () => preset(k)))),
         flip(t.all, o.on, v => { o.on = v; paint(); keep('TM_HUD', v ? 1 : 0, 1); }),
-        HUD_PARTS.map(k => flip(t.parts[k], o[k], v => { o[k] = v; paint(); keep('TM_HUD_' + k, v ? 1 : 0, 1); })))), aim];
+        HUD_PARTS.map(k => [flip(t.parts[k], o[k], v => { o[k] = v; paint(); keep('TM_HUD_' + k, v ? 1 : 0, 1); if (k === 'MAP') look.hidden = !v; }), k === 'MAP' ? look : null]).flat())), aim,
+    card(T.performance.fps[0], select(T.performance.fps, 'RSX_SHOW_FPS', '0', [['0', T.off], ['1', T.performance.fps_small], ['2', T.performance.fps_full]]), select(T.performance.corner, 'RSX_PERF_CORNER', 'tl', Object.entries(T.performance.corners)))];
 };

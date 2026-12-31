@@ -27,7 +27,7 @@ async function make_report() {
 // something went wrong and the program has made a report by itself: what it was, and what to do with the file. Nothing is sent.
 function report_dialog(r) {
   return new Promise(done => {
-    const t = T.report, d = h('dialog', { id: 'report', onclose: () => { d.remove(); done(); } }, h('h2', {}, t.titles[r.kind] ?? t.titles.job), r.text ? h('p', {}, r.text) : null,
+    const t = T.report, d = h('dialog', { id: 'report', onclose: () => { d.remove(); done(); } }, h('h2', {}, t.titles[r.kind] ?? t.titles.job), r.text ? h('p', {}, tell(r.text)) : null,
       r.file ? [h('p', { className: 'good' }, t.ready), h('p', { className: 'small' }, r.file), h('p', { className: 'small' }, t.how)] : h('p', { className: 'warn' }, t.not_made),
       h('div', {}, btn(t.close, () => d.close()), r.file ? [btn(t.show, () => act('report_show', r.file)), btn(t.copy, async () => { if (await act('report_copy', r.file)) toast(t.copied); }), btn(t.discord, async () => { if (await act('report_copy', r.file)) toast(t.copied); act('discord'); }, true)] : null));
     document.body.append(d); d.showModal();
@@ -80,7 +80,7 @@ async function look_for_update(asked) {      // at every start of the launcher, 
   let u; try { u = await ask('update_check'); } catch (e) { if (asked) toast(e.message, true); return; }      // at the start nobody has to know that there is no network
   if (!u) return;
   if (u.newer) {
-    update_there = u; if (page === 'game') again();
+    update_there = u; if (page === 'general') again();
     const busy = document.querySelector('dialog[open]') || S.running || job_on();
     if (asked || (!busy && news_seen() !== u.version)) { news_seen(u.version); await install_update(); }
     else toast(T.game.update_there(u.version), false, [T.game.whats_new, install_update]);
@@ -120,7 +120,7 @@ pages.replays = function () {
     const bin = btn(t.remove, async () => { if (await dialog(t.remove, t.remove_ask, t.remove)) change('', 'replay_delete', ...id(r)); });
     if (!r.good) return row([r.file, t.damaged], bin);
     const watch = h('button', { className: 'btn hot', disabled: !!S.running || !S.installed || job_alone(), onclick: async e => { const b = e.currentTarget; b.disabled = true; if (await act('replay_play', ...id(r))) toast(t.starting); else b.disabled = false; } }, t.watch);
-    return with_photo(r.map, row([named ? own : `${map} · ${t.results[r.result] ?? ''}`, [named ? `${map} · ${t.results[r.result] ?? ''}` : '', when, t.line(r), r.mood, size(r.bytes)].filter(Boolean).join(' · ')], watch, btn(t.share, () => share(r)),
+    return with_photo(r.map, row([named ? own : `${map} · ${t.results[r.result] ?? ''}`, [named ? `${map} · ${t.results[r.result] ?? ''}` : '', when, t.line(r), r.mood && named(r.mood), size(r.bytes)].filter(Boolean).join(' · ')], watch, btn(t.share, () => share(r)),
       r.kept ? btn(t.rename, async () => { const n = await dialog(t.rename, t.rename_ask, t.rename, named ? own : map); if (n) change('', 'replay_rename', r.file, n); }) : btn(t.keep_it, () => change(t.kept_now, 'replay_keep', r.file)), bin));
   }
   function draw(all) {
@@ -129,7 +129,8 @@ pages.replays = function () {
   }
   act('replays').then(l => l && draw(l));
   return [head(T.pages.replays, t.sub, btn(t.import, async () => { const l = await act('replay_import'); if (l) { draw(l); toast(t.imported); } }), btn(t.open, () => act('open', 'replays'))),
-    card(t.options, toggle(t.save, 'TM_REPLAY_SAVE', true), select(t.keep, 'TM_REPLAY_KEEP', '10', [...[3, 5, 10, 20, 50, 100].map(n => [String(n), String(n)]), ['0', t.all]])), box];
+    card(t.options, toggle(t.save, 'TM_REPLAY_SAVE', true), select(t.keep, 'TM_REPLAY_KEEP', '10', [...[3, 5, 10, 20, 50, 100].map(n => [String(n), String(n)]), ['0', t.all]]),
+      flip(T.graphics.replay, is_on('TM_REPLAY', true), on => set('TM_REPLAY', on ? 1 : 0), btn(T.graphics.films, () => act('open', 'replays'))), row(T.graphics.photo, btn(T.graphics.pictures, () => act('open', 'pictures')))), box];
 };
 
 // ---- mods ----
@@ -159,9 +160,11 @@ let to_folder = null, want_shortcut = true;
 pages.install = function () {
   const t = T.install, f = to_folder ?? S.setup.folder, box = h('section', { className: 'card' });
   const go_on = async e => { const b = e.currentTarget; b.disabled = true; b.textContent = t.busy; if (!await act('setup_install', f.path, want_shortcut ? 1 : 0)) again(); };
-  box.append(row([t.where, f.why ? h('span', { className: 'bad' }, f.why) : t.free(f.free)], h('span', { className: 'path' }, f.path), btn(t.choose, async () => { const c = await act('setup_folder'); if (c) { to_folder = c; again(); } })),
+  box.append(row([t.where, f.why ? h('span', { className: 'bad' }, tell(f.why)) : t.free(f.free)], h('span', { className: 'path' }, f.path), btn(t.choose, async () => { const c = await act('setup_folder'); if (c) { to_folder = c; again(); } })),
     flip(t.shortcut, want_shortcut, on => { want_shortcut = on; }), h('div', { className: 'row' }, h('div', { className: 'what' }), h('button', { className: 'btn hot', disabled: !!f.why, onclick: go_on }, f.there ? t.again : t.begin)));
   return [head(t.title, `${T.version(S.setup.version).split('\n')[0]}. ${t.sub}`), box, card(t.next, h('pre', {}, t.steps))];
 };
 
+if (DIALOGS.length) ask('words', ...DIALOGS).catch(() => {});
+try { const p = sessionStorage.getItem('page'); sessionStorage.removeItem('page'); if (p && Object.hasOwn(pages, p)) page = p; } catch { /* the first page */ }
 refresh().then(() => { look_for_update(false); links(); take_invitation(); tell_reports(); });

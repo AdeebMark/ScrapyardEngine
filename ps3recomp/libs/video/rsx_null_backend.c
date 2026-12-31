@@ -18,6 +18,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include "rsx_screens.h"
 
 /* ---------------------------------------------------------------------------
  * Internal state
@@ -94,6 +95,28 @@ volatile int g_rsx_window_menu;          /* 1 = the host's own menu is open: the
 static HWND s_menu_hwnd;
 void rsx_null_ask_borderless(int on) { if (s_menu_hwnd) PostMessageA(s_menu_hwnd, NULL_ASK_BORDERLESS, on != 0, 0); }      /* from any thread */
 int  rsx_null_borderless(void) { return s_borderless; }
+/* The screens: for a menu, and moving the window to another one while it runs. */
+#define NULL_ASK_SCREEN (WM_APP + 72)
+int  rsx_null_screen(int n, char* id, unsigned size, int* w, int* h, int* is_main)      /* the n-th from the left; 0 = there is none */
+{
+    RsxScreenList l; screens_read(&l); if (n < 0 || n >= l.n) return 0;
+    snprintf(id, size, "%s", l.s[n].id); *w = l.s[n].all.right - l.s[n].all.left; *h = l.s[n].all.bottom - l.s[n].all.top; *is_main = l.s[n].main; return 1;
+}
+void rsx_null_ask_screen(const char* id)      /* from any thread */
+{
+    char* c = s_menu_hwnd && id && *id ? _strdup(id) : NULL;
+    if (c && !PostMessageA(s_menu_hwnd, NULL_ASK_SCREEN, 0, (LPARAM)c)) free(c);
+}
+static void null_to_screen(HWND hwnd, const char* id)
+{
+    RsxScreen s; if (!screens_find(id, &s)) return;
+    if (!s_borderless && IsZoomed(hwnd)) ShowWindow(hwnd, SW_RESTORE);
+    if (!s_borderless) GetWindowRect(hwnd, &s_windowed);
+    s_windowed = screens_middle(&s, s_windowed.right - s_windowed.left, s_windowed.bottom - s_windowed.top);      /* where F11 goes back to, as well */
+    const RECT r = s_borderless ? s.all : s_windowed;
+    SetWindowPos(hwnd, NULL, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    fprintf(stderr, "[window] moved to screen %s, %ldx%ld at %ld,%ld\n", s.id, r.right - r.left, r.bottom - r.top, r.left, r.top);
+}
 int (*g_rsx_window_key_hook)(int key);   /* the title: a key pressed once; 1 = used */
 int (*g_rsx_window_type_hook)(unsigned key, unsigned scan, int again);   /* before it, for typing: repeats as well (again = 1) */
 
@@ -114,6 +137,7 @@ static LRESULT CALLBACK null_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     s_menu_hwnd = hwnd;
     switch (msg) {
     case NULL_ASK_BORDERLESS: null_set_borderless(hwnd, (int)wp); return 0;
+    case NULL_ASK_SCREEN: null_to_screen(hwnd, (const char*)lp); free((void*)lp); return 0;
     case WM_CLOSE:
         s_state.window_closed = 1;
         DestroyWindow(hwnd);
@@ -364,11 +388,18 @@ int rsx_null_backend_init(u32 width, u32 height, const char* title)
     RECT wr = {0, 0, (LONG)win_w, (LONG)win_h};
     AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
 
+    /* PS3_SCREEN=<name>: on that screen from its first moment. */
+    RsxScreen screen; int win_x = CW_USEDEFAULT, win_y = CW_USEDEFAULT; const char* want = getenv("PS3_SCREEN");
+    if (screens_find(want, &screen)) {
+        wr = screens_middle(&screen, wr.right - wr.left, wr.bottom - wr.top); win_x = wr.left; win_y = wr.top;
+        fprintf(stderr, "[window] opens on screen %s\n", screen.id);
+    } else if (want && *want) fprintf(stderr, "[window] screen %s is not connected, Windows chooses\n", want);
+
     s_state.hwnd = CreateWindowExA(
         0, "ps3recomp_null",
         title ? title : "ps3recomp",
         WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-        CW_USEDEFAULT, CW_USEDEFAULT,
+        win_x, win_y,
         wr.right - wr.left, wr.bottom - wr.top,
         NULL, NULL, GetModuleHandle(NULL), NULL);
 

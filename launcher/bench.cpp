@@ -119,7 +119,7 @@ bool alike(const BenchRun& a, const BenchRun& b)      /* the same PC and setting
 }
 BenchPc pc_of(const BenchRun& r)
 {
-    BenchPc p; DEVMODEW d = { .dmSize = sizeof d }; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &d) && d.dmDisplayFrequency > 1) p.hz = d.dmDisplayFrequency; if (r.w && r.h) p.w = r.w, p.h = r.h;
+    BenchPc p; DEVMODEW d = { .dmSize = sizeof d }; if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &d) && d.dmDisplayFrequency > 1) p.hz = d.dmDisplayFrequency; const auto all = settings_now(); const auto on = all.find("PS3_SCREEN"); if (on != all.end()) for (auto& s : screens()) if (s.id == on->second && s.hz) p.hz = s.hz; if (r.w && r.h) p.w = r.w, p.h = r.h;
     const auto mb = r.pc.find("card_mb"); if (mb != r.pc.end()) p.card_gb = atof(mb->second.c_str()) / 1024; p.dlss = can_upscale("dlss"); p.fsr = can_upscale("fsr"); p.xess = can_upscale("xess"); return p;
 }
 std::string pairs(const std::map<std::string, std::string>& m) { std::string o; for (auto& [a, b] : m) o += (o.empty() ? "" : ",") + jstr(a) + ":" + jstr(b); return "{" + o + "}"; }

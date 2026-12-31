@@ -333,6 +333,14 @@ void func_001147CC(ppu_context* ctx) { filed(ctx, 0); func_001147CC_lifted(ctx);
 void func_00114800(ppu_context* ctx) { filed(ctx, 1); func_00114800_lifted(ctx); }
 void func_00114834(ppu_context* ctx) { filed(ctx, 2); func_00114834_lifted(ctx); }
 
+/* Free roam (free_roam.cpp) asks for a mood for the match that loads, whatever is set otherwise; -1: as it was before. */
+extern "C" void tm_arena_roam(int mood)
+{
+    static bool held; static int was; static decltype(s_look) look; static decltype(s_colour) colour; std::lock_guard<std::mutex> l(s_lock);
+    if (held) { held = false; s_mood = was; memcpy(s_look, look, sizeof look); memcpy(s_colour, colour, sizeof colour); }
+    if (mood < 0 || mood >= MOODS) return;
+    held = true; was = s_mood; memcpy(look, s_look, sizeof look); memcpy(colour, s_colour, sizeof colour); s_mood = mood;
+}
 extern "C" void tm_arena_load(void) { next_mood(); editor_loaded(); }      /* a match is loaded (hle_extra.cpp) */
 /* The challenge whose rules are in force on this map, or "". */
 extern "C" int tm_arena_rules(void) { std::lock_guard<std::mutex> l(s_lock); if (!s_on) return 0; for (const Knob& k : s_rule) if (k.set) return 1; return 0; }      /* other numbers than the title's own are in force */

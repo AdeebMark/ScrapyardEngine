@@ -126,6 +126,16 @@ else()
     list(APPEND HLE_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/at3_stub/at3_stub.c")
 endif()
 
+# DLSS, FSR and XeSS for the live renderer; elsewhere than on Windows it only takes the title's call.
+file(GLOB UPSCALE_SOURCES "libs/video/rsx_upscale*.cpp" "libs/video/rsx_moves.cpp")
+if(NOT WIN32)
+    set(UPSCALE_SOURCES libs/video/rsx_upscale.cpp)
+endif()
+list(APPEND HLE_SOURCES ${UPSCALE_SOURCES})
+if(WIN32)
+    list(APPEND HLE_SOURCES libs/audio/sound_out.cpp libs/audio/sound_device.cpp)
+endif()
+
 # Runtime core (syscalls, PPU, SPU, memory)
 file(GLOB_RECURSE RUNTIME_SOURCES
     "runtime/*.c"
@@ -181,13 +191,13 @@ target_include_directories(ps3recomp_runtime PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 
-# NVIDIA DLSS (libs/video/rsx_upscale_dlss.c): only its headers are needed here; without them the engine says
-# "Not in this build.". Whoever links the runtime adds the folder with nvsdk_ngx_d.lib.
+# NVIDIA DLSS (libs/video/rsx_upscale_nvidia.cpp): only its headers are needed here; without them it is not
+# offered. Whoever links the runtime adds the folder with nvsdk_ngx_d.lib.
 set(DLSS_SDK "" CACHE PATH "folder with NVIDIA's DLSS SDK: include, lib, bin")
 if(WIN32 AND DLSS_SDK AND EXISTS "${DLSS_SDK}/include/nvsdk_ngx.h")
     target_include_directories(ps3recomp_runtime SYSTEM PRIVATE "${DLSS_SDK}/include")
 endif()
-# AMD FSR and Intel XeSS (rsx_upscale_fsr.c, rsx_upscale_xess.c), in the same way; their DLLs are loaded at run time.
+# AMD FSR and Intel XeSS (rsx_upscale_amd.cpp, rsx_upscale_intel.cpp), in the same way; their DLLs are loaded at run time.
 set(FSR_SDK "" CACHE PATH "folder with AMD's FSR SDK: api/include, upscalers/include, bin")
 if(WIN32 AND FSR_SDK AND EXISTS "${FSR_SDK}/upscalers/include/ffx_upscale.h")
     target_include_directories(ps3recomp_runtime SYSTEM PRIVATE "${FSR_SDK}/upscalers/include" "${FSR_SDK}/api/include")
@@ -195,6 +205,12 @@ endif()
 set(XESS_SDK "" CACHE PATH "folder with Intel's XeSS SDK: include, bin")
 if(WIN32 AND XESS_SDK AND EXISTS "${XESS_SDK}/include/xess/xess_d3d12.h")
     target_include_directories(ps3recomp_runtime SYSTEM PRIVATE "${XESS_SDK}/include")
+endif()
+# SDL 3 for all controllers but Xbox ones on Windows (libs/input/pad_sdl3.c): its headers; SDL3.dll is loaded at run time.
+set(SDL3_SDK "" CACHE PATH "folder with SDL 3: include, bin")
+if(WIN32 AND SDL3_SDK AND EXISTS "${SDL3_SDK}/include/SDL3/SDL.h")
+    target_include_directories(ps3recomp_runtime SYSTEM PRIVATE "${SDL3_SDK}/include")
+    target_compile_definitions(ps3recomp_runtime PRIVATE PAD_HAVE_SDL3)
 endif()
 
 # Platform-specific link libraries

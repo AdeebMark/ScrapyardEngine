@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* The parts of a title's HUD, one by one: hidden, see-through, moved, larger or smaller. Part of rsx_live_draw.c.
  *
  * The host writes a mark into the command list before a part is drawn and another after it: method 0x0100 (does

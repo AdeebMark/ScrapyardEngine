@@ -10,15 +10,24 @@
 |---|---|---|
 | `GCM_SEMA_ACQUIRE` | `1` | Waits for the SPU post-processing each frame, which draws the 3D menu background. `0` is a faster mode with a black background. |
 | `TM_JQ_WORKERS` / `TM_JQ_EXTRA` | `6` / `6` | SPU job threads (12 in total, measured best on a 16-thread CPU). Fewer cores: try `4` / `0`. |
+| `TM_EDGE_OWN` | `1` | The geometry job sorts out triangles that cannot be seen with our own code (`src/compat/spu_edge.h`), eight at a time, with the same result bit for bit. `0` = the title's lifted code. |
 | `PS3_BORDERLESS` | `1` | Starts full screen without a window frame; `0` = in a window. `F11` or `Alt`+`Enter` switches while playing. |
 | `RSX_RENDER_SCALE` | `1` | Resolution the game is drawn in: `1` = 1280x720 as on the PS3, `2` = 2560x1440, `3` = 3840x2160. It is then fitted to the window or screen, so `2` also suits a 1920x1080 screen. Costs graphics card time and memory, hardly any processor time: on an RTX 4060 Ti `2` is as fast as `1` on most maps, but the snow in Metro Square fell to 30-43 fps. |
 | `RSX_FSR` | on | AMD FSR 1: a sharper picture when it is shown larger than it was drawn (`RSX_RENDER_SCALE`). `0` = plain stretch. `F9` switches while playing. |
 | `PS3_WINDOW` | `1280x720` | Size of the window when borderless is off, e.g. `1920x1080`. The picture is scaled into it. |
+| `TM_SOUND_MUSIC`, `TM_SOUND_EFFECTS`, `TM_SOUND_VOICES` | `100` | Volumes in percent. These and the next three were in the game's own OPTIONS, which has no CONTROLS, DISPLAY and AUDIO any more. A setting that was never made takes over what the save says; what is changed on the pause page becomes the setting. |
+| `TM_SOUND_FORMAT` | `3` | What the game mixes its sound for: `0` stereo speakers, `1` headphones, `2` Dolby Pro Logic II, `3` 5.1. |
+| `TM_SUBTITLES` | `0` | `1` = subtitles. |
+| `TM_HUD_RADAR` | `0` | How the map in a match looks: `0` close, `1` partial, `2` medium, `3` full, `4` a large map over the picture. `TM_HUD_MAP=0` hides it. |
+| `PS3_SCREEN` | Windows chooses | The connected screen the game opens on. The launcher (Graphics, Display) and the game's menu (F1, DISPLAY) write its name, such as `GSM5B09-5-2a3f1c-0-UID4352`; the log names it (`[window] opens on screen ...`). A screen that is not connected is passed over. |
+| `TM_LAUNCHER_LANG` | as Windows | Language of the launcher: `en`, `ar`, `fr`, `es`, `de` or `tr`. |
+| `TM_RENDERER` | `directx`, on Linux `vulkan` | `vulkan` = the picture is drawn with Vulkan 1.3 instead of Direct3D 12 ([vulkan.md](vulkan.md)). From the next start. Without a card that can, DirectX is used and the log and F1 say why. |
+| `VK12_CHECK` | off | Vulkan, for tests: `1` = Khronos' validation layer looks at every call, `2` = also at the synchronisation. Needs the Vulkan SDK (`VK_ADD_LAYER_PATH`). `VK12_DUMP=<folder>` writes every shader's text and its SPIR-V. |
 | `LD_GPU` | fastest | Part of a graphics card's name (`4060`, `Radeon`) to use that card. |
 | `RSX_SHOW_FPS` | off | The performance display. `1` = frames a second; `2` = also the slowest 1 %, a graph of the last frames, processor, graphics card and memory. `F10` goes through off, 1 and 2 while playing. |
 | `RSX_PERF_CORNER` | `tl` | Its corner: `tl`, `tr`, `bl` or `br`. |
 | `RSX_VSYNC` | `off` | `off` = a frame is shown as soon as it is ready, whole pictures only. `on` = with the screen's step. `half` = with every second step. `vrr` = the screen follows the game (G-Sync, FreeSync); a screen without it shows torn pictures. |
-| `RSX_FPS_LIMIT` | off | At most this many frames a second (20 or more), on top of `TM_FPS`; `TM_FPS` alone is enough. With `vrr` the game stays 4 under the screen's rate by itself. |
+| `RSX_FPS_LIMIT` | off | At most this many frames a second (20 or more), on top of `TM_FPS`; `TM_FPS` alone is enough. With `vrr` the game stays a little under the screen's rate by itself, so that no picture comes before the screen is ready: 59 at 60 Hz, 137 at 144, 222 at 240. |
 | `RSX_REFLEX` | `0` | NVIDIA Reflex on GeForce cards: `1` = each frame starts as late as it can, `2` = also keeps the card's clock up. Other cards: moves the wait of `RSX_FPS_LIMIT` to the start of the frame. `RSX_REFLEX_LOG=1` logs the delay. |
 | `PAD_KEYS` | see README | New keys: `cross=K;square=SHIFT+X`. Actions: `up down left right cross circle square triangle l1 r1 l2 r2 l3 r3 start select lup ldown lleft lright rup rdown rleft rright`. Keys: `A`-`Z`, `0`-`9`, `SPACE SHIFT CTRL ENTER TAB UP DOWN LEFT RIGHT BACK CAPS INS DEL HOME END PGUP PGDN NUM0`-`NUM9`, `NONE`. On-screen prompts follow. |
 | `PAD_BUTTONS` | as printed | New controller buttons, PS3 name first: `cross=B;circle=A`. Buttons: `A B X Y LB RB LT RT LS RS START BACK UP DOWN LEFT RIGHT`. The on-screen symbols follow. |
@@ -59,8 +68,8 @@
 | `TM_REPLAY_OPEN` | off | A replay file (whole path, or inside `replays`): the game goes through the menus by itself and plays it. The launcher sets it (Replays, Watch). |
 | `TM_TEXPAGE_FIX` | on | Corrects the title's pager of detailed textures, which at high frame rates could write over the map's own textures (pink or purple ground). `0` = as the title does. |
 | `PS3_NP_ONLINE_ID` | `Player` | The name other players see: 3 to 16 letters, digits, `-`, `_`, a letter first. The launcher sets it (Online): any name without an account, the account's name when signed in and playing online. |
-| `TM_ONLINE`, `TM_ONLINE_SERVER` | off | `1` and `host[:port]` (standard port 36100; left out = our own server): LAN GAMES in the menu shows the games on that server instead of those in the PC's own network. The server only introduces the players; matches run directly between them. Only the same version of Scrapyard Engine gets in. |
-| `PS3_NET_LAN` | off | What the two above set: the server's address for the runtime (`np_vlan.h` in ps3recomp). `PS3_NET_DOOR=0` leaves the router alone, `PS3_NET_LOG=1` logs the connections. With it `TM_RATE_FIX` is always on. In every network game cheats, the rules of an Arena design and the numbers of mods are off. |
+| `TM_ONLINE`, `TM_ONLINE_SERVER` | on | `0` = off. `host[:port]` (standard port 36110; left out = our own server): LAN GAMES in the menu shows the games on that server instead of those in the PC's own network. The server only introduces the players; matches run directly between them. Only the same version of Scrapyard Engine gets in. |
+| `PS3_NET_LAN` | off | What the two above set: the server's address for the players' network (`src/net/players_net.h`). `PS3_NET_DOOR=0` leaves the router alone, `PS3_NET_LOG=1` logs the connections. With it `TM_RATE_FIX` is always on. In every network game cheats, the rules of an Arena design and the numbers of mods are off. |
 | `PS3_NET_RELAY` | on | Two players who find no direct way, also not through the room's host, play through the server (both need this version). `0` = never; tests: `only` = always, `deaf` = the other ways are tried in vain |
 | `TM_ONLINE_GO` | off | Where the game goes by itself with `PS3_NET_LAN`: `quick` (a random match), `host` (a room of one's own), `join:10.77.x.y` (the room of the player with this address). The launcher sets it (Online). |
 | `PS3_NET_TICKET` | off | Proves to the room server that the name belongs to the player's account. The launcher sets it for one start; it is never kept in a file. |
@@ -81,7 +90,7 @@
 | `F12` (key) | | The map editor in a challenge match of one player (`docs/my-arena.md`). Fly as in photo mode. Click or Space takes a thing and puts it down, R / T turn it (a pick-up: another kind), 1 / 2 nearer and farther, G on the ground, Del as the map has it, U undo, Tab things / pick-ups / start places, Enter saves and starts the match again, Esc leaves. Controller (open it from the menu, L3 + R3): cross, d-pad, square, select, L1, R1, triangle, circle |
 | `TM_MODS` | off | Mods in use, `name\|name`: folders in `mods\` beside the exe, the first wins. `files\<path under USRDIR>` takes the place of a game file, `balance.csv` (NAME,VALUE) sets numbers of the game, `textures\<name>.dds` takes the place of a texture (names and format as in `hd\pack`; works without the pack, `F7` switches both). The launcher's Mods page writes this. |
 | `TM_UPDATE_CHECK` | on | Launcher only: look for a new version when it starts. Does nothing while `launcher/version.h` has no address. |
-| `TM_UPSCALER` | off | `dlss` = NVIDIA DLSS (GeForce RTX), `fsr` = AMD FSR, `xess` = Intel XeSS (both for every card): smoother edges, or a smaller scene enlarged. Needs the maker's files first: `python tools\setup_game.py --build-only --dlss` (or `--fsr`, `--xess`), or the launcher (Graphics). `F6` switches it while playing (the size of the scene stays). In split screen the smaller scene is used, the upscaler itself is not. |
+| `TM_UPSCALER` | off | `dlss` = NVIDIA DLSS (GeForce RTX), `fsr` = AMD FSR, `xess` = Intel XeSS (both for every card): smoother edges, or a smaller scene enlarged. Needs the maker's files first: `python tools\setup_game.py --build-only --dlss` (or `--fsr`, `--xess`), or the launcher (Graphics). With Vulkan too; files fetched before 29 December 2026 lack its part: fetch them again. `F6` switches it while playing (the size of the scene stays). In split screen the smaller scene is used, the upscaler itself is not. If it cannot run, the picture says why; if the game stopped while it made its first pictures, it stays off at the next start until `F6`. |
 | `TM_UPSCALE` | `native` | With `TM_UPSCALER`: `native` = the scene at full size; `quality` = with `RSX_RENDER_SCALE=3`, the scene in 1440p; `performance` = with `RSX_RENDER_SCALE=2` or `3`, the scene in 720p. A step that does not exist at a resolution means `native`. |
 | `TM_HDR` | `auto` | `auto` = the picture is HDR10 while HDR is switched on in Windows for the screen the window is on (Windows key + Alt + B, also while playing); otherwise as always. `off` = never. Menus and HUD stay at the brightness of white; fire, lamps and sun go beyond it. Split screen is shown without the extra light. |
 | `TM_HDR_WHITE` | `200` | How bright white is, in nits (80 to 400). |
@@ -95,7 +104,11 @@
 | `LD_SHOW_AT_FLIP` | on | A finished frame is shown when the game flips. `0` = as before (at high rates frames were shown in pairs, which made the 1% low poor). |
 | `TM_HD` | off | `1` = the HD textures in `hd\pack`, made on this PC by `tools\hd\setup_hd.py` or the launcher (Graphics). `F7` switches while playing. |
 | `TM_UNLOCK_ALL` | off | `1` = every vehicle, sidearm and special weapon can be chosen (European version only). Nothing of it goes into the save: without it the locks are back. |
-| `TM_DLC` | on | The extra content that is locked on the disc: the vehicle Axel and the eight extra paint packs (European version only), and what is added later. `0` = locked. Also in the settings menu (`F1`) and the launcher; open the vehicle page again to see a change. Nothing of it goes into the save. |
+| `TM_DLC` | on | The extra content that is locked on the disc: the vehicle Axel and the eight extra paint packs, and our own vehicles Trapper, Spectre, Crazy 8, Brimstone and Manslaughter (European version only), and what is added later. `0` = locked. Also in the settings menu (`F1`) and the launcher; open the vehicle page again to see a change. Nothing of it goes into the save. |
+| `TM_EXTRAS_OFF` | none | Parts of the extra content that are off while the rest is on, with `\|` between: `trapper`, `spectre`, `crazy8`, `brimston`, `manslaug`, `axel`, `paints`. Such a vehicle is not in vehicle select and no opponent drives it; brought by another player online or by a replay it is still seen. Read at the start; the launcher sets it (Extras, Vehicles). |
+| `TM_SHOT_LOG` | - | For tests: a file that gets every shot of a match, and where the red monkeys split and end. The second copy of a LAN test writes `<file>.2`. |
+| `TM_OPPONENT_CAR` | - | For tests: all but the first player drive this vehicle (`916` = Trapper, `920` = Spectre, `906` = Crazy 8, `922` = Brimstone, `923` = Manslaughter), or several in turn (`920,921` = Spectre and Axel). Without it opponents get it by chance, as any other. `924` = Talon: they only hover, the title's opponents cannot fly. |
+| `TM_OUR_XFX` | on | `0`: our vehicles load their own `.xfx` in the middle of a match, as before 2026-12-30 (freezes with Axel among the opponents). For tests. |
 | `TM_HIGH_PERF` | off | `1` = Windows gives the game the fast graphics card, and the NVIDIA driver keeps that card at full speed for it. `2` = also the Windows power plan High performance while the game runs. `0` puts back what was there before (kept in `high_perf.ini` beside the exe). No administrator rights needed. |
 | `TM_SKIP_INTRO` | `1` | Skips the legal screens at boot. |
 | `SPURS_IDLE_PROBE` / `PS3RECOMP_SPURS_STORE_WAKE` | `0` / `1` | The sound mix starts when the game asks for it. |
@@ -108,13 +121,17 @@
 | `TM_SOUND_CORE` | on with 4+ cores | One processor core only for the sound mix; the SPU job threads use the others. `0` = off. |
 | `TM_TIMER_KEEP` | on | Keeps the 1 ms timer when the window is covered or minimized. `0` = Windows decides (loading can take four times as long). |
 | `AUDIO_HOLD` | on | The game may hand over a sound block late: the output waits for it as long as the sound card still has enough. `0` = off. |
-| `AUDIO_CHAIN_PRIO` | on | The threads between the game's sound code and the sound card run before the others. `0` = off. |
+| `SOUND_FIRST` | on | The threads between the game's sound code and the sound card run before the others. `0` = off. |
 | `TM_SOUND_WAKE` | on | The sound driver goes on as soon as the mix is done, not at its next 1 ms check. `0` = off. |
-| `AUDIO_BLACKBOX` | off | Developer tool (with `TM_TOOLS=1`): records the seconds around a gap in the sound. |
+| `TM_SOUND_AHEAD` | on | Music, voices and other sound streams are read ahead into Windows' file cache as soon as the game opens them (`src/read_ahead.cpp`): a slow or busy disk holds up neither the sound nor the game. `0` = off. |
+| `TM_DISK_SLOW=<ms>` | off | A test: every read of a sound stream takes so much longer, except of what was read ahead. |
 | `LV2_TIMER_EXACT` | on | The game's timers fire at the exact time. `0` = rounded to Windows' own steps. |
 | `TM_JOIN_TASK2` | on | The physics waits for its SPU tasks and cleans up after each match, as on the PS3. `0` = old. |
 | `PS3_VSCR_NJ` | on | Vector maths treats tiny numbers as zero, as the PS3 does. `0` = old. |
-| `SPU_LLAR_BACKOFF` | on | SPU threads that wait for a lock give the processor away. `0` = off. |
+| `TM_MIX_THREADS` | `4` from 12 logical processors, `3` from 6, `2` from 4, else `1` | The sound mix's voices are shared out among that many threads (`src/sound_mix.c`): no gaps in the sound when the processor is busy. `1` = one thread, as the title has it. |
+| `TM_MIX_WHEN` | `0` from 12 logical processors, else `8` | The helpers for the sound come only when a mix has taken longer than this many ms (it has 10.7), and stay 10 s. `0` = always. |
+| `TM_MIX_CHECK=<n>` | off | A test: every n-th mix is also done in turn and compared. |
+| `SPU_LLAR_SLEEP` | on | SPU threads that wait for a lock sleep until somebody writes to it, instead of asking again and again. On few cores the physics stood still for up to 0.1 s without it. `0` = off. |
 | `AUDIO_WAV=<file>` | off | Write the final sound mix as raw 32-bit float, stereo, 48 kHz. |
 | `SPU_FLOAT_RZ` | `1` | Native SPU float math, bit-identical to the exact emulation. `0` is the old exact path; it needs a build with `TM_SPU_FAST=OFF`. |
 | `TM_NO_MLAA` | `0` | `1` turns antialiasing off (rougher edges). |
@@ -133,12 +150,20 @@
 | `GCM_PRESENT_SNAPSHOT` | on | Shows every frame the game finishes. `0` = only when the renderer has caught up (drops frames in heavy fights). Needs `GCM_SEMA_ACQUIRE=1`. |
 | `GCM_LATE_FLIP` | on | Also shows the frames whose "show me" command found no room in the command buffer. `0` = they are skipped. |
 | `GCM_TITLE_RECYCLE` | `0` | `1` lets the runtime rewind the game's command buffer when it looks full (the picture could stop for 5 s). |
-| `LD_SUBMIT_DRAWS` | `700` | Gives the graphics card its work every that many draws instead of once at the end of the frame. `0` = at the end. |
+| `LD_SUBMIT_DRAWS` | `700`, on Linux `50` | Gives the graphics card its work every that many draws instead of once at the end of the frame. `0` = at the end. |
+| `LD_FRAMES` | `2`, with less than 8 GB of memory `1` | `2` = one more frame may be under way: showing a frame waits for the one before it instead of for its own. Uses a second set of buffers (about 0.6 GB of memory). `1` = off. |
 | `LD_DIRECT_DRAW` | on | Writes ordinary draws straight to the graphics card's memory, with helper threads reading the vertices. `0` = the old way through a copy. |
 | `LD_FETCH_THREADS` | `2` | Number of those helper threads. `0` = none. |
+| `LD_DIRECT_MORE` | on | Draws made of quads and draws without an index list go that way too. `0` = only the others. |
+| `LD_POOL_SPIN` | `3000`, below 12 logical processors `100` | Turns a helper thread looks for new work before it sleeps. |
+| `LD_GEOM_STORE=<MB>` | `128` | Converted geometry is kept instead of being made anew for every draw: that much memory for each frame under way (`LD_FRAMES`). `0` = off. |
+| `LD_DIRECT_VERIFY`, `LD_GEOM_STATS` | off | For testing, slow: `1` compares every vertex written the direct way, and every one a draw gets from the store, with a fresh conversion / counts how much of the geometry stays the same from frame to frame, and what the store saves. |
+| `PS3_BUSY_AFFINITY` | set by the game | The processors (hex mask) the game's main thread and the drawing thread may use: all but the core of the sound mix, from six cores up. |
+| `PS3_USLEEP_WAIT_US` | `60` | The title's sleeps from that many microseconds up to 1 ms wait on a timer instead of keeping a processor busy. `0` = busy. |
 | `LD_HANDOVER` | `1` | Passes the picture between drawing and post-processing on helper threads. `0` = on the drawing thread. |
 | `LD_READ_AHEAD` | on | Copies finished pictures back from the card before they are asked for. `0` = off. |
 | `LD_TEX_FULLHASH` | off | `1` checks every texture in full for changes each frame (slower); normally a sample is checked, and the whole every 8 frames. |
+| `LD_TEX_CHECK` | on | That whole check every 8 frames is done by a thread of its own, the drawing thread only looks at its answer. `0` = on the drawing thread. |
 | `LD_TEX_KEEP` | `60` | Seconds a texture that is no longer drawn stays in the card's memory (at most 120). `0` = for ever, as before 2026-12-27: the memory then grew with every match. |
 | `PPU_LWCOND_WAKE` | on | A signal between the game's threads wakes the waiting one at once. `0` = it wakes on a timer (1-2 ms), which stalls the start of a match. |
 | `LD_ASYNC_PS` | on | Prepares new shaders in the background; what uses them appears a few frames late, once. `0` = off. |
@@ -175,9 +200,10 @@
 | `LD_DRAW_VERIFY=1` | Works every draw out both ways (`LD_DRAW_MEMO`) and logs any difference; slow |
 | `PPU_WWATCH=<hex>` / `SPU_WWIN=<hex>[,len]` | Logs who writes an address |
 | `GCM_FIFO_SLOW=1` | Feeds the graphics commands word by word again (the old path) |
-| `LD_DRAWSNAP=<prefix>` | Creating `<prefix>.go` writes every draw of a frame to a text file. With `LD_DRAWSNAP_IMG=1` also each pass's picture (raw) |
+| `LD_DRAWSNAP=<prefix>` | Creating `<prefix>.go` writes every draw of a frame to a text file. With `LD_DRAWSNAP_IMG=1` also each pass's picture (raw), with `LD_DRAWSNAP_VTX=<file>` the vertices and indices as they were read |
+| `TM_MENU_MEMORY=0` | Without the second block of memory for the title's menu library (torn maps in GAME ROOM > SETTINGS) |
 | `PAD_VIRTUAL=<file>` | A pretend controller read from a file (buttons and sticks as numbers), to test two players without one |
-| `PAD_SIM=ds5usb` | A pretend DualSense (`ds5usb`, `ds5bt`) or DualShock 4 (`ds4usb`, `ds4bt`) that speaks the real one's reports; `PAD_SIM_FILE=<file>` holds what is pressed, `PAD_SIM_LOG=<file>` gets what the game sends to it (format: `pad_sim.h` in ps3recomp) |
+| `PAD_SIM=<file>` | Pretend controllers inside SDL 3, a line for each that is plugged in: `ds5`, `ds4` or `switch`, then `buttons=<XInput's bits, hex> lt= rt= lx= ly= rx= ry= touch= nose=` (format: `pad_sdl3.h` in ps3recomp); `PAD_SIM_LOG=<file>` gets what the game tells them |
 | `PPU_RWATCH_ONCE=1` | With `PPU_RWATCH=<address>,<length>`: each place in the game's code that reads there, once |
 | `TM_CLOCK_LOG=1` | Every 5 s: the game's own time against real time |
 | `LD_RECT_CLEAR=0` | Clears the whole target instead of the area the game asks for (breaks split screen; the old way) |

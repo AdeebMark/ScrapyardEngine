@@ -193,8 +193,7 @@ D6F14 before f3 = part(f3) ; the same, the other way ; D55A4
 488E40 tick ; menu: opacity by 8 up to 55 ; 498098
 17FED8 tick ; mirror: opacity by 4, around ; 17FE58
 45CE8C before r6 = tick_r(r6, m8(r31+0x21C)) ; menu in the match: opacity by 16 up or down ; 46AB64
-13BBD8 before f2 = tick_f(f2, 0.0) ; messages in the match: speed grows and place moves per picture ; 13ADA8
-13BBE8 before f1 = tick_f(f1, f3) ; the same, the place ; 13ADB8
+13BBD8 before f2 = part(f2) ; damage numbers: they drift sideways by a random step per picture (the place itself, 13BBE8, needs nothing) ; 13ADA8
 13BC44 before r3 = undo(r3, -4) ; the same, 4 up per picture ; 13AE14
 
 # a fall without the time

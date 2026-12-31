@@ -79,13 +79,19 @@ typedef struct sys_event_queue_info {
     pthread_cond_t  not_empty;
 #endif
 
-    int          forgotten;   /* sys_event_queue_forget: its title never destroys it */
+    uint32_t     serial;      /* which queue of this run it is, from 1: ids are used again, this is not */
 } sys_event_queue_info;
 
 /* sys_event_queue_destroy's mode argument. */
 #define SYS_EVENT_QUEUE_DESTROY_FORCE  1
 
 extern sys_event_queue_info g_sys_event_queues[SYS_EVENT_QUEUE_MAX];
+
+/* The serial number of the queue that has this id now; 0 = there is none. */
+uint32_t sys_event_queue_serial(uint32_t queue_id);
+/* End that very queue for a title that never does it itself, and the event ports that led to it.
+ * 0 = somebody waits in it, it stays; 1 = it is gone, or was before. */
+int sys_event_queue_retire(uint32_t queue_id, uint32_t serial);
 
 /* ---------------------------------------------------------------------------
  * Event Ports

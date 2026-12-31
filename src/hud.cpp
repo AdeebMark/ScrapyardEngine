@@ -7,6 +7,7 @@
  * are not touched, for they are drawn elsewhere. With all options as delivered every draw is what it was. */
 #include "hud.h"
 #include "crosshair.h"
+#include "our_cars.h"
 #if defined(TM_TITLE_BCES01400)
 #include "ppu_recomp.h"
 #include <atomic>
@@ -24,7 +25,7 @@ extern "C" void rsx_live_draw_hud(unsigned part, int hidden, float alpha, float 
 void func_00693678(ppu_context* ctx);
 
 namespace {
-constexpr uint32_t GCM = 0x01A22340u, VIEWS = 0x01A05D14u, MARK = 0x48550000u;
+constexpr uint32_t GCM = 0x01A22340u, VIEWS = 0x01A05D14u, MARK = 0x48550000u, RADAR = 0x011E33D5u /* how the title shows the map (game_options.cpp) */, LARGE_MAP = 4;
 
 struct Option { const char* name; int def, lo, hi; };
 const Option OPTIONS[TM_HUD_OPTIONS] = {
@@ -59,17 +60,18 @@ int value(int o) { return s_value[o].load(std::memory_order_relaxed); }
 
 void hand_over()                               /* the options, to the renderer */
 {
-    static int seen; static uint32_t views; static ULONGLONG looked; static char hide[4096];
-    const int c = s_changes.load(); const uint32_t v = vm_read32(VIEWS); bool fresh = c != seen || v != views;
+    static int seen; static uint32_t views; static bool middle; static ULONGLONG looked; static char hide[4096];
+    const int c = s_changes.load(); const uint32_t v = vm_read32(VIEWS); const bool large = vm_read8(RADAR) == LARGE_MAP; bool fresh = c != seen || v != views || large != middle;
     if (s_testing && GetTickCount64() - looked > 500) {
         looked = GetTickCount64(); char t[4096] = ""; if (FILE* f = fopen(s_test, "rb")) { t[fread(t, 1, sizeof t - 1, f)] = 0; fclose(f); }
         if (strcmp(t, hide)) { memcpy(hide, t, sizeof hide); fresh = true; } }
     if (!fresh) return;
-    seen = c; views = v;
+    seen = c; views = v; middle = large;
     rsx_live_draw_hud(255, 0, value(TM_HUD_ALPHA) / 100.f, 1.f, 0, 0, 0, 0);      /* LD_HUD_MODELS: health, energy, crosshair */
     const float size = value(TM_HUD_SIZE) / 100.f, alpha = value(TM_HUD_ALPHA) / 100.f, edge = value(TM_HUD_EDGE) / 50.f; const bool alone = v == 1;
     for (unsigned i = 0; i < N; i++) {
-        const Place& p = PLACE[FUNCTIONS[i].part]; bool hidden = !value(TM_HUD_ALL) || !value(p.option);
+        Place p = PLACE[FUNCTIONS[i].part]; if (large && FUNCTIONS[i].part == MAP) p.ax = p.ay = 0;      /* it lies in the picture's middle */
+        bool hidden = !value(TM_HUD_ALL) || !value(p.option);
         if (s_testing) { char a[16]; snprintf(a, sizeof a, "%06X", FUNCTIONS[i].at); hidden = strstr(hide, a) != nullptr; }
         const bool move = alone && !p.world;
         rsx_live_draw_hud(i + 1, hidden, alpha, move ? size : 1.f, p.ax, p.ay, move ? -p.ax * edge : 0.f, move ? -p.ay * edge * 16 / 9 : 0.f);
@@ -116,7 +118,7 @@ extern "C" void tm_hud_end(void* c)
     const unsigned n = s_depth < 32 ? s_stack[s_depth] : 0, out = s_depth > 0 && s_depth <= 32 ? s_stack[s_depth - 1] : 0;
     if (n != out) mark(ctx, out);
 }
-#define X(a) void func_##a##_lifted(ppu_context*); void func_##a(ppu_context* ctx) { tm_hud_begin(ctx, 0x##a##u); func_##a##_lifted(ctx); tm_hud_end(ctx); }
+#define X(a) void func_##a##_lifted(ppu_context*); void func_##a(ppu_context* ctx) { tm_hud_begin(ctx, 0x##a##u); if (0x##a##u == 0x00153970u /* "Opponents" */) tm_with_talons(ctx, func_##a##_lifted); else func_##a##_lifted(ctx); tm_hud_end(ctx); }
 HUD_FUNCTIONS(X)
 #undef X
 /* Two parts are models that stand before the camera: health and turbo, and the energy. func_00138930 puts one there once a

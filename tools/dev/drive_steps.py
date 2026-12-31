@@ -20,7 +20,7 @@ src = open('tools/dev/drive_match.py').read(); code = src[src.index('import argp
 sys.argv = ['x', TAG]; __file__ = os.path.join(R, 'tools', 'dev', 'drive_match.py'); exec(code)
 import guest_mem
 VK.update(F12=0x7B, SPACE=32, P=0x50, S=0x53)
-env = dict(os.environ, PAD_FILE=PAD, TM_MENU_MOUSE='log', TM_GAMELOG='1', PS3_VFS_ROOT=os.path.join(R, 'input'), RSX_LIVE_DRAW='1', GCM_SUBCH1_3D='1', TM_LOADDONE='0', PS3_VERBOSE='0',
+env = dict(os.environ, TM_ONLINE=os.environ.get('TM_ONLINE', '0'), PAD_FILE=PAD, TM_MENU_MOUSE='log', TM_GAMELOG='1', PS3_VFS_ROOT=os.path.join(R, 'input'), RSX_LIVE_DRAW='1', GCM_SUBCH1_3D='1', TM_LOADDONE='0', PS3_VERBOSE='0',
            GCM_SEMA_ACQUIRE='1', TM_NO_MLAA='0', TM_JQ_WORKERS='6', TM_JQ_EXTRA='6', SPU_FLOAT_RZ='1')
 for n, v in dict(TM_SKIP_INTRO='1', PS3_BORDERLESS='0', TM_ARENA_LIST='0', TM_FPS='60', TM_REPLAY='0', TM_RECORDS='0', LD_PRESENT_INTERVAL='0').items(): env.setdefault(n, v)
 open(PAD, 'w').close(); P = subprocess.Popen([os.path.abspath(os.environ.get('TM_EXE') or os.path.join(R, 'build', 'twistedmetal.exe')), os.path.join(R, 'input', 'EBOOT.elf')], env=env, stdout=open(LOG, 'w'), stderr=subprocess.STDOUT, creationflags=0x08000000)

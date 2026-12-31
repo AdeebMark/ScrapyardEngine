@@ -14,6 +14,7 @@
  * Nothing is done in a match with players on other machines. */
 #if defined(TM_TITLE_BCES01400)
 #include "ppu_recomp.h"
+extern "C" int tm_roam_help(void);      /* free_roam.cpp: 1 no damage, 2 turbo, 4 weapons */
 extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on other machines */
 #include <atomic>
 #include <stdint.h>
@@ -27,6 +28,7 @@ extern "C" int tm_network_match(void);      /* menu_mouse.cpp: with players on o
 void func_001CC2B8_lifted(ppu_context* ctx);
 void tm_online_car(uint32_t car);      /* online.cpp */
 extern "C" void tm_camera_drove(void);      /* camera.cpp */
+void tm_camera_test_car(uint32_t body);
 extern "C" void tm_records_moved(void); extern "C" void tm_records_init(void);      /* records.cpp */ 
 extern "C" void tm_world_car(ppu_context* ctx, uint32_t car);      /* replay_world.cpp */
 #include "replay_world.h"
@@ -51,22 +53,22 @@ void help(uint32_t car)
     if ((kind & 0x13u) != 0x11u) return;      /* the title's own test for a player who sits here (0x001CC36C) */
     uint32_t f = vm_read8(rec + FLAGS); const uint32_t was = f;
     if (const int off = s_off.exchange(0)) { if (off & HEALTH) f &= ~0x04u; if (off & DAMAGE) f &= ~0x08u; if (off & AMMO) f &= ~0x10u; if (off & GUNS) vm_write32(car + 0x4D10u, vm_read32(car + 0x4D10u) & ~0x00800000u); }
-    s_used |= s_on;
-    if (s_on & HEALTH) f |= 0x04u;
-    if (s_on & DAMAGE) f |= 0x08u;
-    if (s_on & AMMO) f |= 0x10u;
+    s_used |= s_on; const int roam = tm_roam_help(), on = s_on | (roam & 1 ? HEALTH : 0) | (roam & 2 ? TURBO : 0) | (roam & 4 ? AMMO | SPECIAL : 0);
+    if (on & HEALTH) f |= 0x04u;
+    if (on & DAMAGE) f |= 0x08u;
+    if (on & AMMO) f |= 0x10u;
     if (f != was) { vm_write8(rec + FLAGS, (uint8_t)f); if (f & ~was) fprintf(stderr, "[cheats] on for the player's vehicle\n"); }
-    if (s_on & GUNS) vm_write32(car + 0x4D10u, vm_read32(car + 0x4D10u) | 0x00800000u);
-    if (s_on & TURBO) vm_write32(car + 0x4DA0u, 0x3F800000u);
-    if (s_on & SPECIAL) { const uint32_t w = vm_read32(car + 0x168u + 0x20u); if (there(w) && (int32_t)vm_read32(w + 0x11Cu) < 1) vm_write32(w + 0x11Cu, 1); }
+    if (on & GUNS) vm_write32(car + 0x4D10u, vm_read32(car + 0x4D10u) | 0x00800000u);
+    if (on & TURBO) vm_write32(car + 0x4DA0u, 0x3F800000u);
+    if (on & SPECIAL) { const uint32_t w = vm_read32(car + 0x168u + 0x20u); if (there(w) && (int32_t)vm_read32(w + 0x11Cu) < 1) vm_write32(w + 0x11Cu, 1); }
 }
 }
 
 void func_001CC2B8(ppu_context* ctx)
 {
     const uint32_t car = (uint32_t)ctx->gpr[3];
-    tm_world_car(ctx, car); func_001CC2B8_lifted(ctx); tm_camera_drove(); tm_records_moved(); tm_online_car(car);
-    if ((s_on || s_off || s_log) && !world_playing()) help(car);
+    tm_world_car(ctx, car); func_001CC2B8_lifted(ctx); tm_camera_drove(); { static const bool photos = getenv("TM_PHOTO_TEST") != nullptr; if (photos && there(vm_read32(car + 0x4218u)) && (vm_read32(vm_read32(car + 0x4218u) + 0x8E84u) & 0x13u) == 0x11u) tm_camera_test_car(vm_read32(car + 0x5A78u)); } tm_records_moved(); tm_online_car(car);
+    if ((s_on || s_off || s_log || tm_roam_help()) && !world_playing()) help(car);
 }
 
 extern "C" int tm_cheats_on(void) { return s_on | s_used; }      /* now, or earlier in this match */

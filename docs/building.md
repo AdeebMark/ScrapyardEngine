@@ -52,6 +52,8 @@ git -C ..\ps3recomp apply ..\scrapyard-engine\docs\ps3recomp-uk-menu.patch
 tools\dev\build_runtime.bat
 ```
 
+It fetches SDL 3, which reads all controllers but Xbox ones, into `sdk\sdl3` the first time (`tools/get_sdl3.py`), and puts `SDL3.dll` into `build\`.
+
 ## 2. Game files
 
 Extract the disc image so `input\PS3_GAME\...` exists, and
@@ -142,5 +144,43 @@ hashes only, no game code. With `TM_PREPARE=1` the game reads the programs out o
 shader of that list, and ends (about 20 s on 16 threads); the launcher has a button for it (Performance). What
 turns up in play and is not in the list is noted in `met.rec` in the shader folder and prepared the next time.
 To add it to the list for everyone: `python tools\shader_list.py add data\shaders.spl <folder>\met.rec`.
+
+## 9. On Linux
+
+The same Windows program, compiled on Linux and run by Proton's Wine, drawing with our Vulkan renderer.
+Done on Ubuntu 26.04 with a Radeon RX 6800M; about 25 GB of space, 14 GB of memory.
+
+1. Programs: `sudo apt install clang lld llvm cmake ninja-build python3-capstone python3-pycryptodome python3-pil
+   python3-numpy 7zip glslang-tools spirv-tools imagemagick xdotool
+   gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad` (the last three: Wine decodes the films with them).
+2. Into `~/scrapyard-tools` (or `TM_LINUX_TOOLS`), each unpacked into a folder of that name: `wine`
+   (Kron4ek Wine-Builds, `wine-proton-11.0-3-amd64-wow64`), `vkd3d` (vkd3d-proton 3.2), `dxvk` (DXVK 3.2.1),
+   `xwin` (Jake-Shadle/xwin). Microsoft's headers and libraries: `xwin/xwin --accept-license --arch x86_64 splat
+   --output ~/scrapyard-tools/winsdk` (accepts Microsoft's licence).
+3. ps3recomp with our patch beside this folder (step 1), the game in `input` (step 2; `input/EBOOT.elf` decrypted).
+4. Once: `tools/dev/linux/libs.sh`, then `python3 tools/dev/linux/lift.py ppu` and `... lift.py spu`.
+5. `tools/dev/linux/build.sh` makes the runtime and `build/twistedmetal.exe`. `JOBS_BIG=<n>`: pieces of translated
+   code at once, 1.2 GB of memory each.
+6. `tools/dev/linux/play.sh` starts it, `tools/dev/linux/bench.sh <tag>` measures.
+   The launcher, for tests: `tools/dev/linux/launcher.sh`; it needs Microsoft's WebView2 runtime inside the Wine folder.
+7. Faster code from a recording of play (about +10%): `TM_PGO=GEN tools/dev/linux/build.sh`, `tools/dev/linux/pgo.sh`,
+   `tools/dev/linux/build.sh`. The recording is made from the game: never share it.
+
+### A download on Linux (experimental)
+
+The same zip as for Windows. `Start on Linux.sh` in it runs `tools/linux/start.sh`: it says what the system misses (and the command
+that installs it), gets Wine, DXVK, vkd3d-proton and Microsoft's WebView2 from their makers into the folder `linux` beside `engine`,
+and opens the launcher; the page Game files does the rest, as on Windows. Nothing goes into the system, no root. Without the window:
+`--prepare --game=<image> [--rpcs3]`, then `--play`. `--check` says what is missing, `--remove` takes Wine away again.
+It needs a processor with AVX2, a card with Vulkan 1.3, 20 GB for the game and 5 GB for Wine while it is set up (2.7 GB in the end).
+
+To try the kit of the present code without a Windows PC: `cmake ... -DTM_ENGINE_ONLY=ON -DTM_PGO=OFF` with `tools/dev/linux/windows.cmake`
+makes the engine; the rest of the kit is taken from the last release (progress log, 2026-12-30).
+
+## 10. The room server (online play, not needed to play)
+
+Rust 1.98.1. In `server\rooms`: `cargo +1.98.1 build --release` for this PC; for the Linux server
+`rustup target add x86_64-unknown-linux-musl --toolchain 1.98.1` once, then
+`cargo +1.98.1 build --release --target x86_64-unknown-linux-musl`. The file `scrapyard-rooms` goes beside `server/install.sh`, see [online.md](online.md).
 
 Next: [settings.md](settings.md) lists the run-time switches.

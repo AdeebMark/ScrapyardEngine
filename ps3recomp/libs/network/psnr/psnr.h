@@ -49,8 +49,7 @@ enum {
 enum {
     PSNR_E_BAD_REQUEST = 1, PSNR_E_NOT_FOUND = 2, PSNR_E_ROOM_FULL = 3,
     PSNR_E_NOT_OWNER = 4, PSNR_E_NOT_IN_ROOM = 5, PSNR_E_LIMIT = 6, PSNR_E_NO_HELLO = 7,
-    PSNR_E_NAME_TAKEN = 8, PSNR_E_NO_RELAY = 9,
-    PSNR_E_VERSION = 10     /* the port's own server: another version of the port than the server's */
+    PSNR_E_NAME_TAKEN = 8, PSNR_E_NO_RELAY = 9
 };
 
 typedef struct psnr_client psnr_client;
@@ -71,11 +70,6 @@ typedef struct {
 psnr_client* psnr_connect(const char* host, uint16_t port,
                           const char* comm_id, const char* online_id, uint16_t p2p_port,
                           uint32_t* out_user_id, uint8_t out_public_ip[4]);
-
-/* The version of the program itself, for servers that let only one in; it goes
- * behind the HELLO, where a server that knows nothing of it does not look. */
-void psnr_set_version(const char* version);
-const char* psnr_client_version(void);
 
 /* NAT traversal (docs/api.md, "UDP"). The caller owns the P2P socket; these
  * build and read the packets it exchanges. Every one starts with "PSNR".

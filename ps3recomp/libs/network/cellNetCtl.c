@@ -10,7 +10,6 @@
 #include "../../runtime/ppu/ppu_memory.h"   /* vm_base, vm_write32 (guest mem) */
 #include "ps3emu/endian.h" /* ps3_bswap32 -- CellNetCtlInfo/NatInfo integer fields are guest big-endian */
 #include "np_psnr.h"      /* np_psnr_identity -- the player name the MAC derives from */
-#include "np_vlan.h"   /* PS3_NET_LAN: the players' network */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,10 +63,6 @@ static NetCtlHandlerSlot s_handlers[CELL_NET_CTL_HANDLER_MAX];
 /* Try to get the host machine's IP address */
 static int netctl_get_host_ip(char* buf, size_t buflen)
 {
-#ifdef _WIN32
-    if (np_vlan_on()) {      /* the address there (a moment's wait for the server when it is asked early) */
-        u8 ip[4]; np_vlan_ip(ip, 3000); snprintf(buf, buflen, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]); return 1; }
-#endif
 #ifdef _WIN32
     WSADATA wsa;
     char hostname[256];
@@ -234,11 +229,11 @@ s32 cellNetCtlGetInfo(s32 code, CellNetCtlInfo* info)
         break;
 
     case CELL_NET_CTL_INFO_NETMASK:
-        strncpy(info->netmask, np_vlan_on() ? "255.255.0.0" : "255.255.255.0", sizeof(info->netmask) - 1);
+        strncpy(info->netmask, "255.255.255.0", sizeof(info->netmask) - 1);
         break;
 
     case CELL_NET_CTL_INFO_DEFAULT_ROUTE:
-        strncpy(info->default_route, np_vlan_on() ? "10.77.0.1" : "192.168.1.1",
+        strncpy(info->default_route, "192.168.1.1",
                 sizeof(info->default_route) - 1);
         break;
 
@@ -375,7 +370,7 @@ s32 cellNetCtlNetStartDialogUnloadAsync(CellNetCtlNetStartDialogResult* result)
      * there is no network sent inFAMOUS 2 on to a PSN terms-of-service check
      * that never answers, behind an endless "Please wait...". A cancelled
      * connection is a path every title handles. PS3_NET_ONLINE=1: connected. */
-    const u32 res = netctl_online() && !np_vlan_on() ? 0u : (u32)CELL_NET_CTL_ERROR_DIALOG_CANCELED;
+    const u32 res = netctl_online() ? 0u : (u32)CELL_NET_CTL_ERROR_DIALOG_CANCELED;
     if (result) {
         result = GUEST_PTR(result, CellNetCtlNetStartDialogResult*);
         result->result = (s32)ps3_bswap32(res);   /* guest big-endian */

@@ -1,3 +1,4 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Included by rsx_live_draw.c: what one draw learns about its state, kept for the next.
  *
  * A title sends thousands of draws a frame, and most of them change a few registers. The
@@ -26,7 +27,7 @@ static int ld_verify(void)
 typedef struct {
     rsx_dsp_texture t;
     u64 skey;                                  /* sampler_key */
-    int bias;                                  /* the mip bias it was taken for (rsx_upscale.h) */
+    int bias;                                  /* with finer pictures, or not (rsx_upscale.h) */
     u32 smp;                                   /* sampler slot, SMP_DEFAULT = not looked up */
     u32 smp_now;                               /* the one last used: another for a texture shown by a picture (rsx_hd.h) */
     u32 slot, slot_frame, slot_gen;            /* texture slot found this frame */

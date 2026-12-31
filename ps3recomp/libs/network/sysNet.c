@@ -53,7 +53,6 @@
 #include "../../runtime/ppu/ppu_memory.h"
 #include "../../include/ps3emu/nid.h"
 #include "np_psnr.h"   /* np_psnr_p2p_port, NAT traversal on the P2P socket */
-#include "np_vlan.h"   /* PS3_NET_LAN: the players' network */
 
 #include <stdio.h>
 #include <string.h>
@@ -85,14 +84,7 @@ typedef struct {
     int           stream;   /* SOCK_STREAM or SOCK_STREAM_P2P */
     uint16_t      vport;    /* the P2P vport it was bound to */
     int           listening;
-    /* On the players' network (np_vlan.h) the host socket is one of 127.0.0.1: packets for the title arrive on it with
-     * who sent them in front (VLAN_HEAD bytes). Packets only: nobody ever connects to a listener there. */
-    int           vlan;
-    uint16_t      port[2], peer_port[2];  /* the title's port, and the P2P one (or 0) */
-    uint8_t       peer_ip[4];
-    uint16_t      host_port;              /* where the network's thread reaches the host socket */
 } net_socket_slot;
-#define VLAN_HEAD 8
 
 static net_socket_slot s_sockets[SYS_NET_MAX_SOCKETS];
 static int s_net_initialized = 0;
@@ -188,8 +180,6 @@ static int alloc_slot(host_socket_t fd)
             s_sockets[i].stream = 0;
             s_sockets[i].vport = 0;
             s_sockets[i].listening = 0;
-            s_sockets[i].vlan = 0; s_sockets[i].port[0] = s_sockets[i].port[1] = s_sockets[i].peer_port[0] = s_sockets[i].peer_port[1] = 0;
-            memset(s_sockets[i].peer_ip, 0, 4); s_sockets[i].host_port = 0;
             return i;
         }
     return -1;
@@ -287,57 +277,6 @@ int32_t sys_net_finalize_network(void)
 }
 
 /* ---------------------------------------------------------------------------
- * The players' network (np_vlan.h)
- * -----------------------------------------------------------------------*/
-
-#ifdef _WIN32
-static host_socket_t s_vfeed = INVALID_SOCKET;     /* hands packets to the title's sockets */
-
-static void loopback(struct sockaddr_in* a, uint16_t port) { memset(a, 0, sizeof *a); a->sin_family = AF_INET; a->sin_addr.s_addr = htonl(INADDR_LOOPBACK); a->sin_port = htons(port); }
-static int vlan_host_bind(int32_t s)
-{
-    struct sockaddr_in a; int l = sizeof a; if (s_sockets[s].host_port) return 0;
-    loopback(&a, 0); if (bind(s_sockets[s].host_fd, (struct sockaddr*)&a, sizeof a) || getsockname(s_sockets[s].host_fd, (struct sockaddr*)&a, &l)) return -1;
-    s_sockets[s].host_port = ntohs(a.sin_port); return 0;
-}
-static uint16_t vlan_free_port(void) { static uint16_t at = 49152; if (++at < 49152) at = 49153; return at; }
-/* On the network's thread: a packet for whoever has the port. */
-static void vlan_packet(const uint8_t ip[4], const uint16_t from[2], const uint16_t to[2], const void* data, uint32_t len)
-{
-    uint8_t b[VLAN_HEAD + 2048]; struct sockaddr_in a; if (len > 2048) return;
-    memcpy(b, ip, 4); b[4] = (uint8_t)(from[0] >> 8); b[5] = (uint8_t)from[0]; b[6] = (uint8_t)(from[1] >> 8); b[7] = (uint8_t)from[1]; memcpy(b + VLAN_HEAD, data, len);
-    for (int i = 1; i < SYS_NET_MAX_SOCKETS; i++) {
-        const net_socket_slot* q = &s_sockets[i];
-        if (!q->in_use || !q->vlan || q->stream || q->port[0] != to[0] || q->port[1] != to[1] || !q->host_port) continue;
-        if (q->peer_port[0] && (memcmp(q->peer_ip, ip, 4) || q->peer_port[0] != from[0])) continue;      /* connected to somebody else */
-        loopback(&a, q->host_port); sendto(s_vfeed, (const char*)b, (int)(VLAN_HEAD + len), 0, (struct sockaddr*)&a, sizeof a);
-    }
-}
-static int vlan_on(void)
-{
-    static int on = -1;
-    if (on < 0) { on = np_vlan_on();
-        if (on) { s_vfeed = socket(AF_INET, SOCK_DGRAM, 0); np_vlan_handlers(vlan_packet); printf("[sys_net] on the players' network\n"); } }
-    return on;
-}
-static int is_broadcast(const uint8_t ip[4]) { return (ip[0] == 255 && ip[1] == 255 && ip[2] == 255 && ip[3] == 255) || (ip[0] == 10 && ip[1] == 77 && ip[3] == 255); }
-static int vlan_sendto(int32_t s, const void* data, uint32_t len, const uint8_t ip[4], const uint16_t to[2])
-{
-    net_socket_slot* q = &s_sockets[s]; uint8_t me[4];
-    if (!q->port[0]) { if (vlan_host_bind(s)) return -1; q->port[0] = vlan_free_port(); }
-    if (len > 2048) return -1;
-    if ((ip[0] & 0xF0) == 224) return (int)len;       /* multicast: the title's own search for a router, which np_portmap does here */
-    np_vlan_ip(me, 0);
-    const int all = is_broadcast(ip);
-    if (all || !memcmp(ip, me, 4) || ip[0] == 127) vlan_packet(me, q->port, to, data, len);      /* a broadcast comes back to the sender's own sockets, as on a console */
-    if (all || (memcmp(ip, me, 4) && ip[0] != 127)) np_vlan_send(ip, q->port, to, data, len);        /* what does not get there is lost, as packets are */
-    return (int)len;
-}
-#else
-static int vlan_on(void) { return 0; }
-#endif
-
-/* ---------------------------------------------------------------------------
  * Sockets
  * -----------------------------------------------------------------------*/
 
@@ -369,12 +308,6 @@ int32_t sys_net_bnet_socket(int32_t domain, int32_t type, int32_t protocol)
     }
     s_sockets[slot].p2p = (type == SYS_NET_SOCK_DGRAM_P2P || type == SYS_NET_SOCK_STREAM_P2P);
     s_sockets[slot].stream = (host_type == SOCK_STREAM);
-#ifdef _WIN32
-    if (vlan_on()) {
-        s_sockets[slot].vlan = 1;
-        if (host_type == SOCK_DGRAM) { int big = 1 << 20; setsockopt(fd, SOL_SOCKET, SO_RCVBUF, (const char*)&big, sizeof big); vlan_host_bind(slot); }
-    }
-#endif
     printf("[sys_net] socket(%d, %d, %d) -> %d\n", domain, type, protocol, slot);
     return slot;
 }
@@ -457,16 +390,6 @@ int32_t sys_net_bnet_bind(int32_t s, const sys_net_sockaddr* addr, uint32_t addr
     struct sockaddr_in a;
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
     if (read_sockaddr(EA(addr), &a)) return fail(SYS_NET_EINVAL);
-#ifdef _WIN32
-    if (s_sockets[s].vlan) {
-        const uint16_t port = ntohs(a.sin_port), vport = s_sockets[s].p2p ? vm_read16(EA(addr) + 8) : 0;
-        if (port) for (int i = 1; i < SYS_NET_MAX_SOCKETS; i++) if (i != s && s_sockets[i].in_use && s_sockets[i].vlan && s_sockets[i].stream == s_sockets[s].stream && s_sockets[i].port[0] == port && s_sockets[i].port[1] == vport && (!s_sockets[s].stream || s_sockets[i].listening)) return fail(SYS_NET_EADDRINUSE);
-        if (!s_sockets[s].stream && vlan_host_bind(s)) return host_fail();
-        s_sockets[s].port[0] = port ? port : vlan_free_port(); s_sockets[s].port[1] = s_sockets[s].vport = vport;
-        printf("[sys_net] bind(%d, port %u%s%u) on the players' network\n", s, s_sockets[s].port[0], s_sockets[s].p2p ? ", p2p " : " / ", vport);
-        return 0;
-    }
-#endif
     if (s_sockets[s].p2p) {
         /* P2P sockets live on this instance's P2P port (PS3_NET_P2P_PORT,
          * default 3658), whatever port the title names: that is the port psnr
@@ -514,9 +437,6 @@ int32_t sys_net_bnet_bind(int32_t s, const sys_net_sockaddr* addr, uint32_t addr
 int32_t sys_net_bnet_listen(int32_t s, int32_t backlog)
 {
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
-#ifdef _WIN32
-    if (s_sockets[s].vlan && vlan_host_bind(s)) return host_fail();
-#endif
     if (listen(s_sockets[s].host_fd, backlog) == HOST_SOCKET_ERROR) return host_fail();
     s_sockets[s].listening = 1;
     if (s_sockets[s].p2p) np_psnr_set_stream_sink(relayed_stream);
@@ -593,15 +513,6 @@ int32_t sys_net_bnet_connect(int32_t s, const sys_net_sockaddr* addr, uint32_t a
     struct sockaddr_in a;
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
     if (read_sockaddr(EA(addr), &a)) return fail(SYS_NET_EINVAL);
-#ifdef _WIN32
-    if (s_sockets[s].vlan) {
-        net_socket_slot* q = &s_sockets[s];
-        if (!q->stream) {      /* where send goes from now on, and whose packets come in; port 0 = nobody's again */
-            if (!q->port[0]) { if (vlan_host_bind(s)) return host_fail(); q->port[0] = vlan_free_port(); }
-            memcpy(q->peer_ip, &a.sin_addr, 4); q->peer_port[0] = ntohs(a.sin_port); q->peer_port[1] = q->p2p ? vm_read16(EA(addr) + 8) : 0; return 0; }
-        return fail(SYS_NET_ECONNREFUSED);      /* packets only; the title was never seen to try */
-    }
-#endif
     if (s_sockets[s].p2p && s_sockets[s].stream && vm_read16(EA(addr) + 8)) {
         /* A stream P2P endpoint is (address, vport): titles put their own
          * constant in sin_port and the peer's P2P port -- what signaling
@@ -695,12 +606,6 @@ static void trace(const char* op, int32_t s, int n, const struct sockaddr_in* a)
 int32_t sys_net_bnet_send(int32_t s, const void* buf, uint32_t len, int32_t flags)
 {
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
-#ifdef _WIN32
-    if (s_sockets[s].vlan) {
-        net_socket_slot* q = &s_sockets[s];
-        if (!q->stream) { if (!q->peer_port[0]) return fail(SYS_NET_ENOTCONN); const int n = vlan_sendto(s, GUEST_PTR(EA(buf), const char*), len, q->peer_ip, q->peer_port); return n < 0 ? fail(SYS_NET_EMSGSIZE) : n; }
-    }
-#endif
     if (would_block(s, flags, POLLOUT)) return fail(SYS_NET_EWOULDBLOCK);
     int n = send(s_sockets[s].host_fd, GUEST_PTR(EA(buf), const char*), (int)len, PS3_NET_HOST_SEND_FLAGS);
     if (net_trace()) trace("send", s, n, NULL);
@@ -715,14 +620,6 @@ int32_t sys_net_bnet_sendto(int32_t s, const void* buf, uint32_t len, int32_t fl
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
     if (!to) return sys_net_bnet_send(s, buf, len, flags);   /* connected socket */
     if (read_sockaddr(EA(to), &a)) return fail(SYS_NET_EINVAL);
-#ifdef _WIN32
-    if (s_sockets[s].vlan && !s_sockets[s].stream) {
-        const uint16_t port[2] = { ntohs(a.sin_port), s_sockets[s].p2p ? vm_read16(EA(to) + 8) : 0 };
-        const int n = vlan_sendto(s, GUEST_PTR(EA(buf), const char*), len, (const uint8_t*)&a.sin_addr, port);
-        if (net_trace()) trace("sendto", s, n, &a);
-        return n < 0 ? fail(SYS_NET_EMSGSIZE) : n;
-    }
-#endif
     if (s_sockets[s].p2p && np_psnr_p2p_route(GUEST_PTR(EA(buf), const char*), len,
                                              (const uint8_t*)&a.sin_addr, ntohs(a.sin_port)))
         return (int32_t)len;   /* went through psnr's relay */
@@ -747,9 +644,6 @@ static int host_access_fault(void)
 int32_t sys_net_bnet_recv(int32_t s, void* buf, uint32_t len, int32_t flags)
 {
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
-#ifdef _WIN32
-    if (s_sockets[s].vlan && !s_sockets[s].stream) return sys_net_bnet_recvfrom(s, buf, len, flags, NULL, NULL);
-#endif
     if (would_block(s, flags, POLLIN)) return fail(SYS_NET_EWOULDBLOCK);
     vm_note_host_write(GUEST_PTR(EA(buf), char*), len);   /* kernel write into guest memory */
     int n = recv(s_sockets[s].host_fd, GUEST_PTR(EA(buf), char*), (int)len, host_recv_flags(flags));
@@ -765,21 +659,6 @@ int32_t sys_net_bnet_recvfrom(int32_t s, void* buf, uint32_t len, int32_t flags,
     socklen_t alen;
     int n;
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
-#ifdef _WIN32
-    if (s_sockets[s].vlan && !s_sockets[s].stream) {
-        uint8_t b[VLAN_HEAD + 2048];
-        do {
-            if (would_block(s, flags, POLLIN)) return fail(SYS_NET_EWOULDBLOCK);
-            n = recv(s_sockets[s].host_fd, (char*)b, sizeof b, host_recv_flags(flags) & ~MSG_WAITALL); if (n == SOCKET_ERROR) return host_fail();
-        } while (n < VLAN_HEAD);
-        n -= VLAN_HEAD; if ((uint32_t)n > len) n = (int)len;
-        vm_note_host_write(GUEST_PTR(EA(buf), char*), (uint32_t)n); memcpy(GUEST_PTR(EA(buf), char*), b + VLAN_HEAD, (size_t)n);
-        memset(&a, 0, sizeof a); a.sin_family = AF_INET; memcpy(&a.sin_addr, b, 4); memcpy(&a.sin_port, b + 4, 2);
-        if (net_trace()) trace("recvfrom", s, n, &a);
-        write_sockaddr(EA(from), EA(fromlen), &a); if (from && s_sockets[s].p2p) vm_write16(EA(from) + 8, (uint16_t)(b[6] << 8 | b[7]));
-        return n;
-    }
-#endif
 
     /* psnr's own packets (probe replies, peers' punches) are consumed here;
      * the title only ever sees its own traffic. */
@@ -927,10 +806,6 @@ int32_t sys_net_bnet_getsockname(int32_t s, sys_net_sockaddr* addr, uint32_t* ad
     struct sockaddr_in a;
     socklen_t len = sizeof(a);
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
-    if (s_sockets[s].vlan) {
-        uint8_t me[4]; np_vlan_ip(me, 0); memset(&a, 0, sizeof a); memcpy(&a.sin_addr, me, 4); a.sin_port = htons(s_sockets[s].port[0]);
-        write_sockaddr(EA(addr), EA(addrlen), &a); if (addr && s_sockets[s].p2p) vm_write16(EA(addr) + 8, s_sockets[s].port[1]); return 0;
-    }
     if (getsockname(s_sockets[s].host_fd, (struct sockaddr*)&a, &len) == HOST_SOCKET_ERROR)
         return host_fail();
     write_sockaddr(EA(addr), EA(addrlen), &a);
@@ -942,11 +817,6 @@ int32_t sys_net_bnet_getpeername(int32_t s, sys_net_sockaddr* addr, uint32_t* ad
     struct sockaddr_in a;
     socklen_t len = sizeof(a);
     if (!valid_socket(s)) return fail(SYS_NET_EBADF);
-    if (s_sockets[s].vlan) {
-        if (!s_sockets[s].peer_port[0]) return fail(SYS_NET_ENOTCONN);
-        memset(&a, 0, sizeof a); memcpy(&a.sin_addr, s_sockets[s].peer_ip, 4); a.sin_port = htons(s_sockets[s].peer_port[0]);
-        write_sockaddr(EA(addr), EA(addrlen), &a); if (addr && s_sockets[s].p2p) vm_write16(EA(addr) + 8, s_sockets[s].peer_port[1]); return 0;
-    }
     if (getpeername(s_sockets[s].host_fd, (struct sockaddr*)&a, &len) == HOST_SOCKET_ERROR)
         return host_fail();
     write_sockaddr(EA(addr), EA(addrlen), &a);
@@ -1120,21 +990,6 @@ uint32_t sys_net_bnet_inet_addr(const char* cp)
     return ntohl(a.s_addr);
 }
 
-/* inet_ntop(af, src, dst, size) -> dst, or NULL (0) with errno. AF_INET only, as inet_pton: src holds the address
- * in network order (bytes as they are), dst gets "a.b.c.d". Twisted Metal 1.06 imports it. */
-static uint32_t sys_net_bnet_inet_ntop(int32_t family, const void* src, void* dst, uint32_t size)
-{
-    if (family != SYS_NET_AF_INET) { (void)fail(SYS_NET_EAFNOSUPPORT); return 0; }
-    const uint8_t* in = GUEST_PTR(EA(src), const uint8_t*);
-    char* out = GUEST_PTR(EA(dst), char*);
-    if (!in || !out) { (void)fail(SYS_NET_EFAULT); return 0; }
-    char text[16];
-    const int n = snprintf(text, sizeof text, "%u.%u.%u.%u", in[0], in[1], in[2], in[3]);
-    if (n < 0 || (uint32_t)n + 1u > size) { (void)fail(SYS_NET_ENOSPC); return 0; }
-    memcpy(out, text, (size_t)n + 1u);
-    return EA(dst);
-}
-
 uint32_t sys_net_bnet_inet_ntoa(uint32_t addr)
 {
     uint32_t ea = scratch(&s_ntoa_ea, 16);
@@ -1213,7 +1068,6 @@ static void h_inet_pton(ppu_context* ctx)   { RET_S(sys_net_bnet_inet_pton(S32(3
 static void h_inet_aton(ppu_context* ctx)   { RET_S(sys_net_bnet_inet_aton(PTR(3), PTR(4))); }
 static void h_inet_addr(ppu_context* ctx)   { RET_U(sys_net_bnet_inet_addr(PTR(3))); }
 static void h_inet_ntoa(ppu_context* ctx)   { RET_U(sys_net_bnet_inet_ntoa(R32(3))); }
-static void h_inet_ntop(ppu_context* ctx)   { RET_U(sys_net_bnet_inet_ntop(S32(3), PTR(4), PTR(5), R32(6))); }
 static void h_gethostbyname(ppu_context* ctx) { RET_U(sys_net_bnet_gethostbyname(PTR(3))); }
 static void h_errno_loc(ppu_context* ctx)   { RET_U(sys_net_errno_loc()); }
 static void h_h_errno_loc(ppu_context* ctx) { RET_U(scratch(&s_h_errno_ea, 4)); }
@@ -1234,7 +1088,7 @@ void ps3_net_host_register(unsigned int (*guest_alloc)(unsigned int size, unsign
         { "getpeername", h_getpeername }, { "socketpoll", h_poll },
         { "socketselect", h_select },     { "inet_aton", h_inet_aton },
         { "inet_addr", h_inet_addr },     { "inet_ntoa", h_inet_ntoa },
-        { "inet_pton", h_inet_pton },     { "inet_ntop", h_inet_ntop },
+        { "inet_pton", h_inet_pton },
         { "gethostbyname", h_gethostbyname },
         { "_sys_net_errno_loc", h_errno_loc },
         { "_sys_net_h_errno_loc", h_h_errno_loc },

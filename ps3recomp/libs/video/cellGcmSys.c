@@ -2685,7 +2685,11 @@ void cellGcm_rsx_process_fifo(void)
      * shown. */
     if (s_flip_each && gcm_flip_each_holding()) return;
     wprof_note_walker();
-    g_gcm_drain_tid = GetCurrentThreadId();
+    if (g_gcm_drain_tid != GetCurrentThreadId()) {
+        const char* e = getenv("PS3_BUSY_AFFINITY");        /* sys_ppu_thread.c */
+        if (e && *e) SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)_strtoui64(e, NULL, 16));
+        g_gcm_drain_tid = GetCurrentThreadId();
+    }
     const uint64_t ft_t0 = PS3_FT_ON() ? ps3_ft_now() : 0;
     AcquireSRWLockExclusive(&s_gcm_fifo_lock);
     gcm_report_clock* rc = gcm_report_clock_get();
@@ -3306,7 +3310,7 @@ static void gcm_rsx_process_fifo_unlocked(void)
                     u32 m = (type == 0) ? method + i * 4 : method;
                     u32 v = vm_read32(dea);
                     u32 la = GCM_LABEL_GUEST_BASE + (s_sema_offset & 0xFFFFu);
-                    if (m == 0x68u && s_sema_offset == 0x420u) rsx_upscale_frame_number(v);      /* Twisted Metal: the wait before the last part of a frame */
+                    if (m == 0x68u && s_sema_offset == 0x420u) ups_frame_number(v);      /* Twisted Metal: the wait before the last part of a frame */
                     { static int sn = 0, recdbg = -1; if (recdbg < 0) recdbg = getenv("GCM_RECDBG") ? 1 : 0;
                       if (recdbg && PS3_LOG_FIRST(sn, 12))
                         fprintf(stderr, "[SEMA] m=0x%02X v=0x%08X off=0x%X\n", m, v, s_sema_offset); }

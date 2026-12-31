@@ -17,8 +17,7 @@
 #include "spurs_taskset.h"  /* REAL BE CellSpursTaskset layout builders (fork Option-B) */
 #include "../../runtime/ppu/ppu_memory.h"   /* vm_base (guest mem) */
 #include "ps3emu/ps3_tprof.h"    /* PS3_TPROF: in-process samples of the SPU workers */
-#include "../audio/audio_chain.h"
-#include "../audio/audio_trace.h"
+#include "../../runtime/platform/sound_first.h"
 #include "ps3emu/ps3_ftrace.h"   /* PS3_FTRACE: policy-module runs */
 #include <stdio.h>
 #include <stdlib.h>   /* getenv -- an implicit decl returns int, truncating the pointer */
@@ -79,8 +78,12 @@ typedef struct {
  * A CellSpurs2 instance has 32 workloads, a CellSpurs one 16. */
 #define SPURS_MAX_WID 32
 static SpursWorkload s_workloads[SPURS_MAX_WID];
-static u8 s_wid_audio[SPURS_MAX_WID];   /* the title's sound-rendering workload (AddWorkloadWithAttribute) */
-static int s_sound_here;                /* there is one */
+/* Workloads that make the title's sound, a bit for each; known by the name they are added under. Whoever runs one, or decides
+ * that it runs, goes ahead of the frame's work from then on (sound_first.h). */
+static volatile u32 s_sound_workloads[(SPURS_MAX_WID + 31) / 32];
+static int spurs_makes_sound(u32 wid) { return wid < SPURS_MAX_WID && (s_sound_workloads[wid / 32u] >> (wid % 32u) & 1u); }
+static int spurs_any_sound(void) { u32 any = 0; for (u32 i = 0; i < sizeof s_sound_workloads / 4u; i++) any |= s_sound_workloads[i]; return any != 0; }
+static void spurs_run_ahead(int* already) { if (!*already) { *already = 1; sound_first(NULL); } }
 static SpursTask     s_tasks[CELL_SPURS_MAX_TASK];
 static u32           s_next_task_id = 0;
 
@@ -904,6 +907,8 @@ extern int sys_event_queue_push_by_id(uint32_t queue_id, uint64_t source,
                                       uint64_t data1, uint64_t data2, uint64_t data3);
 extern void sys_event_queue_cancel_by_id(uint32_t queue_id);
 extern void sys_event_queue_uncancel_by_id(uint32_t queue_id);
+extern uint32_t sys_event_queue_serial(uint32_t queue_id);                 /* sys_event.h */
+extern int sys_event_queue_retire(uint32_t queue_id, uint32_t serial);
 
 static u32 s_spurs_event_queue[MAX_SPURS_QUEUES];
 /* WHICH SPURS instance attached each queue. A title with more than one instance
@@ -916,8 +921,12 @@ static u32 s_spurs_event_queue_owner[MAX_SPURS_QUEUES];
 static int s_spurs_event_queue_n = 0;
 static SRWLOCK s_spurs_queue_lock = SRWLOCK_INIT;
 static u32 s_spurs_port_queue[64];
-static u32 s_spurs_port_no[64];      /* which attach it was, counted from 1; 0 = free */
-static u32 s_spurs_attaches;
+/* Whose port it is: the Taskset2 that was the newest one alive when it was attached (its number, below; 0 = none was), and
+ * which queue the id stood for then. */
+static struct { u32 taskset, queue_serial; } s_spurs_port_of[64];
+static u32 spurs_newest_taskset2(void);
+
+static void spurs_port_free(u32 port) { s_spurs_port_queue[port] = s_spurs_port_of[port].taskset = 0; }      /* with s_spurs_queue_lock */
 
 /* Release anyone blocked on the completion queues SPURS attached; see
  * cellSpursFinalize. */
@@ -932,7 +941,7 @@ static void spurs_cancel_attached_queues(u32 spurs_ea)
         if (spurs_ea == 0 || owner == 0 || owner == spurs_ea) {
             u32 q = s_spurs_event_queue[i];
             for (u32 p = 0; p < 64; p++)
-                if (s_spurs_port_queue[p] == q) s_spurs_port_queue[p] = s_spurs_port_no[p] = 0;
+                if (s_spurs_port_queue[p] == q) spurs_port_free(p);
             sys_event_queue_cancel_by_id(q);
         } else {
             s_spurs_event_queue[keep]       = s_spurs_event_queue[i];
@@ -1002,7 +1011,7 @@ s32 cellSpursAttachLv2EventQueue(CellSpurs* spurs, u32 queue, u8* port,
         return CELL_SPURS_CORE_ERROR_BUSY;
     }
     s_spurs_port_queue[p] = queue;
-    s_spurs_port_no[p] = ++s_spurs_attaches;
+    s_spurs_port_of[p].taskset = spurs_newest_taskset2(); s_spurs_port_of[p].queue_serial = sys_event_queue_serial(queue);
     printf("[cellSpurs] AttachLv2EventQueue(queue=%u) port=%u%s\n", queue, p,
            isDynamic ? " (dynamic)" : "");
     ReleaseSRWLockExclusive(&s_spurs_queue_lock);
@@ -1013,66 +1022,78 @@ s32 cellSpursDetachLv2EventQueue(CellSpurs* spurs, u8 port)
 {
     if (!spurs) return CELL_SPURS_CORE_ERROR_NULL_POINTER;
     AcquireSRWLockExclusive(&s_spurs_queue_lock);
-    if (port < 64) s_spurs_port_queue[port] = s_spurs_port_no[port] = 0;
+    if (port < 64) spurs_port_free(port);
     ReleaseSRWLockExclusive(&s_spurs_queue_lock);
     printf("[cellSpurs] DetachLv2EventQueue(port=%u)\n", port);
     return CELL_OK;
 }
 
-/* (from Calypso, github.com/TheEvilMF/Calypso, MIT) */
 /* What a level leaves open.
  *
- * Twisted Metal's physics makes a Taskset2 for each level, then four semaphores (lv2 queue, lv2 port, SPURS port); two of
- * them are never destroyed. All 64 ports were taken at the 31st level, all 128 queues at the 61st. Every port attached
- * after a Taskset2 was made and still attached when it goes is noted; the next Taskset2 gives them back with their
- * queues -- not earlier, the end of the level may still touch them. */
-extern void sys_event_queue_forget(uint32_t queue_id);
-extern int  sys_event_queue_sweep(uint32_t queue_id);
-static struct { u32 ea, from; } s_ts2_made[16];
-static struct { u32 no, queue; } s_ts2_left[64];   /* by port */
+ * The console's 64 SPURS ports and 128 event queues are many for one level, but not for thirty that leave some behind, and
+ * without its Taskset2's proper end Twisted Metal left two of the four semaphores (a queue, an event port and a SPURS port
+ * each) that its physics makes in every level. Since cellSpursDestroyTaskset2 does its work the title has closed all of them
+ * in every level looked at (12-30); this is for a way out of a level that does not. Every port knows the Taskset2 it came
+ * with. When that one is gone the port has no owner any more, and when the next Taskset2 is made, the end of the old level
+ * being over by then, ports without an owner are taken back together with their queues. One that somebody still waits in is
+ * tried again the next time.
+ *
+ * Taskset2s get numbers, as their addresses are used again. All of this is under s_spurs_queue_lock. */
+#define SPURS_TASKSET2S 16u
+static struct { u32 ea, number; } s_taskset2[SPURS_TASKSET2S];      /* those alive; number 0 = free */
+static u32 s_taskset2_last;
 
-void spurs_taskset2_made(uint32_t taskset_ea)
+static u32 spurs_newest_taskset2(void)
 {
-    int back = 0;
-    for (u32 p = 0; p < 64; p++) {
-        AcquireSRWLockExclusive(&s_spurs_queue_lock);
-        const u32 no = s_ts2_left[p].no, q = s_ts2_left[p].queue, ours = no && no == s_spurs_port_no[p];
-        ReleaseSRWLockExclusive(&s_spurs_queue_lock);
-        if (ours && !sys_event_queue_sweep(q)) continue;   /* somebody waits in it: asked again at the next level */
-        AcquireSRWLockExclusive(&s_spurs_queue_lock);
-        if (ours && no == s_spurs_port_no[p]) {
-            s_spurs_port_queue[p] = s_spurs_port_no[p] = 0; back++;
-            for (int i = 0; i < s_spurs_event_queue_n; i++) if (s_spurs_event_queue[i] == q) {
-                s_spurs_event_queue_n--;
-                s_spurs_event_queue[i] = s_spurs_event_queue[s_spurs_event_queue_n];
-                s_spurs_event_queue_owner[i] = s_spurs_event_queue_owner[s_spurs_event_queue_n]; break;
-            }
-        }
-        s_ts2_left[p].no = 0;
-        ReleaseSRWLockExclusive(&s_spurs_queue_lock);
-    }
-    AcquireSRWLockExclusive(&s_spurs_queue_lock);
-    int row = 0;
-    for (int i = 0; i < 16; i++) { if (s_ts2_made[i].ea == taskset_ea) { row = i; break; } if (!s_ts2_made[i].ea) row = i; }
-    s_ts2_made[row].ea = taskset_ea; s_ts2_made[row].from = s_spurs_attaches;
-    ReleaseSRWLockExclusive(&s_spurs_queue_lock);
-    if (back) printf("[cellSpurs] %d ports of the last level given back with their queues\n", back);
+    u32 newest = 0;
+    for (u32 i = 0; i < SPURS_TASKSET2S; i++) if (s_taskset2[i].number > newest) newest = s_taskset2[i].number;
+    return newest;
 }
-
+static int spurs_port_orphaned(u32 port)
+{
+    if (!s_spurs_port_queue[port] || !s_spurs_port_of[port].taskset) return 0;
+    for (u32 i = 0; i < SPURS_TASKSET2S; i++) if (s_taskset2[i].number == s_spurs_port_of[port].taskset) return 0;
+    return 1;
+}
+/* No Finalize needs to cancel this queue any more. */
+static void spurs_queue_unlist(u32 queue)
+{
+    int kept = 0;
+    for (int i = 0; i < s_spurs_event_queue_n; i++) {
+        if (s_spurs_event_queue[i] == queue) continue;
+        s_spurs_event_queue[kept] = s_spurs_event_queue[i];
+        s_spurs_event_queue_owner[kept++] = s_spurs_event_queue_owner[i];
+    }
+    s_spurs_event_queue_n = kept;
+}
 void spurs_taskset2_gone(uint32_t taskset_ea)
 {
     AcquireSRWLockExclusive(&s_spurs_queue_lock);
-    for (int i = 0; i < 16; i++) {
-        if (s_ts2_made[i].ea != taskset_ea) continue;
-        const u32 from = s_ts2_made[i].from; u32 to = s_spurs_attaches;   /* up to where the next Taskset2 begins, if one lives */
-        s_ts2_made[i].ea = 0;
-        for (int k = 0; k < 16; k++) if (s_ts2_made[k].ea && s_ts2_made[k].from > from && s_ts2_made[k].from < to) to = s_ts2_made[k].from;
-        for (u32 p = 0; p < 64; p++) if (s_spurs_port_no[p] > from && s_spurs_port_no[p] <= to) {
-            s_ts2_left[p].no = s_spurs_port_no[p]; s_ts2_left[p].queue = s_spurs_port_queue[p];
-            sys_event_queue_forget(s_spurs_port_queue[p]);
-        }
-    }
+    for (u32 i = 0; i < SPURS_TASKSET2S; i++) if (s_taskset2[i].ea == taskset_ea) s_taskset2[i].ea = s_taskset2[i].number = 0;
     ReleaseSRWLockExclusive(&s_spurs_queue_lock);
+}
+void spurs_taskset2_made(uint32_t taskset_ea)
+{
+    unsigned taken_back = 0;
+    spurs_taskset2_gone(taskset_ea);      /* made again in the same place without having been destroyed */
+    for (u32 p = 0; p < 64u; p++) {
+        AcquireSRWLockExclusive(&s_spurs_queue_lock);
+        const int orphaned = spurs_port_orphaned(p);
+        const u32 queue = s_spurs_port_queue[p], serial = s_spurs_port_of[p].queue_serial;
+        ReleaseSRWLockExclusive(&s_spurs_queue_lock);
+        if (!orphaned || !sys_event_queue_retire(queue, serial)) continue;      /* not under our lock: it may wait for others to leave the queue */
+        AcquireSRWLockExclusive(&s_spurs_queue_lock);
+        if (s_spurs_port_queue[p] == queue && s_spurs_port_of[p].queue_serial == serial && spurs_port_orphaned(p)) {      /* still the same */
+            spurs_port_free(p); spurs_queue_unlist(queue); taken_back++;
+        }
+        ReleaseSRWLockExclusive(&s_spurs_queue_lock);
+    }
+    AcquireSRWLockExclusive(&s_spurs_queue_lock);
+    u32 row = 0;                          /* a free one, else the oldest */
+    for (u32 i = 1; i < SPURS_TASKSET2S; i++) if (s_taskset2[i].number < s_taskset2[row].number) row = i;
+    s_taskset2[row].ea = taskset_ea; s_taskset2[row].number = ++s_taskset2_last;
+    ReleaseSRWLockExclusive(&s_spurs_queue_lock);
+    if (taken_back) printf("[cellSpurs] %u ports of ended levels taken back with their queues\n", taken_back);
 }
 
 /* Validate guest backing before forming a host pointer. A zero VM size is
@@ -1215,20 +1236,22 @@ s32 cellSpursCreateTaskset2(CellSpurs* spurs, CellSpursTaskset* taskset, u64 att
     return rc;
 }
 
-/* The title has joined its tasks. Its two event flags, its rows in the lists of the runtime, and what was opened while it lived. */
+/* Undoes what making a Taskset2 did: its two lv2 event flags, its places in the lists of tasksets, its hold on ports. */
 s32 cellSpursDestroyTaskset2(CellSpursTaskset* taskset)
 {
     extern void sys_event_flag_destroy_host(uint32_t flag_id);
-    extern void spu_taskset2_forget(uint32_t ea);
-    const u32 ea = (u32)(uintptr_t)taskset;
-    if (!ea) return CELL_SPURS_TASK_ERROR_NULL_POINTER;
-    for (u32 o = CSTS_EVENT_FLAG_ID1; o <= CSTS_EVENT_FLAG_ID2; o += 4) {
-        if (vm_read32(ea + o)) sys_event_flag_destroy_host(vm_read32(ea + o));
-        vm_write32(ea + o, 0);
+    extern void spu_taskset2_retire(uint32_t ea);
+    static const u32 flag_at[2] = { CSTS_EVENT_FLAG_ID1, CSTS_EVENT_FLAG_ID2 };
+    const u32 at = (u32)(uintptr_t)taskset;
+    if (!at) return CELL_SPURS_TASK_ERROR_NULL_POINTER;
+    printf("[cellSpurs] DestroyTaskset2(0x%08X)\n", at);
+    for (int i = 0; i < 2; i++) {
+        const u32 flag = vm_read32(at + flag_at[i]);
+        vm_write32(at + flag_at[i], 0);
+        sys_event_flag_destroy_host(flag);
     }
-    spu_taskset2_forget(ea);
-    spurs_taskset2_gone(ea);
-    printf("[cellSpurs] DestroyTaskset2() ea=0x%08X\n", ea);
+    spurs_taskset2_gone(at);
+    spu_taskset2_retire(at);
     return CELL_OK;
 }
 
@@ -1945,14 +1968,12 @@ s32 cellSpursAddWorkloadWithAttribute(CellSpurs* spurs,
                                pm_sz, data,
                                (const u8*)(uintptr_t)(attr_ea + WKATTR_PRIORITY),
                                minc, maxc);
-    /* Twisted Metal renders its sound in the workload it names "Wws_Job"/"BrBDblBufWrkld". The worker that
-     * runs it and the coordinator belong to the chain of the sound (audio_chain.h; from Calypso, MIT). */
-    if (rc == CELL_OK && wid && nmins) {
-        const char* inst = (const char*)(vm_base + nmins);
-        const u32 w = vm_read32((u32)(uintptr_t)wid);
-        if (w < SPURS_MAX_WID && strstr(inst, "DblBuf")) {
-            s_wid_audio[w] = 1; s_sound_here = 1;
-            printf("[cellSpurs] workload %u (%s) is the sound renderer\n", w, inst);
+    /* Twisted Metal's mixer: instance name "BrBDblBufWrkld". */
+    if (rc == CELL_OK && nmins && wid && strstr((const char*)vm_base + nmins, "DblBuf")) {
+        const u32 id = vm_read32((u32)(uintptr_t)wid);
+        if (id < SPURS_MAX_WID) {
+            __atomic_fetch_or(&s_sound_workloads[id / 32u], 1u << (id % 32u), __ATOMIC_RELEASE);
+            printf("[cellSpurs] workload %u makes the sound\n", id);
         }
     }
     return rc;
@@ -2228,12 +2249,14 @@ static void spurs_wake_all(struct SpursInst* si)
     for (u32 sn = 0; sn < si->nspus && sn < 6u; sn++) WakeAllConditionVariable(&si->slots[sn].wake);
 }
 
-/* Called after every run of the workload that renders the sound: whoever waits for the mix looks again at once. */
+/* Told whenever such a workload has run: the title's side may have somebody waiting for that. */
 void (*g_spurs_sound_ran)(void);
+/* The title may run the sound's module itself: 1 = it has, 0 = as always. */
+int (*g_spurs_sound_run)(void (*fn)(struct spu_context*), int image_id, const uint8_t* pm, uint32_t pm_size, uint64_t data, uint32_t wid, uint32_t ea, uint32_t spu_num);
 
 static DWORD WINAPI spurs_pm_worker(LPVOID p)
 {
-    int in_chain = 0;
+    int ahead = 0;
     struct SpursPmSlot* slot = (struct SpursPmSlot*)p;
     ps3_thread_name("spurs pm");
 #ifdef _WIN32
@@ -2261,15 +2284,15 @@ static DWORD WINAPI spurs_pm_worker(LPVOID p)
         t_spurs_scheduler_write = 0;   /* the module's own writes are requests */
         ReleaseSRWLockExclusive(&si->lock);
         const uint64_t ft0 = PS3_FT_ON() ? ps3_ft_now() : 0;
-        /* The worker that runs the sound goes before the frame's work; that one only. */
-        const int sound = slot->wid < SPURS_MAX_WID && s_wid_audio[slot->wid];
-        if (sound && !in_chain) { in_chain = 1; audio_chain_join(NULL); }
-        if (sound) AUDIO_TRACE(AT_RUN, slot->wid, slot->spu_num);
+        const int sound = spurs_makes_sound(slot->wid);
+        if (sound) spurs_run_ahead(&ahead);
+        if (!sound || !g_spurs_sound_run ||
+            !g_spurs_sound_run(slot->fn, slot->image_id, slot->pm, slot->pm_size, slot->data, slot->wid, slot->ea, slot->spu_num))
         spu_run_policy_module(slot->fn, slot->image_id, slot->pm, slot->pm_size,
                               slot->data, slot->wid, slot->ea, slot->spu_num);
         extern SPU_THREAD_LOCAL volatile unsigned g_spurs_pm_polls;
         unsigned polls = g_spurs_pm_polls;
-        if (sound) { AUDIO_TRACE(AT_RUN_END, polls, slot->spu_num); if (g_spurs_sound_ran) g_spurs_sound_ran(); }
+        if (sound && g_spurs_sound_ran) g_spurs_sound_ran();
         if (ft0) { const uint64_t ft1 = ps3_ft_now();
                    if (ft1 - ft0 >= ps3_ft_min_ns())
                        ps3_ft_span(PS3_FT_SPURS_PM, slot->spu_num, slot->wid, polls, ft0, ft1); }
@@ -2296,7 +2319,7 @@ static DWORD WINAPI spurs_kernel_thread(LPVOID p)
     ps3_thread_name("spurs kernel");
     t_spurs_scheduler_write = 1;   /* every write this thread makes is bookkeeping */
     int disabled = getenv("PS3_NO_SPURS_PM") != NULL;
-    unsigned kick_run = 0; int in_chain = 0;
+    unsigned kick_run = 0; int ahead = 0;
     AcquireSRWLockExclusive(&si->lock);
     while (!si->stopping) {
         /* A request line committed during the last pass: look again now. Such a
@@ -2316,7 +2339,7 @@ static DWORD WINAPI spurs_kernel_thread(LPVOID p)
         if (!kick_pass) kick_run = 0;
         if (si->stopping) break;
         if (disabled) continue;
-        if (s_sound_here && !in_chain) { in_chain = 1; audio_chain_join(NULL); }   /* its mixer waits for this thread */
+        if (!ahead && spurs_any_sound()) spurs_run_ahead(&ahead);
         u32 ea = si->ea;
         AcquireSRWLockExclusive(&s_workload_registry_lock);
         if (!kick_pass) si->pass_no++;

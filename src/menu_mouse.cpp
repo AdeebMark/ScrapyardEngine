@@ -37,17 +37,18 @@ extern "C" void (*g_rsx_window_mouse_hook)(unsigned msg, int x, int y, int w, in
 extern "C" volatile int g_rsx_window_pointer;
 extern "C" uint16_t (*g_cellPad_keyboard_extra)(uint16_t held);
 extern "C" void cellPad_note_mouse(void);
-extern "C" int tm_replay_mouse(unsigned msg, int x, int y, int w, int h);      /* replay.cpp: 1 = its own */
+extern "C" int tm_replay_mouse(unsigned msg, int x, int y, int w, int h, int wheel);      /* replay.cpp: 1 = its own */
 extern "C" void tm_world_setup(uint32_t page);        /* replay_world.cpp */
 extern "C" void tm_arena_setup(uint32_t page);        /* arena.cpp */
 extern "C" int cellPad_keyboard_active(void);
-extern "C" int (*cellPad_match_hook)(void);
-extern "C" int (*cellPad_lost_hook)(uint32_t port);
+extern "C" int (*cellPad_in_match)(void);
+extern "C" int (*cellPad_unplugged_hook)(uint32_t port);
 extern "C" volatile int tm_match_loaded;             /* hle_extra.cpp */
 static volatile int s_no_page;                       /* the match runs, no pause page is open */
 
 extern "C" PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 void func_005E0DF8(ppu_context* ctx);
+void tm_game_options_frame(ppu_context* ctx, const char* page);      /* game_options.cpp */
 void func_005CD270_lifted(ppu_context* ctx);
 void func_005B37E8_lifted(ppu_context* ctx);
 void func_005BD56C_lifted(ppu_context* ctx);
@@ -113,24 +114,24 @@ bool ends(const std::string& s, const char* t) { const size_t n = strlen(t); ret
 /* Rows of the title that are switched off (owner, 2026-12-27): DISPLAY OPTIONS has the television's brightness and borders, which do
  * nothing good here. The focus never rests on a row before this one, so no device can change them (tm_menu_mouse_rows).
  * Row 2 is one the title does not show; the radar's is 3. */
-int first_row(const char* page) { return !strcmp(page, "displayMenu") ? 3 : 0; }
+int first_row(const char* page) { return !strcmp(page, "displayMenu") ? 3 : !strcmp(page, "mpMenu") ? 1 /* ONLINE is not in the movie any more: key_prompts.cpp, one_row */ : 0; }
 
 void report(const char* s)
 {
     if (setting() == 2) fprintf(stderr, "[mouse] %s\n", s);
     std::unordered_map<std::string, Page> pages;
-    Page* p = nullptr; int least = 0;
+    Page* p = nullptr; int least = 0, most = 1000;
     while (*s) {
         const char* e = s + 1;
         while (*e && *e != '|' && *e != ';') e++;
         const std::string part(s + 1, e);
         if (*s == '|') {
             const size_t c = part.find(',');
-            p = &pages[part.substr(0, c)]; least = first_row(part.substr(0, c).c_str());
+            p = &pages[part.substr(0, c)]; least = first_row(part.substr(0, c).c_str()); most = part.substr(0, c) == "OptionsMenu" ? 2 : 1000;      /* main_menu.cpp */
             if (c != std::string::npos) p->focus = p->reported = atoi(part.c_str() + c + 1);
         } else if (p) {
             Item i;
-            if (sscanf(part.c_str(), "%d,%d,%d,%d,%d,%d", &i.index, &i.x0, &i.y0, &i.x1, &i.y1, &i.v) >= 5 && i.index >= least)
+            if (sscanf(part.c_str(), "%d,%d,%d,%d,%d,%d", &i.index, &i.x0, &i.y0, &i.x1, &i.y1, &i.v) >= 5 && i.index >= least && i.index < most)
                 p->items.push_back(i);
         }
         s = e;
@@ -220,6 +221,7 @@ uint16_t movie_legend(void)
         { "moviesMenu",        0,   0,   0,   0, 874,  944 },
         { "_1pModes",          0,   0,   0,   0, 874,  944 },
         { "carsel_MP",         0,   0,   0,   0, 842,  914 },
+        { "_pane_carsel",    394, 504,   0,   0, 734,  824 },
         { "carsel_story2",   572, 682,   0,   0, 798,  870 },
         { "StoryMainMenu",   482, 592, 630, 766, 936, 1010 },   /* select, objective */
         { "mpMenu",          504, 612,   0,   0, 872,  944 },
@@ -257,10 +259,10 @@ uint16_t click_on(const Item& i)
         slide();
         return 0;
     }
-    if (i.index < 3 && (!s_active.compare(0, 6, "carsel") || !s_active.compare(0, 6, "carSel") || !s_active.compare(0, 3, "cs_"))) {
+    if (i.index < 3 && (!s_active.compare(0, 6, "carsel") || !s_active.compare(0, 6, "carSel") || !s_active.compare(0, 3, "cs_") || !s_active.compare(0, 12, "_pane_carsel"))) {      /* the last: a room's, LAN and online */
         /* vehicle select: vehicle, sidearm and faction have an arrow at each end */
-        const int w = i.x1 - i.x0;
-        return s_mx < i.x0 + w / 4 ? LEFT : s_mx >= i.x1 - w / 4 ? RIGHT : CROSS;
+        const int w = i.x1 - i.x0, end = i.index ? w * 3 / 10 : w / 4;      /* the lower two: their boxes are wider than what is drawn */
+        return s_mx < i.x0 + end ? LEFT : s_mx >= i.x1 - end ? RIGHT : CROSS;
     }
     if (s_active == "controller_menu" || (s_active == "customizeMenu" && i.index == 0))
         return s_mx < i.x0 + (i.x1 - i.x0) / 4 ? LEFT : RIGHT;   /* an arrow at each end; between them: next */
@@ -379,7 +381,7 @@ uint16_t poll(uint16_t held)
 
 void mouse(unsigned msg, int x, int y, int w, int h, int wheel)
 {
-    if (w <= 0 || h <= 0 || tm_replay_mouse(msg, x, y, w, h)) return;
+    if (w <= 0 || h <= 0 || tm_replay_mouse(msg, x, y, w, h, wheel)) return;
     /* A click, the wheel or a real move hands the game to the keyboard side
      * (a controller takes it back with any button). The first report only says
      * where the pointer already is, and a resting mouse may tremble. */
@@ -625,6 +627,7 @@ static void which_mode(const char* movie)
 
 /* MenuMgr::update(this): 4 stacks of 10 menus from +0x14, their depths at +0x2A10;
  * a menu's page name is at +0x5D. */
+extern "C" int tm_roam_on(void);
 extern "C" void tm_menu_mouse_manager(uint32_t mgr)   /* after each update (hle_extra.cpp) */
 {
     if (!mgr) return;
@@ -635,7 +638,7 @@ extern "C" void tm_menu_mouse_manager(uint32_t mgr)   /* after each update (hle_
     char movie[33] = {};
     memcpy(movie, vm_base + menu + 0x5D, 32);
     which_mode(movie);
-    if (!strcmp(movie, "GameSetup_1P")) tm_world_setup(menu); else tm_arena_setup(!strcmp(movie, "_1pModes") || !strcmp(movie, "MainMenu") ? ~0u : 0);
+    if (!strcmp(movie, "GameSetup_1P")) { if (!tm_roam_on()) tm_world_setup(menu); } else tm_arena_setup(!strcmp(movie, "_1pModes") || !strcmp(movie, "MainMenu") ? ~0u : 0);
     if (!setting()) return;
     std::lock_guard<std::mutex> g(s_lock);
     const std::string widgets = in_game(menu), name = movie[0] ? movie : widgets;
@@ -676,9 +679,13 @@ static void set_index(ppu_context* ctx, uint32_t sel, int index)
 
 /* After each update of the menus (hle_extra.cpp): off a row that is switched off (first_row). Here and not in updateFocus: the page compares
  * its row with that of its last update, and only then shows the new one's text. */
+void tm_roam_frame(ppu_context* ctx, uint32_t menu, const char* page);      /* free_roam.cpp */
+void tm_match_cars_frame(uint32_t menu, const char* page);      /* match_cars.cpp */
 extern "C" void tm_menu_mouse_rows(ppu_context* ctx, uint32_t mgr)
 {
     const uint32_t depth = mgr ? rd32(mgr + 0x2A10) : 0, menu = depth >= 1 && depth <= 10 ? rd32(mgr + 0x10 + depth * 4) : 0;
+    char page[33] = {}; if (menu) memcpy(page, vm_base + menu + 0x5D, 32);
+    tm_game_options_frame(ctx, page); tm_roam_frame(ctx, menu, page); tm_match_cars_frame(menu, page);
     if (!menu || rd32(menu) != 0x00CEFEA8u) return;      /* DISPLAY OPTIONS */
     const uint32_t sel = rd32(menu + 0xFC); const int first = first_row("displayMenu");
     if (sel >= 0x10000 && sel < 0x50000000u && vm_base[menu + 0x178] && (int8_t)vm_base[sel + 0x30] < first) set_index(ctx, sel, first);
@@ -756,9 +763,9 @@ extern "C" void tm_menu_mouse_init(void)
     if (!setting()) return;
     g_rsx_window_mouse_hook = mouse;
     g_cellPad_keyboard_extra = poll;
-    cellPad_match_hook = [] { return (int)tm_match_loaded; };
+    cellPad_in_match = [] { return (int)tm_match_loaded; };
     /* The controller somebody plays with is gone: START, which opens the pause page (and would close an open one). */
-    cellPad_lost_hook = [](uint32_t port) {
+    cellPad_unplugged_hook = [](uint32_t port) {
         const int pause = tm_match_loaded && s_no_page;
         fprintf(stderr, "[pad] the controller of player %u is gone%s\n", port + 1, pause ? ": pause" : "");
         return pause; };

@@ -28,7 +28,7 @@
 #include "sceNpTrophy.h"
 extern "C" {
 void rsx_live_draw_output_size(uint32_t* w, uint32_t* h); int rsx_live_draw_award_show(const void* rgba, uint32_t w, uint32_t h, float secs); int rsx_live_draw_award_on(void);
-int tm_cheats_on(void); int tm_network_match(void); int tm_arena_rules(void);
+int tm_cheats_on(void); int tm_roam_on(void); int tm_network_match(void); int tm_arena_rules(void);
 }
 #pragma comment(lib, "winmm.lib")
 
@@ -80,7 +80,7 @@ void show()      /* one after the other */
 const SceNpTrophySet* set(const char* id) { return !s_set.list.empty() && !s_set.id.compare(0, strlen(id), id) ? &s_give : nullptr; }
 int allow(const char*, s32 id)
 {
-    if (getenv("TM_TEST_TROPHY")) return 1; if (world_playing()) return 0;      /* a match that was played before */
+    if (getenv("TM_TEST_TROPHY")) return 1; if (world_playing() || tm_roam_on()) return 0;      /* a match that was played before; free roam */
     const int why = tm_mods_numbers() ? -2 : tm_network_match() ? 0 : tm_cheats_on() ? -1 : tm_arena_rules() ? -3 : 0; if (!why) return 1;
     fprintf(stderr, "[trophies] %d not awarded: %s\n", (int)id, why == -1 ? "cheats" : why == -2 ? "numbers of a mod" : "rules of a design");
     static bool told[4]; if (!told[-why]) { told[-why] = true; std::lock_guard<std::mutex> l(s_lock); s_new.push_back(why); } return 0;

@@ -187,13 +187,6 @@ void psnr_msg_free(psnr_msg* m)
 }
 
 static int s_connect_error;
-static char s_version[32];
-
-void psnr_set_version(const char* version)
-{
-    snprintf(s_version, sizeof(s_version), "%s", version ? version : "");
-}
-const char* psnr_client_version(void) { return s_version; }
 
 psnr_client* psnr_connect(const char* host, uint16_t port,
                           const char* comm_id, const char* online_id, uint16_t p2p_port,
@@ -247,16 +240,14 @@ psnr_client* psnr_connect(const char* host, uint16_t port,
         if (getsockname(s, (struct sockaddr*)&a, &n) == 0) memcpy(c->local_ip, &a.sin_addr, 4);
     }
 
-    /* HELLO: comm_id [12] | online_id [16] | p2p_port u16, then (if set) the version: length u16, text */
-    uint8_t hello[32 + sizeof(s_version)] = {0};
-    uint32_t hello_len = 30, vl = (uint32_t)strlen(s_version);
+    /* HELLO: comm_id [12] | online_id [16] | p2p_port u16 */
+    uint8_t hello[30] = {0};
     strncpy((char*)hello, comm_id, 12);
     strncpy((char*)hello + 12, online_id, 16);
     psnr_put16(hello + 28, p2p_port);
-    if (vl) { psnr_put16(hello + 30, (uint16_t)vl); memcpy(hello + 32, s_version, vl); hello_len = 32 + vl; }
     psnr_msg ack;
     s_connect_error = 0;
-    if (psnr_call(c, PSNR_HELLO, hello, hello_len, &ack, 5000) != 1) {
+    if (psnr_call(c, PSNR_HELLO, hello, sizeof(hello), &ack, 5000) != 1) {
         psnr_close(c);
         return NULL;
     }

@@ -30,7 +30,7 @@ void func_005C80A4(ppu_context* ctx);      /* (part of a page, n): the n-th text
 void func_0034F060(ppu_context* ctx);      /* (table, id): the words of a text (0x0034F170 here; named after the US build) */
 extern "C" const char* (*g_ppu_fs_override_hook)(const char* guest_path);     /* ppu_fs.cpp */
 
-extern "C" const char* tm_arena_challenge(void); extern "C" int tm_cheats_on(void);
+extern "C" const char* tm_arena_challenge(void); extern "C" int tm_cheats_on(void); extern "C" int tm_roam_on(void);      /* free_roam.cpp */
 extern "C" void tm_replay_moved(void); extern "C" void tm_replay_results(void); extern "C" void tm_replay_story_page(void);      /* replay.cpp */ extern "C" void tm_world_results(void); extern "C" void tm_world_rows(void);      /* replay_world.cpp */
 
 static bool off() { static const bool v = [] { const char* e = getenv("TM_RECORDS"); return e && *e == '0'; }(); return v; }
@@ -96,7 +96,7 @@ static bool same(uint32_t a, uint32_t b) { if (a < 0x10000u || b < 0x10000u) ret
 void func_004674C8(ppu_context* ctx)      /* (page, page before): the results of a challenge or split screen match */
 {
     const uint32_t page = (uint32_t)ctx->gpr[3]; tm_world_rows(); func_004674C8_lifted(ctx); tm_world_results(); tm_replay_results();
-    if (s_kept || !page || tm_network_match() || vm_read32(0x0120AC74u) > 1u) return;      /* one person at this PC, no network */
+    if (s_kept || tm_roam_on() || !page || tm_network_match() || vm_read32(0x0120AC74u) > 1u) return;      /* one person at this PC, no network */
     const uint32_t part = vm_read32(page + 0xE8u), line = part ? ask(ctx, func_005C80A4, part, 0) : 0, words = line ? vm_read32(line + 0x24u) : 0; const char* result = nullptr;
     for (const auto& r : { std::pair<uint32_t, const char*>{ 0x2C0u, "won" }, { 700u, "lost" }, { 0x2BAu, "tie" } }) if (!result && same(words, ask(ctx, func_0034F060, 0x00CE3DA8u, r.first))) result = r.second;
     const uint32_t level = vm_read32(0x00F2EB44u), game = vm_read32(0x0120ABC4u); uint32_t who = 0;

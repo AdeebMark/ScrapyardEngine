@@ -14,6 +14,7 @@
 #include <wrl.h>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -21,11 +22,12 @@
 #include "WebView2.h"
 #include "backend.h"
 #include "version.h"
+#include "own_bar.h"
 using namespace Microsoft::WRL;
 namespace fs = std::filesystem;
 
 static const wchar_t TITLE[] = L"Scrapyard Engine", CLASS[] = L"ScrapyardEngineLauncher", HOST[] = L"https://launcher.scrapyard.invalid/";
-enum { WM_ANSWER = WM_APP + 1, WM_SHOWUP, WM_AGAIN };
+enum { WM_ANSWER = WM_APP + 1, WM_SHOWUP, WM_AGAIN, WM_PICTURE };
 static HWND s_wnd; static ComPtr<ICoreWebView2Environment> s_env; static ComPtr<ICoreWebView2Controller> s_ctl; static ComPtr<ICoreWebView2> s_web;
 static std::wstring s_dev; static bool s_game_on;
 
@@ -36,6 +38,7 @@ static bool page_file(std::wstring name, std::vector<char>& out)
 {
     if (name.empty()) name = L"index.html";
     if (name.find(L"..") != std::wstring::npos || name.find_first_of(L"\\/:") != std::wstring::npos) return false;
+    if (name == L"lang.js") { const std::string l = backend::language(); if (l == "en") { out.clear(); return true; } name = L"lang_" + wide(l) + L".js"; }      /* the words of the language wanted; English is in text.js */
     if (!s_dev.empty()) { std::ifstream f(fs::path(s_dev) / name, std::ios::binary); if (!f) return false; out.assign(std::istreambuf_iterator<char>(f), {}); return true; }
     HRSRC r = FindResourceW(nullptr, name.c_str(), RT_RCDATA); if (!r) return false;
     const char* p = (const char*)LockResource(LoadResource(nullptr, r)); out.assign(p, p + SizeofResource(nullptr, r)); return true;
@@ -45,15 +48,27 @@ static const wchar_t* type_of(const std::wstring& n)
     auto is = [&](const wchar_t* e) { const size_t k = wcslen(e); return n.size() >= k && !n.compare(n.size() - k, k, e); };
     return is(L".css") ? L"text/css" : is(L".js") ? L"text/javascript" : is(L".webp") ? L"image/webp" : is(L".jpg") ? L"image/jpeg" : is(L".png") ? L"image/png" : is(L".woff2") ? L"font/woff2" : L"text/html; charset=utf-8";
 }
+struct Asked { ComPtr<ICoreWebView2WebResourceRequestedEventArgs> args; ComPtr<ICoreWebView2Deferral> later; std::wstring name; std::vector<char> data; bool ok = false; };
+static void hand_out(ICoreWebView2WebResourceRequestedEventArgs* a, const std::wstring& n, const std::vector<char>& d, bool ok)
+{
+    ComPtr<IStream> s; s.Attach(SHCreateMemStream((const BYTE*)d.data(), (UINT)d.size())); ComPtr<ICoreWebView2WebResourceResponse> r;
+    s_env->CreateWebResourceResponse(ok ? s.Get() : nullptr, ok ? 200 : 404, ok ? L"OK" : L"Not found", (std::wstring(L"Content-Type: ") + type_of(n) + L"\r\nCache-Control: no-store").c_str(), &r); a->put_Response(r.Get());
+}
 static HRESULT on_request(ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* a)
 {
     ComPtr<ICoreWebView2WebResourceRequest> q; a->get_Request(&q); LPWSTR u = nullptr; q->get_Uri(&u); std::wstring url = u ? u : L""; CoTaskMemFree(u);
     std::vector<char> d; std::wstring n; bool ok = false;
-    if (!url.compare(0, wcslen(HOST), HOST)) { n = url.substr(wcslen(HOST)); n = n.substr(0, n.find_first_of(L"?#")); ok = !n.compare(0, 5, L"plan/") ? backend::plan_file(n.substr(5), d) : !n.compare(0, 7, L"trophy/") ? backend::trophy_file(n.substr(7), d) : page_file(n, d); }
-    ComPtr<IStream> s; s.Attach(SHCreateMemStream((const BYTE*)d.data(), (UINT)d.size())); ComPtr<ICoreWebView2WebResourceResponse> r;
-    s_env->CreateWebResourceResponse(ok ? s.Get() : nullptr, ok ? 200 : 404, ok ? L"OK" : L"Not found", (std::wstring(L"Content-Type: ") + type_of(n) + L"\r\nCache-Control: no-store").c_str(), &r);
-    return a->put_Response(r.Get());
+    if (!url.compare(0, wcslen(HOST), HOST)) { n = url.substr(wcslen(HOST)); n = n.substr(0, n.find_first_of(L"?#"));
+        if (!n.compare(0, 5, L"plan/")) {      /* it may have to be drawn first: beside the window, which goes on */
+            Asked* w = new Asked; w->args = a; w->name = n; if (SUCCEEDED(a->GetDeferral(&w->later))) { std::thread([w] { w->ok = backend::plan_file(w->name.substr(5), w->data); if (!PostMessageW(s_wnd, WM_PICTURE, 0, (LPARAM)w)) {} }).detach(); return S_OK; }
+            delete w; ok = backend::plan_file(n.substr(5), d); }
+        else ok = !n.compare(0, 7, L"trophy/") ? backend::trophy_file(n.substr(7), d) : page_file(n, d); }
+    hand_out(a, n, d, ok); return S_OK;
 }
+
+/* Windows' own dialogs, in the language of the pages: they hand over the words (text.js, SAID.dialogs), in pairs */
+static std::mutex s_words_lock; static std::map<std::wstring, std::wstring> s_words;
+static std::wstring in_words(const wchar_t* t) { std::lock_guard l(s_words_lock); const auto i = s_words.find(t); return i == s_words.end() ? t : i->second; }
 
 /* ---- what the pages ask for --------------------------------------------------------------------------------------------- */
 static std::vector<std::string> split(const std::string& s)
@@ -63,8 +78,8 @@ static std::vector<std::string> split(const std::string& s)
 static fs::path pick(bool folder, const wchar_t* title, const wchar_t* kind = L"Disc image (*.iso)", const wchar_t* ends = L"*.iso")   /* empty: cancelled */
 {
     ComPtr<IFileOpenDialog> d; if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) throw Error("Windows could not open the file dialog.");
-    DWORD o = 0; d->GetOptions(&o); d->SetOptions(o | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST)); d->SetTitle(title);
-    const COMDLG_FILTERSPEC iso[] = { { kind, ends } }; if (!folder) d->SetFileTypes(1, iso);
+    DWORD o = 0; d->GetOptions(&o); d->SetOptions(o | FOS_FORCEFILESYSTEM | (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST)); d->SetTitle(in_words(title).c_str());
+    const std::wstring k = in_words(kind); const COMDLG_FILTERSPEC iso[] = { { k.c_str(), ends } }; if (!folder) d->SetFileTypes(1, iso);
     ComPtr<IShellItem> i; LPWSTR p = nullptr;
     if (FAILED(d->Show(s_wnd)) || FAILED(d->GetResult(&i)) || FAILED(i->GetDisplayName(SIGDN_FILESYSPATH, &p))) return {};
     fs::path r = p; CoTaskMemFree(p); return r;
@@ -72,7 +87,7 @@ static fs::path pick(bool folder, const wchar_t* title, const wchar_t* kind = L"
 static fs::path pick_new(const wchar_t* title, const std::wstring& name, const wchar_t* kind, const wchar_t* ends)     /* where to write a file */
 {
     ComPtr<IFileSaveDialog> d; if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) throw Error("Windows could not open the file dialog.");
-    DWORD o = 0; d->GetOptions(&o); d->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT); d->SetTitle(title); const COMDLG_FILTERSPEC t[] = { { kind, ends } }; d->SetFileTypes(1, t); d->SetDefaultExtension(ends + 2); d->SetFileName(name.c_str());
+    DWORD o = 0; d->GetOptions(&o); d->SetOptions(o | FOS_FORCEFILESYSTEM | FOS_OVERWRITEPROMPT); d->SetTitle(in_words(title).c_str()); const std::wstring k = in_words(kind); const COMDLG_FILTERSPEC t[] = { { k.c_str(), ends } }; d->SetFileTypes(1, t); d->SetDefaultExtension(ends + 2); d->SetFileName(name.c_str());
     ComPtr<IShellItem> i; LPWSTR p = nullptr; if (FAILED(d->Show(s_wnd)) || FAILED(d->GetResult(&i)) || FAILED(i->GetDisplayName(SIGDN_FILESYSPATH, &p))) return {};
     fs::path r = p; CoTaskMemFree(p); return r;
 }
@@ -95,6 +110,7 @@ static std::string run(const std::vector<std::string>& a)
     const std::string& c = a[1]; auto arg = [&](size_t i) { return a.size() > i + 2 ? a[i + 2] : std::string(); }; auto number = [&](size_t i) { return atoi(arg(i).c_str()); };
     auto given = [&](size_t i) { return !s_dev.empty() && a.size() > i + 2; };     /* tests name the file instead of clicking through the dialog */
     if (c == "state") return backend::state();
+    if (c == "words") { std::lock_guard l(s_words_lock); s_words.clear(); for (size_t i = 2; i + 1 < a.size(); i += 2) s_words[wide(a[i])] = wide(a[i + 1]); return "true"; }
     if (c == "set") return backend::set(arg(0), arg(1));
     if (c == "play") return backend::play();
     if (c == "saves") return backend::saves();
@@ -191,13 +207,13 @@ static HRESULT on_message(ICoreWebView2*, ICoreWebView2WebMessageReceivedEventAr
 }
 
 /* ---- the web view ------------------------------------------------------------------------------------------------------------ */
-static void fit() { if (s_ctl) { RECT r; GetClientRect(s_wnd, &r); s_ctl->put_Bounds(r); } }
+static void fit() { if (s_ctl) s_ctl->put_Bounds(own_bar::page(s_wnd)); if (own_bar::on) InvalidateRect(s_wnd, nullptr, FALSE); }
 static void no_window(const wchar_t* why);
 static HRESULT on_view(HRESULT hr, ICoreWebView2Controller* c)
 {
     if (FAILED(hr) || !c) { no_window(L"The window's web view did not start."); PostQuitMessage(1); return S_OK; }
     s_ctl = c; s_ctl->get_CoreWebView2(&s_web);
-    ComPtr<ICoreWebView2Controller2> c2; if (SUCCEEDED(s_ctl.As(&c2))) c2->put_DefaultBackgroundColor({ 255, 13, 15, 17 });
+    ComPtr<ICoreWebView2Controller2> c2; if (SUCCEEDED(s_ctl.As(&c2))) c2->put_DefaultBackgroundColor({ 255, 233, 229, 223 });
     ComPtr<ICoreWebView2Settings> s; s_web->get_Settings(&s); const BOOL dev = !s_dev.empty();
     s->put_AreDevToolsEnabled(dev); s->put_AreDefaultContextMenusEnabled(dev); s->put_IsStatusBarEnabled(FALSE); s->put_IsZoomControlEnabled(FALSE); s->put_AreDefaultScriptDialogsEnabled(FALSE); s->put_AreHostObjectsAllowed(FALSE);
     ComPtr<ICoreWebView2Settings3> s3; if (SUCCEEDED(s.As(&s3))) s3->put_AreBrowserAcceleratorKeysEnabled(dev);
@@ -232,6 +248,7 @@ static void watch_game()
 }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
+    if (LRESULT r; own_bar::message(h, m, w, l, TITLE, r)) return r;
     switch (m) {
     case WM_SIZE: if (s_ctl) s_ctl->put_IsVisible(w != SIZE_MINIMIZED); if (w != SIZE_MINIMIZED) fit(); return 0;
     case WM_MOVE: if (s_ctl) s_ctl->NotifyParentWindowPositionChanged(); return 0;
@@ -244,14 +261,16 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (static int turn; ++turn % 20 == 0) std::thread([] { try { backend::online_results(); } catch (const std::exception&) {} }).detach();
         watch_game(); if (backend::report_waiting()) { if (IsIconic(s_wnd)) ShowWindow(s_wnd, SW_RESTORE); send("{\"event\":\"report\"}"); } if (backend::bench_news()) send("{\"event\":\"bench\"}"); if (backend::job_news()) send("{\"event\":\"job\",\"job\":" + backend::job() + "}"); return 0;
     case WM_ANSWER: { std::string* s = (std::string*)l; send(*s); delete s; return 0; }
+    case WM_PICTURE: { Asked* p = (Asked*)l; if (s_env) { hand_out(p->args.Get(), p->name, p->data, p->ok); p->later->Complete(); } delete p; return 0; }
     case WM_SHOWUP: if (IsIconic(h)) ShowWindow(h, SW_RESTORE); SetForegroundWindow(h); return 0;
     case WM_AGAIN: {       /* the new launcher waits for this one to end */
         wchar_t p[MAX_PATH * 4]; GetModuleFileNameW(nullptr, p, MAX_PATH * 4); fs::path exe = backend::root() / L"build" / L"ScrapyardEngine.exe"; if (!fs::exists(exe)) exe = p;
         std::wstring cmd = L"\"" + exe.wstring() + L"\" /after " + std::to_wstring(GetCurrentProcessId()); STARTUPINFOW si = { sizeof si }; PROCESS_INFORMATION pi;
-        if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); DestroyWindow(h); } else say(L"The update is in place. Please start the launcher again.");
+        if (CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) { AllowSetForegroundWindow(pi.dwProcessId); CloseHandle(pi.hThread); CloseHandle(pi.hProcess); DestroyWindow(h); } else say(in_words(L"The update is in place. Please start the launcher again.").c_str());
         return 0; }
-    case WM_ERASEBKGND: { RECT r; GetClientRect(h, &r); HBRUSH b = CreateSolidBrush(RGB(13, 15, 17)); FillRect((HDC)w, &r, b); DeleteObject(b); return 1; }
-    case WM_CLOSE: if (backend::working() && MessageBoxW(h, L"The work that is running will be stopped. It goes on from there the next time.\n\nClose the launcher?", TITLE, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0; break;
+    case WM_DISPLAYCHANGE: send("{\"event\":\"screens\"}"); break;      /* one was plugged in or taken away */
+    case WM_ERASEBKGND: { RECT r; GetClientRect(h, &r); HBRUSH b = CreateSolidBrush(RGB(233, 229, 223)); FillRect((HDC)w, &r, b); DeleteObject(b); return 1; }
+    case WM_CLOSE: if (backend::working() && MessageBoxW(h, in_words(L"The work that is running will be stopped. It goes on from there the next time.\n\nClose the launcher?").c_str(), TITLE, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return 0; break;
     case WM_DESTROY: if (s_ctl) s_ctl->Close(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -289,7 +308,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR line, int)
     POINT at = {}; GetCursorPos(&at); HMONITOR mon = MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY); MONITORINFO mi = { sizeof mi }; GetMonitorInfoW(mon, &mi);
     s_wnd = CreateWindowExW(0, CLASS, TITLE, WS_OVERLAPPEDWINDOW, mi.rcWork.left, mi.rcWork.top, 100, 100, nullptr, nullptr, inst, nullptr);
     { const int dpi = (int)GetDpiForWindow(s_wnd), sw = mi.rcWork.right - mi.rcWork.left, sh = mi.rcWork.bottom - mi.rcWork.top;
-      RECT r = { 0, 0, MulDiv(1280, dpi, 96), MulDiv(720, dpi, 96) }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, (UINT)dpi);
+      RECT r = { 0, 0, MulDiv(1280, dpi, 96), MulDiv(720, dpi, 96) }; AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, (UINT)dpi); if (own_bar::on) { const SIZE z = own_bar::size_for(s_wnd, 1280, 720); r = { 0, 0, z.cx, z.cy }; }
       const int w = std::min<int>(r.right - r.left, sw), h = std::min<int>(r.bottom - r.top, sh);
       SetWindowPos(s_wnd, nullptr, mi.rcWork.left + (sw - w) / 2, mi.rcWork.top + (sh - h) / 2, w, h, SWP_NOZORDER); }
     BOOL dark = TRUE; DwmSetWindowAttribute(s_wnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);

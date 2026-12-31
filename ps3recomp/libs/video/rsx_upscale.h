@@ -1,89 +1,51 @@
-/* rsx_upscale.h: temporal upscaling for Twisted Metal: what the libraries need from the renderer, and the tests that say whether it is right.
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
+/* DLSS, FSR and XeSS for the live renderer: what it has to tell and to ask while it draws.
  *
- *   jitter   the whole scene (not the shadow maps, not the HUD) is drawn a part of a pixel aside, another one each frame, with finer textures
- *   motion   where every pixel was in the last frame: depth + the number in the stencil + the title's own cameras and objects of the SAME frame
- *            (rsx_upscale_motion.h), with numbers of our own for wheels, shots and debris
- *   cover    how much of a pixel is smoke or fire, which has neither depth nor motion
- *
- * Off: one test of g_ups_on for each draw, no picture, no pipeline. The libraries: rsx_upscale_lib.h (NVIDIA DLSS, AMD FSR, Intel XeSS). UPS_TEST
- * is the way through without one: the picture is put back in its place (or the mean of all frames of a standing view is shown).
- *
- * RESOLUTION (LD_SCALE) stays the size of the finished picture. With a smaller quality step the scene alone is drawn smaller (ups_scene_q).
- * From Calypso (github.com/TheEvilMF/Calypso, MIT, (c) 2026 Calypso contributors), adapted for Scrapyard Engine. */
+ * With one of them the scene is drawn a part of a pixel aside, each time another one. When it is complete the library gets it with its
+ * depth and with how far every pixel has moved (rsx_moves.h), and makes the finished picture from it and the ones before.
+ * LD_UPSCALER=dlss|fsr|xess chooses it for the whole run; it is opened beside the game, until then the picture is the usual one. */
 #ifndef RSX_UPSCALE_H
 #define RSX_UPSCALE_H
 #include <stdint.h>
+#ifdef __d3d12_h__
+#include "rsx_dispatch.h"
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-enum { UPS_OFF, UPS_DLSS, UPS_FSR, UPS_XESS, UPS_TEST };
-enum { UPS_NATIVE, UPS_QUALITY, UPS_BALANCED, UPS_PERFORMANCE };
-
-/* Any thread; taken up at the next frame border. LD_UPSCALER=<off|dlss|fsr|xess|test> at the start. */
-void rsx_upscale_set(int kind, int quality);
-void rsx_upscale_get(int* kind, int* quality);
-/* 1 can, 2 starting, 0 cannot: *why = the reason, for the menu's row: one sentence. */
-int  rsx_upscale_state(int kind, int quality, const char** why);
-/* The size of the scene in quarters of the title's 1280x704, for a finished picture of q quarters; 0: there is no such step at this size. */
-int  rsx_upscale_step(int quality, int q);
-/* For the performance display: what runs, and how many ms of the card. "" when nothing does. */
-void rsx_upscale_now(char* text, int n, float* ms);
-/* cellGcmSys.c: the title's wait before the last part of a frame; its argument is the frame's number less one. */
-void rsx_upscale_frame_number(uint32_t argument);
-uint32_t rsx_upscale_frame(void);                           /* the number of that frame */
-/* The title's triangle sorter (tm_edge_cull.c): the size of the scene in quarters (0: as at the start) and how many places a pixel is
- * sampled at (0: its centre). */
-extern volatile int g_ups_edge_q, g_ups_edge_phases;
+void ups_frame_number(uint32_t waited_for);      /* the title has numbered the picture it is about to finish (cellGcmSys.c) */
 
 #ifdef __d3d12_h__
-/* ---- for rsx_live_draw.c only ---- */
-#include "rsx_dispatch.h"
 typedef struct {
-    ID3D12Device* dev; const uint8_t* mem;                  /* the title's memory */
-    void (*unbind)(void);                                   /* our pass bound its own things: the next draw sets all of its own again */
-    void (*mark)(uint32_t tag);                             /* the card's clock (LD_GPU_PASSES) */
-    void (*retire)(ID3D12Resource* r);                      /* released when no frame in flight uses it */
-    void (*drain)(void);                                    /* before a view in use is written again */
-    ID3D12CommandQueue* queue;
-    void (*call)(void (*f)(ID3D12GraphicsCommandList* l, const void* data), const void* data, uint32_t bytes);      /* f with the REAL command list and a copy of data, in its turn */
-    ID3D12PipelineState* (*cover)(void);                    /* makes the pass that lays the particles over the scene and gives out their cover; our own thread */
-} ups_host_t;
+    ID3D12Device* dev; ID3D12CommandQueue* queue; const uint8_t* memory;      /* the title's */
+    void (*retire)(ID3D12Resource*);             /* let go of when no picture on its way uses it */
+    void (*say)(const char* text, unsigned ms);  /* on the screen */
+} ups_host;
+/* Sizes in pixels of the scene and of the finished picture. */
+typedef struct { uint32_t w, h, out_w, out_h; } ups_sizes;
 
-extern int g_ups_on;                                        /* 0: nothing below is called, but ups_present */
-extern int g_ups_bias;                                      /* of the draw in hand: which mip bias its samplers take (0: none) */
-extern int g_ups_sun;                                       /* the draw in hand overwrites the stencil: ups_numbers first */
-float ups_bias(int index);
-void ups_frame_over(void);                                  /* the title's frame is complete (its flip) */
-void ups_present(const ups_host_t* h, uint32_t frame, uint32_t q, int ready);       /* the frame border. q: of the finished picture, quarters of the title's (above bit 8 what a wide picture has more across: LD_SA in rsx_live_draw.c), 0: there is no place for a library now; ready: the finishing chain is there (until then a library is only opened) */
-void ups_scene_size(uint32_t quarters);                    /* the renderer's scene, before ups_present */
-uint32_t ups_scene_q(void);                                 /* the size of the next frame's scene in quarters, 0: the same as the picture's */
-extern int g_ups_scene;                                     /* the scene is being drawn: from its first draw with a depth test to ups_picture */
-void ups_live(const char* text);                            /* the test keys of the live-settings file */
-void ups_draw_begins(const rsx_dispatch* r);
-void ups_jitter(float xf[8], float w, float h);             /* w, h: of the target, in the title's pixels */
-void ups_offset(float* x, float* y);                        /* the jitter of this frame's scene, in the title's pixels */
-void ups_shift(float* x, float* y);                         /* the same, in pixels of the scene: how far to the right and down */
-/* The stencil value of the draw in hand. reads: the constants its vertex program reads (512 bits), NULL if that is not known. */
-uint32_t ups_number(const rsx_dispatch* r, uint32_t ref, uint64_t program, const uint64_t* reads);
-void ups_numbers(ID3D12GraphicsCommandList* l, ID3D12Resource* depth);                 /* keeps the numbers of the stencil; depth in DEPTH_WRITE */
-void ups_blur_matrices(uint8_t* table, const uint8_t* titles);                         /* the title's motion blur (a matrix by number; titles: its own table, big-endian): a number of ours blurs like the object it was taken from */
-ID3D12PipelineState* ups_cover(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE* second);      /* the pass that also gives out the cover, and where to; NULL: the usual one */
-void ups_cover_done(ID3D12GraphicsCommandList* l);
-/* Before ups_picture, for this frame: what the renderer has drawn into the scene by itself. f puts the motion of it (RG16F: where it was less where it is, in pixels of the scene, no jitter) and
- * its cover (R8, 1: nothing of the last pictures counts here; blend MAX) over what is there; both are render targets then, and the depth can be read by a pixel shader. */
-void ups_more(void (*f)(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE motion, D3D12_CPU_DESCRIPTOR_HANDLE cover));
-void ups_opaque(ID3D12GraphicsCommandList* l, ID3D12Resource* scene);                  /* the scene before motion blur and particles, for the tests; readable by a pixel shader */
-void ups_exposure(float e);                                 /* the title's, before ups_picture: what brings the light to the range of the screen */
-int  ups_shown(void);                                       /* the same, for the picture in hand */
-int  ups_smooth(void);                                      /* a library has made the picture that is being presented: no FXAA over it */
-/* The scene is complete: motion, library, tests. light: linear light with the particles in it, before exposure, glow and tone curve; depth: the depth
- * buffer with its stencil; both readable by a pixel shader. Returns the picture to go on with, NULL: the one that went in. */
-ID3D12Resource* ups_picture(ID3D12GraphicsCommandList* l, ID3D12Resource* light, ID3D12Resource* depth);
-void ups_picture_done(ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE rtv, uint32_t w, uint32_t h);        /* behind the tone curve: the test views */
-void ups_scene_over(void);                                  /* the copy-back is through, with a picture of ours or without */
+int   ups_possible(ID3D12Device* dev, const char* name);      /* in this build, its file is there, and the card may do */
+void  ups_switch(void);                          /* off and on again, any thread */
+/* Between two pictures. drawn: scenes come already (else the library is only opened); sizes->w = 0: no place for it now. */
+void  ups_between(const ups_host* host, const ups_sizes* sizes, int drawn);
+
+extern int g_ups_on;                             /* 0: none of the rest needs to be called */
+extern int g_ups_fine;                           /* the draw at hand takes finer pictures, by ups_finer() levels */
+extern int g_ups_sun;                            /* the draw at hand writes over the numbers in the stencil: ups_numbers before it */
+float ups_finer(void);
+void  ups_draw_begins(const rsx_dispatch* r);
+void  ups_shift(float transform[8], float w, float h);        /* w, h: of its target, in the title's pixels */
+void  ups_offset(float* x, float* y);            /* this scene's, in the title's pixels */
+/* What to write into the stencil. reads: the constants the vertex program uses, a bit each; NULL: not known. */
+uint32_t ups_number(const rsx_dispatch* r, uint32_t stencil, uint64_t program, const uint64_t* reads);
+void  ups_numbers(ID3D12GraphicsCommandList* l, ID3D12Resource* depth);      /* depth: DEPTH_WRITE before and after. All that is bound for drawing is gone behind it */
+void  ups_blur_matrices(uint8_t* table);         /* the title's motion blur has a matrix for each number: ours blur like the object they belong to */
+/* light, linear and with nothing over it, becomes to. light and depth: NON_PIXEL_SHADER_RESOURCE, to: UNORDERED_ACCESS. 0: nothing was done, to is as it was. */
+int   ups_run(ID3D12GraphicsCommandList* l, ID3D12Resource* light, ID3D12Resource* depth, ID3D12Resource* to, float exposure);
+int   ups_shown(void);                           /* that was so for the picture at hand */
+void  ups_scene_over(void);
+void  ups_frame_over(void);
 #endif
-
 #ifdef __cplusplus
 }
 #endif

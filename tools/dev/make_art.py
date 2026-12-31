@@ -1,7 +1,7 @@
 # Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md
 """Draw the pictures of README.md (docs/images/readme) in the launcher's own look.
 
-They are made from the launcher's files (launcher/ui: the yard at night, the steel, the font) by Edge
+They are made from the launcher's files (launcher/ui: the grey towers in the ash, the red, the font) and the logo (make_logo.py) by Edge
 without a window. No game is needed and nothing of a game is in them. To move the project along the
 road, edit STOPS and run it again.
 
@@ -30,8 +30,8 @@ EDGE = next((p for p in (os.path.join(os.environ.get(v, ""), r"Microsoft\Edge\Ap
                          for v in ("ProgramFiles(x86)", "ProgramFiles")) if os.path.exists(p)), "msedge")
 
 # state: done / now / built (it works, more play needed) / next
-STOPS = [("Foundation", "done"), ("Frame rate", "now"), ("Graphics fixes", "built"), ("Full game testing", "next"), ("Launcher", "built"),
-         ("PC upgrades", "built"), ("HD textures", "built"), ("Multiplayer", "now"), ("Mods & beyond", "next")]
+STOPS = [("Foundation", "done"), ("Frame rate", "done"), ("Graphics fixes", "done"), ("Launcher", "done"), ("PC upgrades", "done"), ("HD textures", "done"), ("Multiplayer", "done"), ("Mods & beyond", "done"),
+         ("Full game testing", "now"), ("DLC", "now"), ("Other platforms", "next")]
 STATES = {"done": "Done", "now": "In progress", "built": "Works, being tested", "next": "Planned"}
 
 # the buttons under the poster: file, word, icon (24 x 24, as in launcher/ui/app.js)
@@ -45,12 +45,9 @@ DOCK = [("features", "Features", "M12 3l2.600 5.600 6.100.700-4.500 4.200 1.200 
 HEAD = """<!doctype html><meta charset="utf-8"><link rel="preload" href="/oswald500.woff2" as="font" crossorigin><link rel="preload" href="/oswald700.woff2" as="font" crossorigin>
 <link rel="stylesheet" href="/style.css"><style>
 body{display:block;position:relative}.osw{font-family:Oswald;text-transform:uppercase}
-.steel{color:transparent;background:linear-gradient(180deg,#fff 0%,#c9cfd5 45%,#8b939c 55%,#dfe3e7 100%);-webkit-background-clip:text;background-clip:text}
-.bolt{position:absolute;width:12px;height:12px;border-radius:6px;background:radial-gradient(circle at 35% 30%,#c9cfd5,#4a5158 55%,#15181a);box-shadow:0 1px 2px #000}
-.plate{position:absolute;inset:0;background:linear-gradient(180deg,#0000 55%,#f4611a26),#0d0f11 url(/plate.webp) 100% 0/125% 100%;border:1px solid #434950}</style>"""
-# Edge takes the picture when the page has loaded, and /wait (below) holds that back for real seconds. The fires go ahead meanwhile.
+.plate{position:absolute;inset:0;background:radial-gradient(90% 130% at 100% 110%,#7d0b12 0%,#3f070b 45%,#3f070b00 100%),linear-gradient(180deg,#232326,#121214);border-bottom:4px solid #a90f18}</style>"""
+# Edge takes the picture when the page has loaded, and /wait (below) holds that back for real seconds. The embers go ahead meanwhile.
 AHEAD = "<script>{const ahead=()=>{for(let i=0;i<60;i++)for(const f of fires)f(20+i*.05,.05)};let n=0;const t=setInterval(()=>{ahead();if(++n>2)clearInterval(t)},300)}</script>"
-BOLTS = "".join(f'<i class="bolt" style="{a}:16px;{b}:16px"></i>' for a in ("top", "bottom") for b in ("left", "right"))
 
 
 def icon(d, size):
@@ -59,38 +56,39 @@ def icon(d, size):
 
 
 def poster():
-    return HEAD + """<style>#bar{position:absolute;left:0;right:0;bottom:0;height:94px;display:flex;align-items:center;justify-content:center;gap:34px;font-size:23px;letter-spacing:5px;color:#d5dae0;
-background:repeating-linear-gradient(180deg,#ffffff05 0 1px,#0000 1px 3px),linear-gradient(180deg,#30353a 0%,#1c2023 14%,#121416 100%);border-top:1px solid #6a727b;box-shadow:0 -10px 30px #000b,inset 0 1px 0 #ffffff26}
-#bar i{width:7px;height:7px;background:#ff8a24;rotate:45deg}#t{position:absolute;left:50%;top:26px;translate:-50% 0;width:940px;height:366px;object-fit:contain;object-view-box:inset(150px 150px 90px 150px);filter:drop-shadow(0 12px 18px #000c)}</style>
-<canvas id="fire"></canvas><img id="t" src="/title.webp"><div id="bar" class="osw"><span>Native PC recompilation</span><i></i><span>Bring your own game</span><i></i><span>Play online</span></div>
-<script src="/fire.js"></script><script>stage.x=640;stage.y=505;stage.want=1.35;stage.now=1.35;burn_stage(document.querySelector('#fire'));kindle();</script>""" + AHEAD
+    return HEAD + """<style>#bar{position:absolute;z-index:4;left:0;right:0;bottom:0;height:88px;display:flex;align-items:center;justify-content:center;gap:34px;font-size:23px;letter-spacing:5px;color:#efe8df;
+background:radial-gradient(60% 200% at 50% 120%,#7d0b12 0%,#3f070b 45%,#3f070b00 100%),linear-gradient(180deg,#1d1d20,#121214);border-top:4px solid #a90f18}
+#bar i{width:8px;height:8px;background:#d3202a;rotate:45deg}#t{position:absolute;z-index:2;left:50%;top:14px;translate:-50% 0;height:600px;filter:drop-shadow(0 10px 14px #1d151266)}</style>
+<canvas id="city"></canvas><canvas id="embers"></canvas><img id="t" src="/art_logo.webp"><div id="bar" class="osw"><span>Native PC recompilation</span><i></i><span>Bring your own game</span><i></i><span>Play online</span></div>
+<script src="/fire.js"></script><script>draw_city(document.querySelector('#city'));burn_air(document.querySelector('#embers'));kindle();</script>""" + AHEAD
 
 
 def dock():
-    b = "".join(f'<button{" aria-current=page" if n == "discord" else ""} style="max-width:none;flex:none;width:180px;height:88px;font-size:19px;gap:6px">{icon(d, 30)}<span>{w}</span></button>' for n, w, d in DOCK)
-    return HEAD + f'<style>html,body{{background:none}}#links{{position:absolute;inset:0;gap:0;padding:0 10px;justify-content:space-between;align-items:center}}#links button[aria-current=page]{{translate:none}}</style><div id="links">{b}</div>'
+    b = "".join(f'<div class="osw" style="width:188px;height:92px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:19px;font-weight:500;letter-spacing:1.2px;color:#fff;'
+                f'background:{"var(--fire)" if n == "discord" else "linear-gradient(180deg,#2b2b2f,#121214)"};border-bottom:4px solid {"#6e070d" if n == "discord" else "#a90f18"};clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)">{icon(d, 30)}<span>{w}</span></div>' for n, w, d in DOCK)
+    return HEAD + f'<style>html,body{{background:none}}</style><div style="position:absolute;inset:0;display:flex;padding:0 6px;justify-content:space-between;align-items:center">{b}</div>'
 
 
 def discord():
-    return HEAD + f"""<div class="plate"></div>{BOLTS}<img src="/images/discord_icon.png" style="position:absolute;left:44px;top:30px;width:140px;height:140px;border-radius:26px;border:1px solid #737b84">
-<div style="position:absolute;left:216px;top:36px"><div class="osw steel" style="font-size:44px;font-weight:700;letter-spacing:2px;line-height:1.3">Join the yard on Discord</div>
-<div style="font-size:21px;color:#adb4bc;margin-top:8px">News, setup help, bug reports, arena designs and replays</div></div>
-<div class="big" style="position:absolute;right:50px;top:60px;width:210px;min-width:0;height:80px;padding:0;display:flex;align-items:center;justify-content:center;font-size:32px">Join</div>"""
+    return HEAD + """<div class="plate"></div><img src="/images/discord_icon.png" style="position:absolute;left:44px;top:28px;width:140px;height:140px;border-radius:26px">
+<div style="position:absolute;left:216px;top:36px"><div class="osw" style="font-size:44px;font-weight:700;letter-spacing:2px;line-height:1.3;color:#fff">Join the yard on Discord</div>
+<div style="font-size:21px;color:#cfc9c6;margin-top:8px">News, setup help, bug reports, arena designs and replays</div></div>
+<div class="osw" style="position:absolute;right:50px;top:58px;width:210px;height:80px;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:700;letter-spacing:2px;color:#fff;background:var(--fire);clip-path:polygon(16px 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%,0 16px)">Join</div>"""
 
 
 def roadmap():
-    fill = {"done": "linear-gradient(180deg,#8fe0a5,#3fa35b 50%,#2c7d43)", "now": "var(--fire)", "built": "var(--steel)", "next": "linear-gradient(180deg,#434a51,#2b3035 52%,#212528)"}
-    ink = {"done": "#06210e", "now": "#1a0a02", "built": "#14171a", "next": "#adb4bc"}
+    fill = {"done": "linear-gradient(180deg,#4fae6b,#2c7d43)", "now": "var(--fire)", "built": "linear-gradient(180deg,#fffaf0,#d6cab8)", "next": "#3a3a3f"}
+    ink = {"done": "#fff", "now": "#fff", "built": "#17171a", "next": "#b9b3ae"}
     cells = ""
     for i, (name, state) in enumerate(STOPS):
-        glow = "box-shadow:0 0 34px #ff6e14aa;" if state == "now" else ""
-        cells += (f'<div style="width:122px;text-align:center"><div class="osw" style="{glow}margin:0 auto;width:74px;height:74px;clip-path:{"none" if glow else "polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,0 calc(100% - 12px),0 12px)"};border-radius:{"10px" if glow else 0};'
+        glow = "box-shadow:0 0 30px #d3202aaa;" if state == "now" else ""
+        cells += (f'<div style="width:106px;text-align:center"><div class="osw" style="{glow}margin:0 auto;width:74px;height:74px;clip-path:{"none" if glow else "polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,0 calc(100% - 12px),0 12px)"};border-radius:{"10px" if glow else 0};'
                   f'background:{fill[state]};color:{ink[state]};font-weight:700;font-size:34px;line-height:74px">{"&#10003;" if state == "done" else i}</div>'
-                  f'<div class="osw" style="margin-top:18px;font-size:19px;letter-spacing:1px;line-height:1.3;color:{"#ff8a24" if state == "now" else "#eef1f4"}">{name.replace("&", "&amp;")}</div></div>')
-    legend = "".join(f'<span style="display:flex;align-items:center;gap:9px"><i style="width:18px;height:18px;border-radius:3px;background:{fill[s]}"></i>{w}</span>' for s, w in STATES.items())
-    return HEAD + f"""<div class="plate"></div>{BOLTS}<div class="osw steel" style="position:absolute;left:44px;top:24px;font-size:40px;font-weight:700;letter-spacing:3px">Roadmap</div>
-<div style="position:absolute;right:48px;top:44px;display:flex;gap:26px;font-size:17px;color:#d5dae0">{legend}</div>
-<div style="position:absolute;left:95px;right:95px;top:152px;height:12px;border-radius:6px;background:linear-gradient(180deg,#0b0d0f,#363b40);border:1px solid #4a5158"></div>
+                  f'<div class="osw" style="margin-top:18px;font-size:18px;letter-spacing:.6px;line-height:1.3;color:{"#ff6b66" if state == "now" else "#f2ece4"}">{name.replace("&", "&amp;")}</div></div>')
+    legend = "".join(f'<span style="display:flex;align-items:center;gap:9px"><i style="width:18px;height:18px;border-radius:3px;background:{fill[s]}"></i>{w}</span>' for s, w in STATES.items() if any(s == x for _, x in STOPS))
+    return HEAD + f"""<div class="plate"></div><div class="osw" style="color:#fff;position:absolute;left:44px;top:24px;font-size:40px;font-weight:700;letter-spacing:3px">Roadmap</div>
+<div style="position:absolute;right:48px;top:44px;display:flex;gap:26px;font-size:17px;color:#e6dfd6">{legend}</div>
+<div style="position:absolute;left:95px;right:95px;top:152px;height:12px;border-radius:6px;background:#0b0b0c;border:1px solid #4d4745"></div>
 <div style="position:absolute;left:34px;right:34px;top:121px;display:flex;justify-content:space-between">{cells}</div>"""
 
 
@@ -100,14 +98,14 @@ def launcher(page):
         version = re.search(r'define SCRAPYARD_VERSION\s+"([^"]+)"', f.read()).group(1)
     state = {"settings": {"PS3_BORDERLESS": "1", "RSX_RENDER_SCALE": "2"}, "env": {}, "gpus": [{"name": "NVIDIA GeForce RTX 4060 Ti", "mb": 8188}], "installed": True, "files": True, "can_rebuild": True,
              "version": version, "shaders": 6987, "shader_bytes": 9e7, "threads": 16, "auto_jobs": 12, "cpu": "", "root": "", "server": "", "signed_in": False, "running": False, "hd": 0, "hd_bytes": 0,
-             "upscalers": {"dlss": True, "fsr": True, "xess": True}, "arenas": [], "crosshairs": [], "mods": []}
+             "upscalers": {"dlss": True, "fsr": True, "xess": True}, "upscalers_vulkan": {"dlss": True, "fsr": True, "xess": True}, "arenas": [], "crosshairs": [], "mods": [], "vehicles": ["trapper", "spectre", "crazy8", "brimston", "manslaug", "axel"]}
     server = {"status": {"game": True, "players": 4, "version": "scrapyard " + version}, "me": {"name": "YourName", "email": "you@example.com"}, "friends": {"friends": [], "asking": [], "asked": [], "blocked": []},
               "rooms": {"rooms": [{"ip": "a", "host": n, "title": t, "map": m, "mode": 0, "players": p, "most": 8, "state": 2, "locked": False, "known": True, "place": 0} for n, t, m, p in (("Example_One", "Friday night", "suburbs", 3), ("Example_Two", "Come and play", "arena", 1))]},
               "ranking": {"rows": [], "seasons": [], "me": None}}
     if page == "online": state["settings"].update(TM_ONLINE="1", TM_ONLINE_SERVER="example", PS3_NP_ONLINE_ID="YourName"); state.update(server="example", signed_in=True)
     if page == "crosshair": state["settings"].update(TM_CROSSHAIR="My picture", TM_CROSSHAIR_SIZE="150")
     pretend = f"""<script>(()=>{{const state={json.dumps(state)},to=[];const say=d=>setTimeout(()=>to.forEach(f=>f({{data:d}})));
-const view={{addEventListener:(n,f)=>to.push(f),postMessage(m){{const [id,what,arg]=m.split('\\x1f');const said={{state,invited:''}},server={json.dumps(server)};
+const view={{addEventListener:(n,f)=>to.push(f),postMessage(m){{const [id,what,arg]=m.split('\\x1f');const said={{state,made_report:null,invited:'',profiles:{{list:[]}}}},server={json.dumps(server)};
 if(what==='crosshairs'&&'{page}'==='crosshair')return fetch('/images/discord_icon.png').then(r=>r.blob()).then(aim_picture).then(d=>say({{id:+id,ok:[{{name:'My picture',text:aim_code(d)}}]}}));
 if(what==='online')return say({{id:+id,ok:{{ok:server[arg]??{{}}}}}});if(what==='pings')return say({{id:+id,ok:{{}}}});what in said?say({{id:+id,ok:said[what]}}):what==='set'?say({{id:+id,ok:true}}):say({{id:+id,ok:[]}})}}}};
 if(window.chrome)Object.defineProperty(chrome,'webview',{{value:view}});else window.chrome={{webview:view}};}})()</script>"""
@@ -138,7 +136,7 @@ class Serve(http.server.BaseHTTPRequestHandler):
         elif path in PICTURES:
             data, kind = (PICTURES[path][0]() + '<img src="/wait" alt="" style="position:absolute;width:0;height:0">').encode(), "text/html; charset=utf-8"
         else:
-            folder, name = (IMAGES, path[7:]) if path.startswith("images/") else (UI, path)
+            folder, name = (IMAGES, path[7:]) if path.startswith("images/") else (os.path.dirname(os.path.abspath(__file__)), path) if path.startswith("art_") else (UI, path)     # art_logo.webp: the logo, from make_logo.py
             file = os.path.join(folder, os.path.basename(name))
             if not name or not os.path.isfile(file):
                 return self.send_error(404)

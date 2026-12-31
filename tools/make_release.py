@@ -22,9 +22,11 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 KEY = os.path.join(os.path.expanduser('~'), '.scrapyard', 'update_key.pem')
 LEAVE_OUT = re.compile(r'^(CLAUDE\.md|docs/notes/|\.claude/|\.github/|\.vscode/|launcher/tests/|server/|docs/online\.md$)')
 GAME_ENDS = ('.elf', '.self', '.sprx', '.bin', '.iso', '.psarc', '.rtt', '.dram', '.vram', '.ngp', '.hkx', '.edat', '.rap', '.trp', '.pkg', '.ltn', '.gfx', '.pam', '.dds', '.pem')
+OURS = re.compile(r'^data/cars/\w+/paint\.dds$')       # the paints of our own vehicles, made by tools/cars/*.py from nothing of the game
 GAME_FOLDERS = ('input/', 'gamedata/', 'meta/', 'scratch/', 'hd/', 'sdk/', 'src/recomp/', 'src/spu_gen/', 'build/')
 PORTABLE = {     # beside the folder engine in the portable zip
     'Start Scrapyard Engine.cmd': '@echo off\nstart "" "%~dp0engine\\build\\ScrapyardEngine.exe"\n',
+    'Start on Linux.sh': '#!/bin/bash\nexec bash "$(dirname "$(readlink -f "$0")")/engine/tools/linux/start.sh" "$@"\n',
     'READ ME FIRST.txt': """Scrapyard Engine %s, portable. Windows 10 or 11, 64-bit.
 
 1. Unpack the whole zip into a folder with a short path in English letters, outside OneDrive,
@@ -35,6 +37,8 @@ PORTABLE = {     # beside the folder engine in the portable zip
 BRING YOUR OWN GAME: no game files are in here. You need the UK release (BCES01400).
 Only if the game program in your copy is still encrypted, the launcher offers to download RPCS3 from its makers and decrypt it with that
 (it needs Microsoft's Visual C++ runtime, which most PCs have; the launcher says so if yours does not).
+Linux (experimental): start "Start on Linux.sh" instead, in a terminal the first time. It gets Wine, DXVK, vkd3d-proton and
+Microsoft's WebView2 from their makers into the folder linux beside engine (5 GB while it does, 2.7 GB in the end) and says so when your system misses something.
 Everything stays in this folder: the game, your saves and your settings. Nothing is installed, and no administrator is needed.
 Only the launcher's web view cache is kept by Windows in its usual place.
 The licences are in engine\\LICENSE, engine\\LICENSE-SCRAPYARD.md engine\\docs\\licenses, engine\\kit\\licenses and engine\\ps3recomp\\LICENSE.
@@ -64,7 +68,7 @@ def kit_files(a_version=None):
     for d, _, fs in os.walk(k):
         for f in fs:
             if '__pycache__' not in d: r[os.path.relpath(os.path.join(d, f), ROOT).replace(os.sep, '/')] = open(os.path.join(d, f), 'rb').read()
-    need = ['kit/twistedmetal.exe', 'kit/engine.txt', 'kit/hd_make.exe', 'kit/redist/msvcp140.dll', 'kit/redist/msvcp140_1.dll', 'kit/redist/msvcp140_2.dll', 'kit/redist/vcruntime140.dll', 'kit/redist/vcruntime140_1.dll', 'kit/clang/clang-cl.exe', 'kit/clang/lld-link.exe', 'kit/clang/include/immintrin.h', 'kit/python/python.exe', 'kit/python/Lib/site-packages/Crypto/Cipher/AES.py', 'kit/licenses/LLVM.txt', 'kit/licenses/Python.txt']
+    need = ['kit/twistedmetal.exe', 'kit/engine.txt', 'kit/hd_make.exe', 'kit/redist/SDL3.dll', 'kit/redist/msvcp140.dll', 'kit/redist/msvcp140_1.dll', 'kit/redist/msvcp140_2.dll', 'kit/redist/vcruntime140.dll', 'kit/redist/vcruntime140_1.dll', 'kit/clang/clang-cl.exe', 'kit/clang/lld-link.exe', 'kit/clang/include/immintrin.h', 'kit/python/python.exe', 'kit/python/Lib/site-packages/Crypto/Cipher/AES.py', 'kit/licenses/LLVM.txt', 'kit/licenses/Python.txt']
     if any(n not in r for n in need): raise SystemExit('The kit is not complete: ' + ', '.join(n for n in need if n not in r) + '. python tools/make_kit.py')
     if a_version and a_version.encode() not in r['kit/twistedmetal.exe']: raise SystemExit('The engine in the kit is not version %s: build it again.' % a_version)
     for n in ('kit/twistedmetal.exe', 'kit/hd_make.exe'):       # our own programs: no folder of this PC in them
@@ -74,7 +78,7 @@ def kit_files(a_version=None):
 def wrong(name, data):
     """Why a file must not go out, or None."""
     low = name.lower()
-    if low.endswith(GAME_ENDS) or low.startswith(GAME_FOLDERS): return 'a place or kind of file of the game'
+    if (low.endswith(GAME_ENDS) and not OURS.match(low)) or low.startswith(GAME_FOLDERS): return 'a place or kind of file of the game'
     if data[:4] in (b'SCE\0', b'\x7fELF', b'PSAR', b'TwkB'): return 'a file of the game'
     if len(data) > 8 << 20: return 'larger than 8 MB'
     user = os.environ.get('USERNAME', '')
@@ -117,8 +121,10 @@ def main():
     with open(os.path.join(out, 'ScrapyardEngine-Setup.exe'), 'wb') as f: f.write(exe + text + b + b'SYEPACK1' + len(text).to_bytes(8, 'little') + len(b).to_bytes(8, 'little'))
     # the portable one: the same files as the installer puts down, under one folder
     with zipfile.ZipFile(os.path.join(out, 'ScrapyardEngine-%s-windows-x64.zip' % a.version), 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        def add(n, d): z.writestr(zipfile.ZipInfo('ScrapyardEngine/' + n, (2026, 1, 1, 0, 0, 0)), d, zipfile.ZIP_DEFLATED)
-        for n, t in PORTABLE.items(): add(n, (t.replace('%s', a.version)).replace('\n', '\r\n').encode('ascii'))
+        def add(n, d):
+            i = zipfile.ZipInfo('ScrapyardEngine/' + n, (2026, 1, 1, 0, 0, 0)); i.create_system = 3; i.external_attr = (0o100755 if n.endswith('.sh') else 0o100644) << 16      # so that Linux may start it
+            z.writestr(i, d, zipfile.ZIP_DEFLATED)
+        for n, t in PORTABLE.items(): t = t.replace('%s', a.version); add(n, (t if n.endswith('.sh') else t.replace('\n', '\r\n')).encode('ascii'))
         if 'recomplauncher.json' in files: add('recomplauncher.json', files['recomplauncher.json'])
         for n in sorted(files): add('engine/' + n, files[n])
         add('engine/release.txt', text)

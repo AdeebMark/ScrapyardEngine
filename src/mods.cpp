@@ -65,6 +65,7 @@ void tm_mods_init(void)
             catch (const std::exception&) { fprintf(stderr, "[mods] %s: a file with letters this Windows cannot use here was left out\n", name.c_str()); } }
         if (const fs::path pics = root / L"textures"; fs::is_directory(pics, ec)) try { s_pictures += (s_pictures.empty() ? "" : "|") + pics.string(); } catch (const std::exception&) {}
         numbers(root / L"balance.csv"); fprintf(stderr, "[mods] %s: %zu files, %zu numbers\n", name.c_str(), files, s_numbers.size() - had); }
+    if (const char* own = getenv("LD_MOD_TEXTURES"); own && *own && !s_pictures.empty()) s_pictures += std::string("|") + own;      /* our_cars.cpp */
     if (!s_pictures.empty()) _putenv_s("LD_MOD_TEXTURES", s_pictures.c_str());
     if (!s_files.empty()) { s_next = g_ppu_fs_override_hook; g_ppu_fs_override_hook = serve; }
 }

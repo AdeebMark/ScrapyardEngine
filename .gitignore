@@ -69,7 +69,8 @@ __pycache__/
 venv/
 
 # --- IDE / OS ---
-.claude/
+.claude/*
+!.claude/skills/
 .vs/
 .vscode/
 .idea/

@@ -1704,18 +1704,20 @@ static int spu_deliver_user_event(spu_context* spu, uint32_t value)
      * the ports cellSpursAttachLv2EventQueue bound; the rest stays as it was. */
     extern uint32_t spurs_port_queue(uint32_t port);
     if (!spu->spu_group_id && (code >= 128 || !spurs_port_queue(code & 63))) {
-        /* send_event is a question: the SPU stands in SPU_RdInMbox until lv2 has answered, and lv2 answers ENOTCONN
-         * for a port nobody has bound. spu_printf asks on port 1: without the answer the first warning a job prints
-         * is the last thing it does (Twisted Metal's sound mix: silent for the rest of the session). (from Calypso, github.com/TheEvilMF/Calypso, MIT) */
-        const int answer = code < 64 && spu->ls == spu->ls_store && spu->ch_out_mbox.count;
-        if (code < 128) { static int n; if (PS3_LOG_FIRST(n, 16))
-            fprintf(stderr, "[spu-evt] SPURS user event on unbound port %u %s (img=%d value=0x%08X)\n",
-                    code & 63, answer ? "answered with ENOTCONN" : "dropped", spu->image_id, value); }
-        if (answer) {
-            (void)spu_channel_read(&spu->ch_out_mbox);
+        /* Nobody listens on this port. A throw_event is lost, as on the console. A send_event has two halves: the SPU gives a
+         * second word through its ordinary mailbox, then stands at its inbound one until lv2 says how it went, for a port
+         * without a queue CELL_ENOTCONN. spu_printf sends its text that way, on port 1; left without an answer, Twisted
+         * Metal's sound mixer stopped for good at the first warning it wanted to print. */
+        const int asks = code < 64 && spu->ch_out_mbox.count != 0 && spu->ls == spu->ls_store;
+        if (asks) {
+            spu_channel_read(&spu->ch_out_mbox);
             spu_channel_write(&spu->ch_in_mbox, CELL_ENOTCONN);
         }
-        return answer;
+        static int said;
+        if (code < 128 && PS3_LOG_FIRST(said, 16))
+            fprintf(stderr, "[spu-evt] nobody listens on SPURS port %u (image %d, value 0x%08X): %s\n",
+                    code & 63, spu->image_id, value, asks ? "told so" : "lost");
+        return asks;
     }
     /* Task-exit handlers signal an LV2 flag, not an SPU user-event queue.
      * 128 acknowledges the result; 192 is the impatient, no-ack form. */

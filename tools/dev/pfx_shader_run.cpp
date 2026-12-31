@@ -3,6 +3,7 @@
  * Script lines:
  *   tex <name> <w> <h> <rgba8|rgba32f|rg32f|r32f> [file]     texture, zero or from a file
  *   buf <name> <bytes> [file]                          raw buffer
+ *   counts <name> <bytes>                              buffer of whole numbers (RWBuffer<uint>)
  *   run <entry> <groups x> <groups y> <constants file|-> <register>=<name> ...   (t0.. u0..)
  *   save <name> <file> */
 #include <d3d11.h>
@@ -30,7 +31,7 @@ int main(int argc, char** argv)
         std::istringstream l(line); std::string op, name; l >> op;
         if (op.empty() || op[0] == '#') continue;
         l >> name;
-        if (op == "tex" || op == "buf") {
+        if (op == "tex" || op == "buf" || op == "counts") {
             Res r; std::string fmt, file; UINT bytes = 0;
             if (op == "tex") { l >> r.w >> r.h >> fmt; r.texel = fmt == "rgba32f" ? 16 : fmt == "rg32f" ? 8 : 4; bytes = r.w * r.h * r.texel; } else { l >> bytes; bytes = (bytes + 3) & ~3u; r.w = bytes; }
             std::string d; if (l >> file) d = load(file); d.resize(bytes);
@@ -42,10 +43,11 @@ int main(int argc, char** argv)
                 ID3D11Texture2D* p; ok(dev->CreateTexture2D(&t, &sd, &p), "tex " + name); r.r = p;
                 ok(dev->CreateShaderResourceView(p, nullptr, &r.s), "srv"); ok(dev->CreateUnorderedAccessView(p, nullptr, &r.u), "uav");
             } else {
-                D3D11_BUFFER_DESC b = {}; b.ByteWidth = bytes; b.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS; b.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+                D3D11_BUFFER_DESC b = {}; b.ByteWidth = bytes; b.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS; const bool raw = op == "buf"; b.MiscFlags = raw ? D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS : 0;
                 ID3D11Buffer* p; ok(dev->CreateBuffer(&b, &sd, &p), "buf " + name); r.r = p;
                 D3D11_SHADER_RESOURCE_VIEW_DESC s = {}; s.Format = DXGI_FORMAT_R32_TYPELESS; s.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX; s.BufferEx.NumElements = bytes / 4; s.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
                 D3D11_UNORDERED_ACCESS_VIEW_DESC u = {}; u.Format = DXGI_FORMAT_R32_TYPELESS; u.ViewDimension = D3D11_UAV_DIMENSION_BUFFER; u.Buffer.NumElements = bytes / 4; u.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+                if (!raw) { s.Format = u.Format = DXGI_FORMAT_R32_UINT; s.BufferEx.Flags = 0; u.Buffer.Flags = 0; }
                 ok(dev->CreateShaderResourceView(p, &s, &r.s), "srv"); ok(dev->CreateUnorderedAccessView(p, &u, &r.u), "uav");
             }
             res[name] = r;
@@ -53,7 +55,9 @@ int main(int argc, char** argv)
             UINT gx, gy; std::string cf, bind; l >> gx >> gy >> cf;
             if (!cs[name]) {
                 ID3DBlob *b = nullptr, *e = nullptr;
-                if (FAILED(D3DCompile(src.data(), src.size(), "postfx", nullptr, nullptr, name.c_str(), "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e))) die(name + ": " + (e ? (char*)e->GetBufferPointer() : "?"));
+                const char* made = getenv("PFX_CSO");            /* a folder of <name>.cso from another compiler (Wine's) */
+                if (made) { const std::string d = load(std::string(made) + "/" + name + ".cso"); ok(D3DCreateBlob(d.size(), &b), "blob"); memcpy(b->GetBufferPointer(), d.data(), d.size()); }
+                else if (FAILED(D3DCompile(src.data(), src.size(), "postfx", nullptr, nullptr, name.c_str(), "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e))) die(name + ": " + (e ? (char*)e->GetBufferPointer() : "?"));
                 ok(dev->CreateComputeShader(b->GetBufferPointer(), b->GetBufferSize(), nullptr, &cs[name]), name);
             }
             ID3D11ShaderResourceView* s[8] = {}; ID3D11UnorderedAccessView* u[8] = {}; ID3D11Buffer* cb = nullptr;

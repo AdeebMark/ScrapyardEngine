@@ -10,29 +10,32 @@ const ask = (...what) => new Promise((ok, no) => { waiting.set(next_id, { ok, no
 host.addEventListener('message', e => {
   const m = e.data;
   if (m.event === 'job') { const was = S.job && S.job.on; S.job = m.job; draw_job(); if (was && !m.job.on) { ready = null; if (m.job.what === 'tools') tool_list = null; if (m.job.ok) toast(T.job.done[m.job.what]); refresh(); } return; }
-  if (m.event === 'game') { S.running = m.running; if (!m.running) { refresh(); } else if (page === 'play' && S.version) show(); return; }
+  if (m.event === 'game') { S.running = m.running; if (!m.running) { refresh(); } else if (S.version && (page === 'play' || section_of(page) === 'settings')) again(); return; }
   if (m.event === 'report') { if (S.version) tell_reports(); return; }
   if (m.event === 'bench') { if (S.version) bench_changed(); return; }
+  if (m.event === 'screens') { if (S.version) refresh_quietly().then(() => { if (['play', 'graphics'].includes(page) && !document.querySelector('dialog[open]')) again(); }); return; }
   if (m.event === 'trophies') { if (S.version) trophies_changed(); return; }
-  const w = waiting.get(m.id); waiting.delete(m.id); if (w) 'error' in m ? w.no(new Error(m.error)) : w.ok(m.ok);
+  const w = waiting.get(m.id); waiting.delete(m.id); if (w) 'error' in m ? w.no(new Error(tell(m.error))) : w.ok(m.ok);
 });
 const act = async (...what) => { try { return await ask(...what); } catch (e) { toast(e.message, true); } };
-const refresh = async () => { const s = await act('state'); if (s) { S = s; $('#foot').textContent = T.version(s.version); show(); } };
+const refresh = async () => { const s = await act('state'); if (s) { S = s; $('#foot').textContent = T.version(apart(s.version)); show(); } };
 
 // ---- settings: from the file, else what Windows' environment says, else the default ----
 const val = (name, def) => S.settings[name] ?? S.env[name] ?? def;
 const is_on = (name, def) => { const v = val(name, def ? '1' : '0'); return v !== '0' && v !== ''; };
+let changes = 0;      // an answer about the state that was asked for before the last change is an old one
 async function set(name, value) {
+  changes++;
   const old = S.settings[name]; S.settings[name] = String(value);
   try { await ask('set', name, value); } catch (e) { if (old === undefined) delete S.settings[name]; else S.settings[name] = old; toast(e.message, true); show(); }
 }
-async function unset(name) { if (await act('set', name, '')) delete S.settings[name]; }
+async function unset(name) { changes++; if (await act('set', name, '')) delete S.settings[name]; }
 
 // ---- building blocks ----
 function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && k !== 'role') e[k] = v; else e.setAttribute(k, v);
-  e.append(...kids.flat(9).filter(x => x !== null && x !== undefined && x !== '')); return e;
+  e.append(...kids.flat(9).filter(x => x !== null && x !== undefined && x !== '').map(x => typeof x === 'string' ? apart(x) : x)); return e;
 }
 function toast(text, bad, button) {
   const t = h('div', { className: 'toast' + (bad ? ' bad' : '') }, text, button ? h('button', { className: 'btn', onclick: button[1] }, button[0]) : null);
@@ -44,7 +47,9 @@ const row = ([title, sub], ...right) => h('div', { className: 'row' }, h('div', 
 const photo = (map, instead) => { const i = h('img', { className: 'photo', alt: '', draggable: false, onerror: () => instead ? i.replaceWith(instead) : i.remove() }); i.src = `plan/${map}-photo.jpg`; return i; };
 const with_photo = (map, r) => { if (Object.hasOwn(T.arena.maps, map) && map !== 'any') r.prepend(photo(map)); return r; };
 const card = (title, ...kids) => h('section', { className: 'card' }, h('h2', {}, title), kids);
-const head = (title, sub, ...right) => h('div', { className: 'head' }, h('div', {}, h('h1', {}, title), h('div', { className: 'soft' }, sub)), right);
+const head = (title, sub, ...right) => h('div', { className: 'head' }, h('div', {}, title === T.pages[page] ? null : h('h1', {}, title), h('div', { className: 'soft' }, sub)), right);      // a page with a tab has its name there
+// what most players never need, folded; it stays open while its page is looked at
+const opened = new Set(), more = (p, ...kids) => h('details', { className: 'card more', open: opened.has(p), ontoggle: e => { e.currentTarget.open ? opened.add(p) : opened.delete(p); } }, h('summary', {}, h('b', {}, T.settings.adv[0]), h('span', { className: 'small' }, T.settings.adv[1])), kids);
 const flip = (words, on, change, ...more) => row(words, ...more, h('button', { className: 'switch', role: 'switch', 'aria-checked': on, 'aria-label': words[0],
   onclick: e => { const b = e.currentTarget, now = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', now); change(now); } }));
 const toggle = (words, name, def) => flip(words, is_on(name, def), on => set(name, on ? 1 : 0));
@@ -52,7 +57,9 @@ function choice(words, options, now, change) {   // options: [value, text]; a va
   if (!options.some(o => o[0] === now)) options = [...options, [now, T.custom + now]];
   return row(words, h('select', { 'aria-label': words[0], onchange: e => change(e.target.value) }, options.map(([v, t]) => h('option', { value: v, selected: v === now }, t))));
 }
-const select = (words, name, def, options) => choice(words, options, val(name, def), v => v === '' ? unset(name) : set(name, v));
+const select = (words, name, def, options, then) => choice(words, options, val(name, def), async v => { await (v === '' ? unset(name) : set(name, v)); if (then) then(); });
+// another language: the page is loaded anew, and comes back to where it was
+function speak_now() { try { sessionStorage.setItem('page', page); } catch { /* then it begins with the first page */ } location.reload(); }
 function dialog(title, text, ok, input, most = 40) {   // resolves to true / the text, or null
   return new Promise(done => {
     const field = input === undefined ? null : h('input', { type: 'text', maxLength: most, value: input });
@@ -73,10 +80,10 @@ function job_card(...kinds) {
 }
 function draw_job() {
   if (!$('#job') || !S.job) return; const j = S.job, bar = $('#job_bar'), share = j.all ? Math.min(1, j.done / j.all) : 0;
-  $('#job_name').textContent = j.on ? T.job[j.what] : j.stopped ? T.job.stopped : T.job.failed + j.text;
+  $('#job_name').textContent = j.on ? T.job[j.what] : j.stopped ? T.job.stopped : T.job.failed + tell(j.text);
   $('#job_name').className = j.on ? '' : j.stopped ? 'warn' : 'bad'; $('#job_stop').hidden = bar.hidden = !j.on;
   if (j.all) bar.value = share * 1000; else bar.removeAttribute('value');
-  $('#job_text').textContent = j.on ? (j.steps ? T.job.step(j.step, j.steps) : '') + (T.job.names[j.name] ?? j.name) + (j.all ? ` · ${Math.floor(share * 100)}%` : '') : '';
+  $('#job_text').textContent = j.on ? (j.steps ? T.job.step(j.step, j.steps) : '') + (T.job.names[j.name] ?? tell(j.name)) + (j.all ? ` · ${Math.floor(share * 100)}%` : '') : '';
   $('#job_more').hidden = !j.tail; const p = $('#job_tail'), end = p.scrollTop + p.clientHeight > p.scrollHeight - 30; p.textContent = j.tail; if (end) p.scrollTop = p.scrollHeight;
 }
 
@@ -85,8 +92,8 @@ const size = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : (b / 1e6).toFixed(1)
 // ---- controls ----
 const KEYS = { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', cross: 'SPACE', circle: 'E', square: 'SHIFT+X', triangle: 'F', l1: 'Q', r1: 'R', l2: '1', r2: '2', l3: 'Z', r3: 'C', start: 'ENTER', select: 'TAB', lup: 'W', ldown: 'S', lleft: 'A', lright: 'D', rup: 'I', rdown: 'K', rleft: 'J', rright: 'L' };
 const PADS = { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', cross: 'A', circle: 'B', square: 'X', triangle: 'Y', l1: 'LB', r1: 'RB', l2: 'LT', r2: 'RT', l3: 'LS', r3: 'RS', start: 'START', select: 'BACK' };
-const PS = { A: 'Cross', B: 'Circle', X: 'Square', Y: 'Triangle', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', LS: 'L3', RS: 'R3', BACK: 'Select' };
-const FACE = { UP: 'D-pad up', DOWN: 'D-pad down', LEFT: 'D-pad left', RIGHT: 'D-pad right', START: 'Start', BACK: 'Back' };
+const PS = { A: T.controls.names.cross, B: T.controls.names.circle, X: T.controls.names.square, Y: T.controls.names.triangle, LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', LS: 'L3', RS: 'R3', BACK: 'Select' };
+const FACE = { UP: T.controls.names.up, DOWN: T.controls.names.down, LEFT: T.controls.names.left, RIGHT: T.controls.names.right, START: 'Start', BACK: 'Back' };
 const GAMEPAD = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'BACK', 'START', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT'];   // the browser's order
 const NAMED = { 8: 'BACK', 9: 'TAB', 13: 'ENTER', 16: 'SHIFT', 17: 'CTRL', 20: 'CAPS', 32: 'SPACE', 33: 'PGUP', 34: 'PGDN', 35: 'END', 36: 'HOME', 37: 'LEFT', 38: 'UP', 39: 'RIGHT', 40: 'DOWN', 45: 'INS', 46: 'DEL' };
 const key_name = c => c >= 65 && c <= 90 || c >= 48 && c <= 57 ? String.fromCharCode(c) : c >= 96 && c <= 105 ? 'NUM' + (c - 96) : NAMED[c];
@@ -158,70 +165,95 @@ function bind_pad(box, action) {
 // DLSS, FSR, XeSS: which one, how the scene is drawn for it, and the ones that can still be fetched
 function upscaler_card(t) {
   const old = val('TM_DLSS', 'off'), was = old !== 'off' && old !== '0' && old !== '', now = val('TM_UPSCALER', was ? 'dlss' : 'off'), quality = val('TM_UPSCALE', was && old !== '1' ? old : 'native');
-  const rtx = S.gpus.some(g => /RTX/.test(g.name)), can = Object.keys(t.upscalers).filter(n => n !== 'dlss' || rtx), have = can.filter(n => S.upscalers[n]), scale = +val('RSX_RENDER_SCALE', '1');
+  const rtx = S.gpus.some(g => /RTX/.test(g.name)), can = Object.keys(t.upscalers).filter(n => n !== 'dlss' || rtx), here = val('TM_RENDERER', 'directx') === 'vulkan' ? S.upscalers_vulkan : S.upscalers, have = can.filter(n => here[n]), scale = +val('RSX_RENDER_SCALE', '1');
   const save = async (which, how) => { await set('TM_UPSCALER', which); await set('TM_UPSCALE', how); if ('TM_DLSS' in S.settings) await unset('TM_DLSS'); again(); };
   const steps = [['native', t.up_native], ...(scale === 3 ? [['quality', t.up_quality]] : []), ...(scale > 1 ? [['performance', t.up_performance]] : [])], step = steps.some(s => s[0] === quality) ? quality : 'native';
   const get = n => row(t.upscalers[n], h('button', { className: 'btn', disabled: job_on() || !!S.running, onclick: async () => { if (await dialog(t.upscalers[n][0], t.up_ask[n] + t.up_ask_end, t.up_button)) start_job(n); } }, t.up_button));
   return card(t.up_title, have.length ? [choice(t.upscaler, [['off', T.off], ...have.map(n => [n, t.upscalers[n][0]])], have.includes(now) ? now : 'off', v => save(v, step)), have.includes(now) ? choice(t.up_how, steps, step, v => save(now, v)) : null] : null,
-    S.can_rebuild && S.installed ? can.filter(n => !S.upscalers[n]).map(get) : null);
+    S.can_rebuild && S.installed ? can.filter(n => !here[n]).map(get) : null);
 }
 
+// the volumes, the sound's format, subtitles: they were on the game's own page AUDIO (src/game_options.cpp)
+function sound_card() {
+  const t = T.sound, volume = (words, name) => {
+    const out = h('output', { className: 'small' }), say = () => { out.textContent = +r.value ? r.value + '%' : T.off; };
+    const r = h('input', { type: 'range', min: 0, max: 100, step: 5, 'aria-label': words[0], title: words[1], oninput: () => say(), onchange: () => set(name, r.value) }); r.value = Math.min(Math.max(parseInt(val(name, '100'), 10) || 0, 0), 100); say();
+    return row(words, h('div', { className: 'slide volume' }, r, out)); };
+  return card(t.title, volume(t.music, 'TM_SOUND_MUSIC'), volume(t.effects, 'TM_SOUND_EFFECTS'), volume(t.voices, 'TM_SOUND_VOICES'), select(t.format, 'TM_SOUND_FORMAT', '3', Object.entries(t.formats)), toggle(t.subtitles, 'TM_SUBTITLES', false));
+}
+// the connected screens, numbered from left to right; a chosen one that is away stays chosen
+function screen_list() {
+  const t = T.graphics, now = val('PS3_SCREEN', ''), list = (S.screens ?? []).map((s, i) => [s.id, apart(`${i + 1} · ${s.name ? s.name + ' · ' : ''}${s.w} x ${s.h}`) + (s.main ? ` (${t.screen_main})` : '')]);
+  if (now && !list.some(([id]) => id.toLowerCase() === now.toLowerCase())) list.push([now, t.screen_away]);
+  return list;
+}
+const screen_choice = words => { const list = screen_list(); return list.length > 1 ? select(words, 'PS3_SCREEN', '', [['', T.auto], ...list]) : null; };
 // ---- pages ----
+const FPS = t => [['0', t.no_limit], ['30', t.fps30], ...[...new Set([40, 45, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240, +fps_limit()])].filter(n => n && n !== 30).sort((a, b) => a - b).map(n => [String(n), n + ' fps'])];
+const set_fps = async v => { await set('TM_FPS', v); if (val('RSX_FPS_LIMIT', '0') !== '0') await set('RSX_FPS_LIMIT', '0'); };
+// pictures made on this PC from the player's game (launcher/car_picture.cpp, poster.cpp): kept, so that nothing blinks when the page is drawn again
+const arts = {}, art = (file, name, instead) => { const i = arts[file] ??= h('img', { className: 'art ' + name, alt: '', draggable: false, onerror: () => { delete arts[file]; instead ? i.replaceWith(instead()) : i.remove(); }, src: 'plan/' + file }); return i; };
 const pages = {
   play() {
-    const t = T.play, own = val('PS3_BORDERLESS', '1') !== '0', scale = { 1: '720p', 2: '1440p', 3: '4K' }[val('RSX_RENDER_SCALE', '1')] ?? '';
-    const want = val('LD_GPU', '').toLowerCase(), gpu = (want && S.gpus.find(g => g.name.toLowerCase().includes(want))) || [...S.gpus].sort((a, b) => b.mb - a.mb)[0];
-    const tile = (a, b, to) => h('button', { className: 'tile', onclick: () => go(to) }, h('span', { className: 'small' }, a), h('b', { title: b }, b));
+    const t = T.play, g = T.graphics, own_name = () => h('img', { className: 'name own', src: 'logo.webp', alt: 'Scrapyard Engine' });
     const big = S.installed ? h('button', { id: 'play', className: 'big' + (S.running ? ' on' : ''), disabled: !!S.running || job_alone(), onclick: start }, S.running ? t.running : t.button) : h('button', { className: 'big', onclick: () => go('game') }, t.setup);
-    return [h('img', { className: 'title', src: 'title.webp', alt: 'Scrapyard Engine' }),
-      h('div', { className: 'start' }, h('div', { className: 'ignite' }, play_fire, big),
-        h('div', { className: 'state' }, h('span', { className: S.installed ? 'good' : 'warn' }, S.running && S.installed ? t.is_running : job_on() ? T.job[S.job.what] + ' …' : S.installed ? t.ready : t.none), h('span', { className: 'small' }, S.installed ? t.copy : t.none_sub))),
-      h('div', { className: 'tiles' }, tile(t.display, `${own ? t.borderless : t.window} · ${scale} · ${fps_limit() === '0' ? T.graphics.no_limit : fps_limit() + ' fps'}`, 'graphics'), tile(t.controls, val('PAD_PLAYERS', 'shared') === 'shared' ? t.shared : t.two, 'controls'), tile(t.gpu, gpu ? gpu.name : '?', 'graphics'), tile(t.shaders, S.shaders ? S.shaders + t.saved : t.no_shaders, 'performance'), online_tile())];
+    const quick = (words, options, now, change) => h('label', {}, h('span', { className: 'small' }, words), h('select', { onchange: async e => { await change(e.target.value); refresh_quietly(); } }, options.map(([v, n]) => h('option', { value: v, selected: v === now }, n)))), full = is_on('PS3_BORDERLESS', true), screens = screen_list();
+    const where = [...(screens.length > 1 ? [['', `${t.borderless} · ${T.auto}`], ...screens.map(([id, n]) => [id, `${t.borderless} · ${n}`])] : [['', t.borderless]]), ['window', t.window]];
+    return [h('div', { className: 'hero' }, S.files ? art('clown.png', 'clown') : null,
+        h('div', { className: 'front' }, own_name(), S.files ? art('title.png', 'name') : null, h('div', { className: 'ignite' }, play_fire, big),
+          h('div', { className: 'state' }, h('span', { className: S.installed ? 'good' : 'warn' }, S.running && S.installed ? t.is_running : job_on() ? T.job[S.job.what] + ' …' : S.installed ? t.ready : t.none), S.installed ? null : h('span', { className: 'small' }, t.none_sub)))),
+      h('div', { className: 'quick' }, quick(g.screen[0], where, full ? val('PS3_SCREEN', '') : 'window', async v => { await set('PS3_BORDERLESS', v === 'window' ? 0 : 1); if (v === '') await unset('PS3_SCREEN'); else if (v !== 'window') await set('PS3_SCREEN', v); }),
+        quick(g.scale[0], [['1', g.scale1], ['2', g.scale2], ['3', g.scale3]], val('RSX_RENDER_SCALE', '1'), v => set('RSX_RENDER_SCALE', v)), quick(g.fps[0], FPS(g), fps_limit(), set_fps), online_tile())];
   },
   graphics() {
     const t = T.graphics, sizes = ['1280x720', '1600x900', '1920x1080', '2560x1440', '3840x2160'];
-    return [head(T.pages.graphics, T.next_start, btn(T.profiles.title, () => go('profiles'))),
-      card(t.display, toggle(t.borderless, 'PS3_BORDERLESS', true), select(t.window, 'PS3_WINDOW', '1280x720', sizes.map(s => [s, s.replace('x', ' x ')])), select(t.gpu, 'LD_GPU', '', [['', T.auto], ...S.gpus.map(g => [g.name, g.name])]), choice(t.fps, [['0', t.no_limit], ['30', t.fps30], ...[...new Set([40, 45, 50, 60, 75, 90, 100, 120, 144, 165, 180, 240, +fps_limit()])].filter(n => n && n !== 30).sort((a, b) => a - b).map(n => [String(n), n + ' fps'])], fps_limit(), async v => { await set('TM_FPS', v); if (val('RSX_FPS_LIMIT', '0') !== '0') await set('RSX_FPS_LIMIT', '0'); }),
-        select(t.vsync, 'RSX_VSYNC', 'off', Object.entries(t.vsyncs)), select(t.reflex, 'RSX_REFLEX', '0', [['0', T.off], ['1', T.on], ['2', t.boost]])),
-      card(t.picture, choice(t.scale, [['1', t.scale1], ['2', t.scale2], ['3', t.scale3]], val('RSX_RENDER_SCALE', '1'), async v => { await set('RSX_RENDER_SCALE', v); again(); }), toggle(t.fsr, 'RSX_FSR', true), select(t.sharp, 'RSX_FSR_SHARPNESS', '0.2', Object.entries(t.sharps).sort((a, b) => a[0] - b[0])),
-        flip(t.aa, !is_on('TM_NO_MLAA', false), on => set('TM_NO_MLAA', on ? 0 : 1)), select(t.distance, 'TM_DRAW_DISTANCE', '2', Object.entries(t.distances)),
-        select(t.wide, 'TM_WIDE', 'off', Object.entries(t.wides)), select(t.fov, 'TM_FOV', '100', [80, 90, 100, 110, 120, 130].map(n => [String(n), n + '%'])), row(t.photo, btn(t.pictures, () => act('open', 'pictures'))),
-        flip(t.replay, is_on('TM_REPLAY', true), on => set('TM_REPLAY', on ? 1 : 0), btn(t.films, () => act('open', 'replays')))),
-      card(t.hdr_title, select(t.hdr, 'TM_HDR', 'auto', [['off', T.off], ['auto', t.hdr_auto]]), select(t.hdr_white, 'TM_HDR_WHITE', '200', [100, 150, 200, 250, 300, 400].map(n => [String(n), n + ' nits'])), select(t.hdr_high, 'TM_HDR_HIGHLIGHTS', '100', [['0', T.off], ...[50, 75, 100, 125, 150, 200].map(n => [String(n), n + '%'])])),
+    return [card(t.display, toggle(t.borderless, 'PS3_BORDERLESS', true), screen_choice(t.screen), select(t.window, 'PS3_WINDOW', '1280x720', sizes.map(s => [s, s.replace('x', ' x ')])), choice(t.scale, [['1', t.scale1], ['2', t.scale2], ['3', t.scale3]], val('RSX_RENDER_SCALE', '1'), async v => { await set('RSX_RENDER_SCALE', v); again(); }), choice(t.fps, FPS(t), fps_limit(), set_fps)),
       job_card('dlss', 'fsr', 'xess'),
       upscaler_card(t),
       job_card('hd'),
-      card(t.hd_title, S.hd ? toggle(t.hd, 'TM_HD', false) : null, S.installed ? row(t.hd_make, S.hd ? h('span', { className: S.hd_done ? 'good' : 'soft' }, `${S.hd} · ${size(S.hd_bytes)}`) : null, S.hd_done ? null : h('button', { className: 'btn', disabled: job_on(), onclick: async () => { if (await dialog(t.hd_make[0], t.hd_ask, t.hd_button)) start_job('hd'); } }, S.hd ? t.hd_go_on : t.hd_button)) : null)];
+      card(t.hd_title, S.hd ? toggle(t.hd, 'TM_HD', false) : null, S.installed ? row(t.hd_make, S.hd ? h('span', { className: S.hd_done ? 'good' : 'soft' }, `${S.hd} · ${size(S.hd_bytes)}`) : null, S.hd_done ? null : h('button', { className: 'btn', disabled: job_on(), onclick: async () => { if (await dialog(t.hd_make[0], t.hd_ask, t.hd_button)) start_job('hd'); } }, S.hd ? t.hd_go_on : t.hd_button)) : null),
+      more('graphics', select(t.wide, 'TM_WIDE', 'off', Object.entries(t.wides)), select(t.fov, 'TM_FOV', '100', [80, 90, 100, 110, 120, 130].map(n => [String(n), n + '%'])), select(t.distance, 'TM_DRAW_DISTANCE', '2', Object.entries(t.distances)),
+        select(t.vsync, 'RSX_VSYNC', 'off', Object.entries(t.vsyncs)), select(t.reflex, 'RSX_REFLEX', '0', [['0', T.off], ['1', T.on], ['2', t.boost]]),
+        flip(t.aa, !is_on('TM_NO_MLAA', false), on => set('TM_NO_MLAA', on ? 0 : 1)), toggle(t.fsr, 'RSX_FSR', true), select(t.sharp, 'RSX_FSR_SHARPNESS', '0.2', Object.entries(t.sharps).sort((a, b) => a[0] - b[0])),
+        select(t.hdr, 'TM_HDR', 'auto', [['off', T.off], ['auto', t.hdr_auto]]), select(t.hdr_white, 'TM_HDR_WHITE', '200', [100, 150, 200, 250, 300, 400].map(n => [String(n), n + ' nits'])), select(t.hdr_high, 'TM_HDR_HIGHLIGHTS', '100', [['0', T.off], ...[50, 75, 100, 125, 150, 200].map(n => [String(n), n + '%'])]),
+        select(t.gpu, 'LD_GPU', '', [['', T.auto], ...S.gpus.map(g => [g.name, g.name])]), select(t.renderer, 'TM_RENDERER', 'directx', [['directx', 'DirectX 12'], ['vulkan', 'Vulkan']], again))];
   },
   controls() {
     const t = T.controls, keys = binds('PAD_KEYS', KEYS), pads = binds('PAD_BUTTONS', PADS), ps = val('TM_PAD_STYLE', 'auto') !== 'xbox', name = b => b === 'NONE' ? t.none : ps && PS[b] || FACE[b] || b;
     const line = a => h('div', { className: 'bind' }, h('span', {}, t.names[a]),
       h('button', { className: 'key' + (keys[a] === 'NONE' ? ' none' : ''), 'aria-label': `${t.names[a]}, ${t.keyboard}`, onclick: e => bind_key(e.currentTarget, a) }, keys[a] === 'NONE' ? t.none : keys[a].split('+').join(' / ')),
-      a in PADS ? h('button', { className: 'key' + (pads[a] === 'NONE' ? ' none' : ''), 'aria-label': `${t.names[a]}, ${t.pad}`, onclick: e => bind_pad(e.currentTarget, a) }, name(pads[a])) : h('button', { className: 'key fixed', disabled: true }, t.stick));
+      a in PADS ? h('button', { className: 'key' + (pads[a] === 'NONE' ? ' none' : name(pads[a]).length > 10 ? ' long' : ''), 'aria-label': `${t.names[a]}, ${t.pad}`, onclick: e => bind_pad(e.currentTarget, a) }, name(pads[a])) : h('button', { className: 'key fixed', disabled: true }, t.stick));
     const top = () => h('div', { className: 'bind top' }, h('span', {}, t.action), h('div', { className: 'key' }, t.keyboard), h('div', { className: 'key' }, t.pad));
     const pct = list => list.map(n => [String(n), n + '%']), dead = [...pct([0, 5, 10, 15, 20, 25, 30]), ['fine', t.fine]];
     const restore = btn(t.restore, async () => { if (await dialog(t.restore, t.restore_ask, t.restore)) { for (const [n, d] of [['PAD_KEYS', KEYS], ['PAD_BUTTONS', PADS]]) await save_binds(n, d, { ...d }); for (const n of ['TM_VOICE_KEY', 'TM_CHAT_KEY']) await unset(n); show(); toast(t.restored); } });
     return [head(T.pages.controls, t.sub, restore),
+      card(t.options, choice(t.style, [['auto', T.auto], ['ps', t.ps], ['xbox', t.xbox]], val('TM_PAD_STYLE', 'auto'), async v => { await set('TM_PAD_STYLE', v); again(); }), toggle(t.mouse, 'TM_MENU_MOUSE', true), select(t.players, 'PAD_PLAYERS', 'shared', Object.entries(t.player))),
       h('div', { className: 'two' }, card(t.actions, top(), ['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'l2', 'r2', 'l3', 'r3', 'start', 'select'].map(line)), card(t.moves, top(), ['lup', 'ldown', 'lleft', 'lright', 'up', 'down', 'left', 'right', 'rup', 'rdown', 'rleft', 'rright'].map(line))),
       h('div', { className: 'small' }, t.hint),
-      card(t.options, choice(t.style, [['auto', T.auto], ['ps', t.ps], ['xbox', t.xbox]], val('TM_PAD_STYLE', 'auto'), async v => { await set('TM_PAD_STYLE', v); again(); }), toggle(t.mouse, 'TM_MENU_MOUSE', true), select(t.players, 'PAD_PLAYERS', 'shared', Object.entries(t.player))),
-      card(t.talk, choice(t.voice, Object.entries(t.voices), ['open', 'off'].includes(val('TM_VOICE', 'ptt')) ? val('TM_VOICE', 'ptt') : 'ptt', async v => { await set('TM_VOICE', v); again(); }), val('TM_VOICE', 'ptt') === 'off' ? null : own_key(val('TM_VOICE', 'ptt') === 'open' ? t.voice_switch : t.voice_key, 'TM_VOICE_KEY', 'V', true),
-        val('TM_VOICE', 'ptt') === 'off' ? null : select(t.voice_volume, 'TM_VOICE_VOLUME', '100', pct([25, 50, 75, 100, 150, 200])), own_key(t.chat_key, 'TM_CHAT_KEY', 'T', false)),
-      card(t.controller, select(t.vibration, 'PAD_VIBRATION', '100', [['0', T.off], ...pct([25, 50, 75, 100, 150, 200])]), select(t.dead_left, 'PAD_DEADZONE_LEFT', '0', dead), select(t.dead_right, 'PAD_DEADZONE_RIGHT', '0', dead), select(t.sens, 'PAD_SENS_RIGHT', '100', pct([50, 75, 100, 125, 150, 200])),
-        toggle(t.invert, 'PAD_INVERT_RIGHT_Y', false), toggle(t.dash, 'PAD_DASH', true), toggle(t.light, 'PAD_LIGHT_BAR', true))];
+      card(t.controller, select(t.vibration, 'PAD_VIBRATION', '100', [['0', T.off], ...pct([25, 50, 75, 100, 150, 200])]), select(t.sens, 'PAD_SENS_RIGHT', '100', pct([50, 75, 100, 125, 150, 200])), toggle(t.invert, 'PAD_INVERT_RIGHT_Y', false)),
+      more('controls', select(t.dead_left, 'PAD_DEADZONE_LEFT', '0', dead), select(t.dead_right, 'PAD_DEADZONE_RIGHT', '0', dead), toggle(t.dash, 'PAD_DASH', true), toggle(t.light, 'PAD_LIGHT_BAR', true))];
+  },
+  sound() {
+    const t = T.controls, pct = list => list.map(n => [String(n), n + '%']), voice = ['open', 'off'].includes(val('TM_VOICE', 'ptt')) ? val('TM_VOICE', 'ptt') : 'ptt';
+    return [sound_card(), card(t.talk, choice(t.voice, Object.entries(t.voices), voice, async v => { await set('TM_VOICE', v); again(); }), voice === 'off' ? null : own_key(voice === 'open' ? t.voice_switch : t.voice_key, 'TM_VOICE_KEY', 'V', true),
+      voice === 'off' ? null : select(t.voice_volume, 'TM_VOICE_VOLUME', '100', pct([25, 50, 75, 100, 150, 200])), own_key(t.chat_key, 'TM_CHAT_KEY', 'T', false))];
   },
   performance() {
     const t = T.performance, w = val('TM_JQ_WORKERS'), x = val('TM_JQ_EXTRA', '0'), jobs = w === undefined ? '' : `${w}+${x}`;
     const state = h('span'), tell = () => { state.textContent = t.ready[ready] ?? ''; state.className = ready === 'ready' ? 'good' : 'warn'; };
     if (ready) tell(); else if (S.installed && !job_on()) ask('shaders_ready').then(r => { ready = r; if (r) again(); }, () => {});
-    return [head(T.pages.performance, T.next_start, btn(T.bench.title, () => go('benchmark'))),
+    return [card(T.bench.title, row([t.bench[0], T.bench.sub], btn(T.bench.title, () => go('benchmark'), true))),
       card(t.pc, row([t.cpu, ''], h('span', { className: 'soft' }, `${S.cpu} · ${S.threads}${t.threads}`)), toggle(t.high, 'TM_HIGH_PERF', false)),
-      card(t.game, choice([t.jobs[0], t.jobs[1] + S.auto_jobs], [['', T.auto], ['4+0', t.low], ['6+6', t.high_jobs]], jobs, async v => { const [a, b] = v.split('+'); if (v) { await set('TM_JQ_WORKERS', a); await set('TM_JQ_EXTRA', b); } else { await unset('TM_JQ_WORKERS'); await unset('TM_JQ_EXTRA'); } }),
-        toggle(t.sound, 'TM_SOUND_CORE', S.threads >= 8), select(t.fps, 'RSX_SHOW_FPS', '0', [['0', T.off], ['1', t.fps_small], ['2', t.fps_full]]), select(t.corner, 'RSX_PERF_CORNER', 'tl', Object.entries(t.corners)), toggle(t.intro, 'TM_SKIP_INTRO', true)),
-      card(t.menu_title, toggle(t.menu, 'TM_GAME_MENU', true), select(t.menu_solid, 'TM_MENU_OPACITY', '90', [['100', t.solid], ...['90', '80', '70', '60', '50', '40', '25'].map(n => [n, n + '%'])]), select(t.menu_size, 'TM_MENU_SIZE', '100', ['75', '90', '100', '115', '130', '150'].map(n => [n, n + '%'])), toggle(t.menu_full, 'TM_MENU_FULL', false)),
-      card(t.launcher, flip(t.motion, is_on('TM_LAUNCHER_MOTION', true), on => { set('TM_LAUNCHER_MOTION', on ? 1 : 0); be_calm(!on); })),
       job_card('shaders'),
-      card(t.shaders, S.installed ? row(t.prepare, state, h('button', { className: 'btn', disabled: job_on() || !!S.running, onclick: () => start_job('shaders') }, ready === 'ready' ? t.prepare_again : t.prepare_button)) : null, row(t.saved, h('span', { className: 'soft' }, `${S.shaders} · ${size(S.shader_bytes)}`)))];
+      card(t.shaders, S.installed ? row(t.prepare, state, h('button', { className: 'btn', disabled: job_on() || !!S.running, onclick: () => start_job('shaders') }, ready === 'ready' ? t.prepare_again : t.prepare_button)) : null, row(t.saved, h('span', { className: 'soft' }, `${S.shaders} · ${size(S.shader_bytes)}`))),
+      more('performance', choice([t.jobs[0], t.jobs[1] + S.auto_jobs], [['', T.auto], ['4+0', t.low], ['6+6', t.high_jobs]], jobs, async v => { const [a, b] = v.split('+'); if (v) { await set('TM_JQ_WORKERS', a); await set('TM_JQ_EXTRA', b); } else { await unset('TM_JQ_WORKERS'); await unset('TM_JQ_EXTRA'); } }), toggle(t.sound, 'TM_SOUND_CORE', S.threads >= 8))];
+  },
+  general() {
+    const t = T.performance;
+    return [card(t.launcher, select(t.language, 'TM_LAUNCHER_LANG', '', [['', t.as_windows], ...Object.entries(LANGUAGES)], speak_now), flip(t.motion, is_on('TM_LAUNCHER_MOTION', true), on => { set('TM_LAUNCHER_MOTION', on ? 1 : 0); be_calm(!on); })),
+      card(t.game, toggle(t.intro, 'TM_SKIP_INTRO', true)),
+      card(t.menu_title, toggle(t.menu, 'TM_GAME_MENU', true), select(t.menu_size, 'TM_MENU_SIZE', '100', ['75', '90', '100', '115', '130', '150'].map(n => [n, n + '%'])), select(t.menu_solid, 'TM_MENU_OPACITY', '90', [['100', t.solid], ...['90', '80', '70', '60', '50', '40', '25'].map(n => [n, n + '%'])]), toggle(t.menu_full, 'TM_MENU_FULL', false)),
+      update_card()];
   },
   saves() {
     const box = h('div'), t = T.saves; box.style.display = 'contents';
@@ -242,19 +274,22 @@ const pages = {
       edit.push(toggle(t.unlock, 'TM_UNLOCK_ALL', false));
       const when = d.last && d.last.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d).*/, '$1-$2-$3 $4:$5:$6');
       edit.push(row([t.undo[0], when ? t.undo[1] + when : t.no_undo], h('button', { className: 'btn', disabled: !when, onclick: async () => { if (await dialog(t.undo_button, t.undo_ask, t.undo_button)) change(t.undone, 'save_undo'); } }, t.undo_button)));
-      parts.push(card(t.edit, edit)); if (results) parts.push(results); box.replaceChildren(...parts);
+      parts.push(card(t.edit, edit)); box.replaceChildren(...parts);
     }
-    let results = null;
+    act('saves').then(d => d && draw(d));
+    return [head(T.pages.saves, t.sub, btn(t.import, async () => { const d = await act('save_import'); if (d) { draw(d); toast(t.imported); } }), btn(t.open, () => act('open', 'saves'))), box];
+  },
+  results() {
+    const box = h('div'), t = T.saves; box.style.display = 'contents';
     const clock = s => `${Math.floor(s / 60)}:${(s % 60).toFixed(2).padStart(5, '0')}`;
     act('records').then(list => {
       const best = new Map(); for (const r of (list || []).filter(r => r.event)) { const k = r.event * 4 + r.hard, b = best.get(k); best.set(k, { ...(b && b.secs <= r.secs ? b : r), n: (b ? b.n : 0) + 1 }); }
       const lines = [...best].sort((a, b) => a[0] - b[0]).map(([, r]) => row([`${t.event}${r.event} · ${t.hard[r.hard] ?? ''}`, `${r.when} · ${r.n}${t.times}`], h('b', {}, clock(r.secs))));
       const maps = new Map(); for (const r of (list || []).filter(r => r.map)) { const m = maps.get(r.map) || { n: 0, won: 0, kills: 0 }; m.n++; m.kills = Math.max(m.kills, r.kills); if (r.result === 'won') { m.won++; if (!m.best || r.secs < m.best) m.best = r.secs; } maps.set(r.map, m); }
       const fights = [...maps].map(([k, m]) => with_photo(k, row([T.arena.maps[k] ?? k, t.fights(m)], h('b', {}, m.best ? clock(m.best) : ''))));
-      results = h('div', {}, card(t.results, lines.length ? lines : row(t.no_results)), card(t.challenges, fights.length ? [row([t.totals[0], t.total(totals(list || []))]), ...fights] : row(t.no_challenges))); results.style.display = 'contents'; if (box.childElementCount) box.append(results);
+      box.replaceChildren(card(t.results, lines.length ? lines : row(t.no_results)), card(t.challenges, fights.length ? [row([t.totals[0], t.total(totals(list || []))]), ...fights] : row(t.no_challenges)));
     });
-    act('saves').then(d => d && draw(d));
-    return [head(T.pages.saves, t.sub, btn(t.import, async () => { const d = await act('save_import'); if (d) { draw(d); toast(t.imported); } }), btn(t.open, () => act('open', 'saves'))), box];
+    return [head(T.pages.results, t.results_sub), box];
   },
   game() {
     const t = T.game, said = h('span', { className: 'soft' }), found = h('div'); found.style.display = 'contents';
@@ -279,7 +314,7 @@ const pages = {
       const pick_program = async () => { const c = await act('choose_eboot'); if (c) { chosen.eboot = c; draw_setup(); } };
       setup.replaceChildren(h('h2', {}, t.setup), h('div', { className: 'soft' }, t.setup_sub),
         row(t.source, h('span', { className: source ? 'good path' : 'soft' }, chosen.source ? chosen.source.path.split(/[\\/]/).filter(Boolean).pop() : source ? t.source_there : ''), btn(t.choose_iso, () => choose('iso')), btn(t.choose_folder, () => choose('folder'))),
-        S.files ? null : row(t.eboot_row, h('span', { className: program ? 'good' : chosen.eboot ? 'bad' : asks ? 'warn' : 'soft' }, chosen.eboot ? t.eboot_state[chosen.eboot.state] : asks ? auto ? t.eboot_auto : t.eboot_asks : t.eboot_not), btn(t.choose_eboot, pick_program)),
+        ...(S.files ? [] : [row(t.eboot_row, h('span', { className: program ? 'good' : chosen.eboot ? 'bad' : asks ? 'warn' : 'soft' }, chosen.eboot ? t.eboot_state[chosen.eboot.state] : asks ? auto ? t.eboot_auto : t.eboot_asks : t.eboot_not), btn(t.choose_eboot, pick_program))]),
         row(t.tools, h('span', { className: !tool_list ? 'soft' : missing.length ? 'warn' : 'good' }, !tool_list ? t.looking : missing.length ? '' : t.all_there), tool_list ? btn(t.look, look) : null, missing.length ? h('button', { className: 'btn hot', disabled: job_on(), onclick: async () => { if (await dialog(t.install_all, t.install_ask + '\n\n' + missing.map(x => x.name).join('\n'), t.install_all)) start_job('tools'); } }, t.install_all) : null),
         ...missing.map(x => row([x.name, x.get], btn(t.install, () => act('install', x.name)))),
         h('div', { className: 'row' }, h('div', { className: 'what' }), h('button', { className: 'btn hot', disabled: !go_on, onclick: async () => { const rpcs3 = asks && !program && auto; if (rpcs3) { if (!await dialog(t.auto_dialog[0], t.auto_dialog[1], t.auto_dialog[2])) return; } else if (asks && !program) { if (await dialog(t.eboot_dialog[0], t.eboot_dialog[1], t.choose_eboot)) pick_program(); return; }
@@ -288,56 +323,75 @@ const pages = {
     if (!S.installed) { draw_setup(); if (!tool_list && S.can_rebuild) look(); }
     return [head(T.pages.game, t.sub), job_card('setup', 'build', 'tools'), S.installed || !S.can_rebuild ? null : setup,
       card(t.installed, row([S.files ? t.state[0] : t.missing, S.root], S.installed ? h('span', { className: 'good' }, T.play.ready) : null, btn(t.open, () => act('open', 'game'))), S.files ? row(t.verify, said, verify) : null, S.can_rebuild && S.installed ? row(t.rebuild, h('button', { className: 'btn', disabled: job_on() || !!S.running, onclick: async () => { if (await dialog(t.rebuild[0], t.rebuild[1], t.rebuild_button)) start_job('build'); } }, t.rebuild_button)) : null, row(t.log, btn(t.log_button, () => act('open', 'log'))), row(t.report, btn(t.report_open, () => act('open', 'reports')), btn(t.report_button, make_report))),
-      update_card(),
-      S.installed ? card(t.extra, toggle(t.dlc, 'TM_DLC', true)) : null,
       !S.installed && S.can_rebuild ? null : h('div', {}, h('h2', {}, t.check), h('div', { className: 'soft' }, t.check_sub)),
       !S.installed && S.can_rebuild ? null : h('div', { className: 'two pick' }, h('div', { className: 'card' }, h('h2', {}, t.iso), h('div', { className: 'soft' }, t.iso_sub), btn(t.choose_iso, () => choose('iso'), true)), h('div', { className: 'card' }, h('h2', {}, t.folder), h('div', { className: 'soft' }, t.folder_sub), btn(t.choose_folder, () => choose('folder')))),
       found];
   },
 };
 async function start() { const b = $('#play'); b.disabled = true; b.classList.add('on'); stage.surge = 1.6; kindle(); if (!await act('play')) { b.disabled = false; b.classList.remove('on'); } }
-// pages without a button of their own in the dock; they stand behind the one named here
-const BEHIND = { profiles: 'graphics', benchmark: 'performance' }, dock_of = p => BEHIND[p] ?? p;
+
+// ---- where everything is: five sections, their pages, and pages without a tab that stand behind the one named here ----
+const SECTIONS = { play: ['play'], online: ['online', 'friends', 'ranking', 'account'], extras: ['vehicles', 'arena', 'mods', 'cheats'], mine: ['saves', 'trophies', 'results', 'replays'], settings: ['graphics', 'hud', 'sound', 'controls', 'performance', 'general', 'game'] };
+const BEHIND = { profiles: 'graphics', benchmark: 'performance' }, tab_of = p => BEHIND[p] ?? p, section_of = p => Object.keys(SECTIONS).find(s => SECTIONS[s].includes(tab_of(p))) ?? 'play', last = {};
+let query = '', kept_sets = null;      // what is looked for in the settings; the saved settings (launcher/profiles.cpp)
+// Every row of the settings pages whose words (or choices) have what was typed; they are the real ones and work here
+function found() {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean), out = [];
+  for (const p of SECTIONS.settings) {
+    const all = h('div', {}, pages[p]().filter(x => x && x.id !== 'job')), rows = [...all.querySelectorAll('.row,.slide,.bind:not(.top)')].filter(r => { const t = r.textContent.toLowerCase(); return !r.parentElement.closest('.row') && words.every(w => t.includes(w)); });
+    if (rows.length) out.push(h('section', { className: 'card' }, h('h2', {}, T.pages[p]), rows)); }
+  return out.length ? out : [h('div', { className: 'gone' }, h('b', {}, T.settings.none), T.settings.none_sub)];
+}
+const show_body = () => $('#page').replaceChildren(...(query && section_of(page) === 'settings' ? found() : pages[page]().filter(Boolean)));
+// Settings are kept as soon as they are changed; here whole sets of them are kept and put into use
+function apply_bar() {
+  const t = T.settings, box = h('div', { className: 'applybar' });
+  const draw = d => {
+    kept_sets = d; const used = d.list.find(p => p.used)?.name ?? '', pick = h('select', { 'aria-label': t.sets }, d.list.length ? d.list.map(p => h('option', { value: p.name, selected: p.name === used }, p.name)) : h('option', { value: '' }, t.no_sets));
+    const use = btn(t.apply, async () => { const text = await act('profile_text', pick.value), look = text && await act('profile_look', text); if (!look) return; if (!look.changes.length) return toast(T.profiles.no_changes); await profile_dialog(look, text, false); again(); }, true); use.disabled = pick.disabled = !d.list.length;
+    box.replaceChildren(h('div', { className: 'what' }, h('b', { className: S.running ? 'warn' : '' }, S.running ? t.running : t.kept), h('div', { className: 'small' }, t.sets_sub)), pick, use, btn(t.save, () => save_profile(draw)), btn(t.manage, () => go('profiles'))); };
+  if (kept_sets) draw(kept_sets); else box.append(h('div', { className: 'what' }, h('b', {}, t.kept), h('div', { className: 'small' }, t.sets_sub))); act('profiles').then(d => d && draw(d)); return box;
+}
+function draw_top() {
+  const s = section_of(page), tabs = SECTIONS[s], tab = p => { const b = h('button', { role: 'tab', 'aria-selected': !query && p === tab_of(page), onclick: () => go(p) }, T.pages[p]); b.dataset.page = p; return b; }, set_up = !!S.setup;
+  const find = s !== 'settings' ? null : h('input', { type: 'search', className: 'find', id: 'find', value: query, maxLength: 40, spellcheck: false, placeholder: T.settings.search, 'aria-label': T.settings.search, oninput: () => { query = find.value.trim(); if (BEHIND[page]) page = tab_of(page); show_body(); $('#page').scrollTop = 0; mark(); } });
+  $('#top').replaceChildren(...(s === 'play' || set_up ? [] : [h('div', { className: 'headline' }, h('div', {}, h('h1', {}, T.sections[s][0]), h('div', { className: 'soft' }, T.sections[s][1])), find), s === 'settings' ? apply_bar() : h('div', { className: 'tabs', role: 'tablist' }, tabs.map(tab))]));
+  $('#cats').replaceChildren(...(s === 'settings' && !set_up ? tabs.map(tab) : []));
+}
+const mark = () => { for (const b of document.querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', !query && b.dataset.page === tab_of(page)); };
 function show() {
-  if (S.setup) page = 'install'; document.querySelector('nav').hidden = !!S.setup;
+  if (S.setup) page = 'install'; $('#rail').hidden = !!S.setup; document.body.style.gridTemplateColumns = S.setup ? 'minmax(0,1fr)' : '';
   be_calm(!is_on('TM_LAUNCHER_MOTION', true));
   if (stop_listening) stop_listening();
-  for (const b of $('#links').children) b.dataset.page === dock_of(page) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
-  $('#page').className = page; document.body.dataset.page = page; stage.want = page === 'play' ? 1 : 0;
-  $('#page').replaceChildren(...pages[page]().filter(Boolean)); $('#page').scrollTop = 0; kindle();
+  for (const b of $('#links').children) b.dataset.section === section_of(page) ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+  $('#page').className = page; document.body.dataset.page = page; draw_top(); show_body(); $('#page').scrollTop = 0; kindle();
 }
-function go(p) {   // the new page comes in from the side its button is on
-  const order = Object.keys(T.pages), side = Math.sign(order.indexOf(dock_of(p)) - order.indexOf(dock_of(page)) || (BEHIND[p] ? 1 : BEHIND[page] ? -1 : 0)), b = $(`#links [data-page=${dock_of(p)}]`).getBoundingClientRect(); page = p; show(); refresh_quietly();
-  if (!side || calm.matches) return; strike(b.left + b.width / 2, b.top, 16, .8);
-  [...$('#page').children].forEach((e, i) => e.animate([{ opacity: 0, translate: `${side * 60}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 320, delay: Math.min(i, 6) * 40, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
+function go(p) {   // the new page comes in from the side its tab is on
+  const order = Object.values(SECTIONS).flat(), side = Math.sign(order.indexOf(tab_of(p)) - order.indexOf(tab_of(page)) || (BEHIND[p] ? 1 : BEHIND[page] ? -1 : 0)), up = section_of(p) !== section_of(page); page = p; query = ''; last[section_of(p)] = tab_of(p); show(); refresh_quietly();
+  if (!side || calm.matches || p === 'play') return;
+  [...$('#page').children].forEach((e, i) => e.animate([{ opacity: 0, translate: up ? `0 ${side * 26}px` : `${(RTL ? -side : side) * 34}px 0` }, { opacity: 1, translate: '0 0' }], { duration: 220, delay: Math.min(i, 5) * 25, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' }));
 }
-async function refresh_quietly() { try { S = await ask('state'); } catch { /* the page keeps what it has */ } }
+async function refresh_quietly() { try { for (let n = -1, s; n !== changes; S = n === changes ? s : S) { n = changes; s = await ask('state'); } } catch { /* the page keeps what it has */ } }
 
-// ---- the dock ----
-const ICONS = { play: 'M7 4l13 8-13 8z', hud: 'M3 5h18v14H3zM6.500 8h3v3h-3zM6 16h5M15 16h3M12 12h.01', graphics: 'M3 5h18v11H3zM8 20h8M12 16v4', controls: 'M7 7h10a5 5 0 0 1 4.6 7l-1 3.2a2 2 0 0 1-3.4.7L15 15H9l-2.200 2.900a2 2 0 0 1-3.400-.7l-1-3.200A5 5 0 0 1 7 7zM8 9.500v3M6.500 11h3M16 11h.01',
-  performance: 'M4.200 18a9 9 0 1 1 15.600 0M12 14l4-5.500M12 14h.01', saves: 'M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-6h8v6', replays: 'M4 12a8 8 0 1 0 2.600-5.900M4 4v4.500h4.500M10.500 9l5 3-5 3z', trophies: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1.500a3 3 0 0 0 3 3M17 6h3v1.500a3 3 0 0 1-3 3M12 14v4M8.500 20h7M10 18h4', online: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', arena: 'M3 19l6-11 4 7 2.500-4L21 19zM17 5.500h.01', cheats: 'M12 3l2.600 5.600 6.100.700-4.500 4.200 1.200 6L12 16.500 6.600 19.500l1.200-6L3.300 9.300l6.100-.700z', mods: 'M10 4h4v3a2 2 0 1 0 4 0h2v13H4V7h3a1.500 1.500 0 1 0 3 0z', game: 'M3 6h6l2 2.500h10V19H3z' };
+// ---- the rail ----
+const ICONS = { play: 'M7 4l13 8-13 8z', online: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18', extras: 'M3 14l2-6h14l2 6v4h-3v2h-3v-2H9v2H6v-2H3zM5 14h14M7.500 16h.01M16.500 16h.01', mine: 'M4 4h12l4 4v12H4zM8 4v5h7V4M8 20v-6h8v6', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.500v5M9 14.500v5',
+  trophies: 'M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1.500a3 3 0 0 0 3 3M17 6h3v1.500a3 3 0 0 1-3 3M12 14v4M8.500 20h7M10 18h4' };
 function icon(p) {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), d = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); d.setAttribute('d', ICONS[p]); s.append(d); return s;
 }
 const touched = b => !b.disabled && b.matches(':hover,:focus-visible');
-$('#links').append(...Object.entries(T.pages).map(([p, name]) => { const b = h('button', { onclick: () => { if (p !== page) go(p); } }, icon(p), h('span', { 'data-bold': T.dock[p] ?? name }, T.dock[p] ?? name)); b.dataset.page = p; return b; }));
-$('#links').addEventListener('keydown', e => {
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key], all = [...$('#links').children], b = step && all[all.indexOf(document.activeElement) + step];
-  if (b) { e.preventDefault(); b.focus(); go(b.dataset.page); }
-});
-$('#links').addEventListener('pointerover', kindle); $('#links').addEventListener('pointerout', kindle);
-let runner = null;   // the flame that runs along the dock from the old button to the new one
-burn_licks($('#licks'), 50, 66, dt => {
-  const c = $('#licks').getBoundingClientRect(), list = [...$('#links').children].map(b => { const r = b.getBoundingClientRect(), here = b.dataset.page === dock_of(page); return { x: r.left - c.left + r.width / 2, half: r.width / 2 - 8, top: c.bottom - r.top - 4, want: here ? 1 : touched(b) ? .5 : 0 }; });
-  const goal = list[Object.keys(T.pages).indexOf(dock_of(page))]; runner ??= goal.x; runner = toward(runner, goal.x, dt, 9, 9); const far = Math.abs(goal.x - runner);
-  return [...list, { x: runner, half: 26, top: goal.top - 8, want: far > 24 ? 1 : 0 }];
+$('#links').append(...Object.keys(SECTIONS).map(s => { const b = h('button', { onclick: () => { const to = last[s] ?? SECTIONS[s][0]; if (to !== page) go(to); else if (query) { query = ''; show(); } } }, icon(s), h('span', {}, T.sections[s][0])); b.dataset.section = s; return b; }));
+// the arrow keys go through the sections, and through the tabs of one
+addEventListener('keydown', e => {
+  const at = document.activeElement, list = at?.closest('#links,.tabs,#cats'), step = !list ? 0 : { ArrowDown: 1, ArrowUp: -1, ArrowRight: RTL ? -1 : 1, ArrowLeft: RTL ? 1 : -1 }[e.key] ?? 0, all = step ? [...list.children] : [], i = all.indexOf(at) + step;
+  if (!all[i]) return; e.preventDefault(); if (list.id === 'links') { all[i].focus(); all[i].click(); } else { const p = all[i].dataset.page; go(p); document.querySelector(`[role=tab][data-page=${p}]`)?.focus(); }
 });
 const play_fire = h('canvas', { 'aria-hidden': 'true' });
 burn_licks(play_fire, 74, 80, () => {
-  const b = play_fire.nextElementSibling, c = play_fire.getBoundingClientRect(), r = b.getBoundingClientRect(), hot = touched(b); stage.want = page !== 'play' ? 0 : hot || b.matches('.on') ? 1.2 : 1; if (r.width) { stage.x = r.left + r.width / 2; stage.y = r.top + r.height / 2; }
+  const b = play_fire.nextElementSibling; if (!b) return []; const c = play_fire.getBoundingClientRect(), r = b.getBoundingClientRect(), hot = touched(b);
   return [{ x: r.left - c.left + r.width / 2, half: r.width / 2 - 8, top: c.bottom - r.top - 4, want: hot ? 1 : b.disabled && !b.matches('.on') ? 0 : .42 }];
 });
 fire_rests = () => document.hidden || !!S.running && !document.hasFocus();
-burn_stage($('#fire'));
+burn_air($('#embers')); draw_city($('#city')); { let turn = 0; addEventListener('resize', () => { clearTimeout(turn); turn = setTimeout(() => draw_city($('#city')), 120); }); }
 // extras.js, the last script, asks for the state and shows the first page

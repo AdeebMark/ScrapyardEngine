@@ -64,6 +64,7 @@ enum ps3_ft_kind {
     PS3_FT_SPURS_PM    = 19, /* who = SPU slot, a = wid, b = selectWorkload polls: one policy-module run */
     PS3_FT_BLIT        = 20, /* RSX thread: one NV3089 copy, a = source offset, b = w << 16 | h */
     PS3_FT_SWITCH      = 21, /* one half of an on/off comparison: who = switch, a = 1 on / 0 off */
+    PS3_FT_TASK        = 22, /* who = task of its taskset, a = image, b = thousands of cycles it had: one SPURS task */
 };
 
 /* selectany (a COMDAT "any": one definition kept, every object sees the same

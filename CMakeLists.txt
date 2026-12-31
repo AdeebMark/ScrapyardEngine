@@ -189,6 +189,28 @@ extern void spu_begin_image(int image_id);
         message(STATUS "twistedmetal: ${TM_JOB_COUNT} lifted SPU job(s) and ${TM_PM_COUNT} policy module(s) registered for ${TM_TITLE}")
     endif()
 
+    # libplum asks the player's router for an open port (PCP, NAT-PMP, UPnP; MPL-2.0, docs/licenses/libplum.txt); fetched once, unchanged. Without it: the other ways only.
+    option(TM_PLUM "Ask the router for a port" ON)
+    if(TM_PLUM AND WIN32)
+        set(TM_PLUM_DIR "${CMAKE_CURRENT_BINARY_DIR}/plum-src")
+        if(NOT EXISTS "${TM_PLUM_DIR}/libplum-0.6.0/CMakeLists.txt")
+            file(DOWNLOAD "https://github.com/paullouisageneau/libplum/archive/refs/tags/v0.6.0.tar.gz" "${TM_PLUM_DIR}/plum.tar.gz" STATUS TM_PLUM_GOT TLS_VERIFY ON INACTIVITY_TIMEOUT 30)
+            file(SHA256 "${TM_PLUM_DIR}/plum.tar.gz" TM_PLUM_SUM)
+            if(TM_PLUM_SUM STREQUAL "f8b2290f94b5b38ab26f5b07cb8204eb3af218adbf434a9f0a227e90d80a320c")
+                file(ARCHIVE_EXTRACT INPUT "${TM_PLUM_DIR}/plum.tar.gz" DESTINATION "${TM_PLUM_DIR}")
+            else()
+                message(WARNING "twistedmetal: libplum could not be fetched (${TM_PLUM_GOT}): routers are not asked for a port")
+            endif()
+        endif()
+        file(GLOB TM_PLUM_SOURCES "${TM_PLUM_DIR}/libplum-0.6.0/src/*.c")
+        if(TM_PLUM_SOURCES)
+            add_library(tm_plum STATIC EXCLUDE_FROM_ALL ${TM_PLUM_SOURCES})
+            target_include_directories(tm_plum PUBLIC "${TM_PLUM_DIR}/libplum-0.6.0/include" PRIVATE "${TM_PLUM_DIR}/libplum-0.6.0/include/plum" "${TM_PLUM_DIR}/libplum-0.6.0/src")
+            target_compile_definitions(tm_plum PRIVATE PLUM_STATIC WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS RELEASE=1)
+            target_link_libraries(tm_plum PUBLIC ws2_32 iphlpapi bcrypt)
+        endif()
+    endif()
+
     # Opus packs the voices (BSD licence, docs/licenses/Opus.txt); fetched once from its own page. Without it: no voice chat.
     option(TM_OPUS "Voice chat" ON)
     if(TM_OPUS AND WIN32)
@@ -211,6 +233,27 @@ extern void spu_begin_image(int image_id);
         endif()
     endif()
 
+    # Direct3D 12 on Vulkan for the renderer (src/vk12, docs/vulkan.md), when tools/get_vulkan.py has fetched the headers and glslang. A library of its
+    # own: its headers must not meet ps3recomp's. Without it: DirectX only.
+    set(TM_VK "${CMAKE_CURRENT_SOURCE_DIR}/sdk/vulkan")
+    if(WIN32 AND EXISTS "${TM_VK}/Lib/glslang.lib")
+        add_library(vk12 STATIC src/vk12/vk12_shader.cpp src/vk12/vk12_device.cpp src/vk12/vk12_list.cpp src/vk12/vk12_swap.cpp src/vk12/vk12_upscale.cpp)
+        target_include_directories(vk12 PRIVATE "${TM_VK}/Include")
+        # The Vulkan side of DLSS, FSR and XeSS, each when tools/get_dlss.py has fetched it; rsx_upscale_engine.h is the runtime's.
+        target_include_directories(vk12 PRIVATE "${PS3RECOMP_DIR}/libs/video")
+        target_include_directories(vk12 SYSTEM PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/sdk/dlss/include" "${CMAKE_CURRENT_SOURCE_DIR}/sdk/fsr/upscalers/include" "${CMAKE_CURRENT_SOURCE_DIR}/sdk/fsr/api/include" "${CMAKE_CURRENT_SOURCE_DIR}/sdk/xess/include")
+        target_compile_definitions(vk12 PRIVATE _CRT_SECURE_NO_WARNINGS)
+        # A header that comes later is no reason to compile again for ninja (__has_include); a changed switch is.
+        foreach(f dlss/include/nvsdk_ngx_vk.h fsr/api/include/vk/ffx_api_vk.h xess/include/xess/xess_vk.h)
+            if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/sdk/${f}")
+                get_filename_component(n "${f}" NAME_WE)
+                target_compile_definitions(vk12 PRIVATE HAVE_${n})
+            endif()
+        endforeach()
+        target_compile_options(vk12 PRIVATE /EHsc -Wno-dangling-else -Wno-misleading-indentation -Wno-logical-op-parentheses)
+        target_link_libraries(vk12 INTERFACE "${TM_VK}/Lib/glslang.lib" "${TM_VK}/Lib/glslang-default-resource-limits.lib" "${TM_VK}/Lib/SPIRV-Tools-opt.lib" "${TM_VK}/Lib/SPIRV-Tools.lib")
+    endif()
+
     # The engine without the game code, which is a DLL made on the player's PC (src/code_link.h, tools/make_kit.py).
     option(TM_ENGINE_ONLY "The engine alone, for the download" OFF)
     set(TM_ENGINE_SOURCES
@@ -219,9 +262,16 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tm_inflate.cpp"    # host DEFLATE for the SPU decompressor
         "${CMAKE_CURRENT_SOURCE_DIR}/src/key_prompts.cpp"   # key names instead of PS3 buttons on the keyboard
         "${CMAKE_CURRENT_SOURCE_DIR}/src/menu_mouse.cpp"    # the mouse in the menus
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/game_options.cpp"  # volumes, subtitles, radar
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/free_roam.cpp"     # SINGLE PLAYER > FREE ROAM
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/match_cars.cpp"    # which vehicles a match may have, what opponents drive
         "${CMAKE_CURRENT_SOURCE_DIR}/src/main_menu.cpp"     # EXIT, quick online play, the server's state
         "${CMAKE_CURRENT_SOURCE_DIR}/src/online_go.cpp"     # into a room by itself, results of online matches
         "${CMAKE_CURRENT_SOURCE_DIR}/src/online_people.cpp" # places and pings of the others, TM_PING
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/players_net.cpp"   # the players' network: the server, UDP, rooms
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/ways.cpp"          # the ways from player to player
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/crypt.cpp"         # their keys
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/net/title_sockets.cpp" # the title's sockets on it
         "${CMAKE_CURRENT_SOURCE_DIR}/src/online.cpp"        # other players' vehicles at any frame rate
         "${CMAKE_CURRENT_SOURCE_DIR}/src/arena.cpp"         # designs of the Arena Designer
         "${CMAKE_CURRENT_SOURCE_DIR}/src/arena_map.cpp"     # objects, pick-ups and start places of a map
@@ -230,14 +280,21 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/hud.cpp"            # the parts of the HUD, src/hud_parts.h
         "${CMAKE_CURRENT_SOURCE_DIR}/src/crosshair.cpp"      # a crosshair of the player's own
         "${CMAKE_CURRENT_SOURCE_DIR}/src/editor.cpp"         # My Arena: the map editor in the game (F12)
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/camera.cpp"         # photo mode, wide windows
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/camera.cpp"         # photo mode, a replay's camera
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/wide_view.cpp"      # wide windows, field of view
         "${CMAKE_CURRENT_SOURCE_DIR}/src/replay.cpp"         # the last match as a film, shown after it
         "${CMAKE_CURRENT_SOURCE_DIR}/src/replay_film.cpp"    # its file
         "${CMAKE_CURRENT_SOURCE_DIR}/src/replay_world.cpp"   # the last match played again in the title itself
         "${CMAKE_CURRENT_SOURCE_DIR}/src/replay_file.cpp"    # and the file it is kept in
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/read_ahead.cpp"     # sound streams read ahead
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/sound_mix.c"        # the sound mix on several threads
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/lzms.cpp"           # reads its packing without Windows
         "${CMAKE_CURRENT_SOURCE_DIR}/src/tex_pages.cpp"     # the pager of detailed textures
         "${CMAKE_CURRENT_SOURCE_DIR}/src/mods.cpp"          # mods: other files and numbers
         "${CMAKE_CURRENT_SOURCE_DIR}/src/dlc.cpp"           # the extra content on the disc
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/our_cars.cpp"      # vehicles of our own
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/our_weapons.cpp"   # and their weapons
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/our_sounds.cpp"    # and what these say
         "${CMAKE_CURRENT_SOURCE_DIR}/src/bench.cpp"         # the benchmark: three recorded matches, measured
         "${CMAKE_CURRENT_SOURCE_DIR}/src/trophies.cpp"      # the title's trophies: message, who gets none
         "${CMAKE_CURRENT_SOURCE_DIR}/src/perf_panel.cpp"    # the performance display (F10)
@@ -247,8 +304,9 @@ extern void spu_begin_image(int image_id);
         "${CMAKE_CURRENT_SOURCE_DIR}/src/ranked.cpp"        # online matches count for the trophies of ranked ones
         "${CMAKE_CURRENT_SOURCE_DIR}/src/voice.cpp"         # voice chat, with Opus
         "${CMAKE_CURRENT_SOURCE_DIR}/src/settings_file.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/renderer.cpp"      # TM_RENDERER: DirectX or Vulkan
         "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_fix.cpp"      # the 60 mode with the pace of 30
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_calypso.cpp"  # more places of the same kind, after Calypso and Simon SAR
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/rate_calypso.cpp"  # more places of the same kind (see there)
         "${CMAKE_CURRENT_SOURCE_DIR}/src/draw_distance.cpp" # objects stay visible further away
         "${CMAKE_CURRENT_SOURCE_DIR}/src/high_perf.cpp"     # high performance mode
         "${CMAKE_CURRENT_SOURCE_DIR}/src/game_shaders.cpp"  # TM_PREPARE: every shader made before play
@@ -270,6 +328,10 @@ extern void spu_begin_image(int image_id);
             target_link_libraries(engine_objects PRIVATE opus)
             target_compile_definitions(engine_objects PRIVATE TM_HAVE_OPUS=1)
         endif()
+        if(TARGET tm_plum)
+            target_link_libraries(engine_objects PRIVATE tm_plum)
+            target_compile_definitions(engine_objects PRIVATE TM_HAVE_PLUM=1)
+        endif()
         target_compile_options(engine_objects PRIVATE "-Dfunction_table=(*tm_code_functions)" "-Dfunction_table_count=(*tm_code_function_count)")
         find_program(TM_NM llvm-nm REQUIRED)
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -287,6 +349,14 @@ extern void spu_begin_image(int image_id);
     if(TARGET opus)
         target_link_libraries(twistedmetal PRIVATE opus)
         target_compile_definitions(twistedmetal PRIVATE TM_HAVE_OPUS=1)
+    endif()
+    if(TARGET tm_plum)
+        target_link_libraries(twistedmetal PRIVATE tm_plum)
+        target_compile_definitions(twistedmetal PRIVATE TM_HAVE_PLUM=1)
+    endif()
+    if(TARGET vk12)
+        target_link_libraries(twistedmetal PRIVATE vk12)
+        set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/src/renderer.cpp" PROPERTIES COMPILE_DEFINITIONS TM_HAVE_VULKAN=1)
     endif()
     # The list of pipelines the game asks for (hashes and render states, nothing of the game: tools/shader_list.py).
     set(TM_SHADER_LIST "${CMAKE_CURRENT_SOURCE_DIR}/data/shaders.spl")
@@ -350,10 +420,15 @@ extern void spu_begin_image(int image_id);
         execute_process(COMMAND "${CMAKE_CXX_COMPILER}" --print-resource-dir
                         OUTPUT_VARIABLE TM_CLANG_DIR OUTPUT_STRIP_TRAILING_WHITESPACE)
         target_sources(twistedmetal PRIVATE src/pgo_dump.cpp)
-        target_link_libraries(twistedmetal PRIVATE "${TM_CLANG_DIR}/lib/windows/clang_rt.profile-x86_64.lib")
+        if(EXISTS "${TM_CLANG_DIR}/lib/windows/clang_rt.profile-x86_64.lib")
+            target_link_libraries(twistedmetal PRIVATE "${TM_CLANG_DIR}/lib/windows/clang_rt.profile-x86_64.lib")
+        else()      # made on Linux: tools/dev/linux/libs.sh has put it on the linker's path
+            target_link_libraries(twistedmetal PRIVATE clang_rt.profile-x86_64.lib)
+        endif()
     elseif(TM_PGO STREQUAL "AUTO" AND EXISTS "${TM_PGO_DATA}")
         set(TM_PGO_FLAGS "-fprofile-use=${TM_PGO_DATA}")
-        set_source_files_properties(${RECOMP_SOURCES} PROPERTIES OBJECT_DEPENDS "${TM_PGO_DATA}")
+        set(TM_PGO_QUIET "-Wno-profile-instr-out-of-date;-Wno-profile-instr-unprofiled")
+        set_source_files_properties(${RECOMP_SOURCES} ${SPU_SOURCES} PROPERTIES OBJECT_DEPENDS "${TM_PGO_DATA}")
     endif()
     message(STATUS "twistedmetal: profile-guided build: ${TM_PGO} ${TM_PGO_FLAGS}")
     set_source_files_properties(${RECOMP_SOURCES} PROPERTIES
@@ -389,7 +464,7 @@ extern void spu_begin_image(int image_id);
             list(APPEND TM_SPU_FLAGS "-DSPF_RECORD=1")
         endif()
         set_source_files_properties(${SPU_SOURCES} PROPERTIES
-            COMPILE_OPTIONS "${TM_SPU_FLAGS};-ffp-contract=off;-frounding-math")
+            COMPILE_OPTIONS "${TM_SPU_FLAGS};${TM_PGO_FLAGS};${TM_PGO_QUIET};-ffp-contract=off;-frounding-math")
     endif()
 endif()
 

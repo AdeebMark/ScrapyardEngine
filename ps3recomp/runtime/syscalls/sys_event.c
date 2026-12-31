@@ -268,6 +268,7 @@ int64_t sys_event_queue_create(ppu_context* ctx)
     q->tail     = 0;
     q->count    = 0;
     q->type     = SYS_PPU_QUEUE;
+    { static uint32_t s_queues_made; q->serial = ++s_queues_made; }      /* under the table's lock */
     fprintf(stderr, "[evt] queue_create -> id=%d key=0x%llX size=%d\n",
             slot + 1, (unsigned long long)key, size);
 
@@ -1189,32 +1190,32 @@ int sys_event_queue_push_by_id(uint32_t queue_id,
     return rc;
 }
 
-/* A queue its title never destroys: noted when its level ends (forget), given back later (sweep: 0 = somebody waits in it).
- * (from Calypso, github.com/TheEvilMF/Calypso, MIT) */
-void sys_event_queue_forget(uint32_t queue_id)
+uint32_t sys_event_queue_serial(uint32_t queue_id)
 {
+    if (queue_id - 1u >= SYS_EVENT_QUEUE_MAX) return 0;
     evt_table_lock();
-    if (queue_id && queue_id <= SYS_EVENT_QUEUE_MAX && g_sys_event_queues[queue_id - 1].active)
-        g_sys_event_queues[queue_id - 1].forgotten = 1;
+    const sys_event_queue_info* const q = &g_sys_event_queues[queue_id - 1u];
+    const uint32_t serial = q->active ? q->serial : 0u;
     evt_table_unlock();
+    return serial;
 }
 
-int sys_event_queue_sweep(uint32_t queue_id)
+int sys_event_queue_retire(uint32_t queue_id, uint32_t serial)
 {
-    int ports[16], n = 0;
+    uint8_t led_here[SYS_EVENT_PORT_MAX];
+    if (!serial || sys_event_queue_serial(queue_id) != serial) return 1;
     evt_table_lock();
-    const int ours = queue_id && queue_id <= SYS_EVENT_QUEUE_MAX && g_sys_event_queues[queue_id - 1].active &&
-                     g_sys_event_queues[queue_id - 1].forgotten;
-    for (int i = 0; ours && i < SYS_EVENT_PORT_MAX && n < 16; i++)
-        if (g_sys_event_ports[i].active && g_sys_event_ports[i].connected_queue == (int32_t)queue_id) ports[n++] = i;
+    for (int p = 0; p < SYS_EVENT_PORT_MAX; p++)
+        led_here[p] = g_sys_event_ports[p].active && g_sys_event_ports[p].connected_queue == (int32_t)queue_id;
     evt_table_unlock();
-    if (!ours) return 1;
-    ppu_context c;
-    memset(&c, 0, sizeof c);
-    c.gpr[3] = queue_id;
-    if (sys_event_queue_destroy(&c) != CELL_OK) return 0;
-    evt_table_lock();
-    for (int k = 0; k < n; k++) if (!g_sys_event_ports[ports[k]].connected_queue) g_sys_event_ports[ports[k]].active = 0;
+
+    ppu_context call = {0};      /* as the title would: sys_event_queue_destroy(queue_id, 0) */
+    call.gpr[3] = queue_id;
+    if (sys_event_queue_destroy(&call) == (int64_t)(int32_t)CELL_EBUSY) return 0;
+
+    evt_table_lock();            /* the destroy has unconnected them; one that was connected anew meanwhile lives on */
+    for (int p = 0; p < SYS_EVENT_PORT_MAX; p++)
+        if (led_here[p] && !g_sys_event_ports[p].connected_queue) g_sys_event_ports[p].active = 0;
     evt_table_unlock();
     return 1;
 }
@@ -1463,12 +1464,12 @@ int64_t sys_event_flag_destroy(ppu_context* ctx)
     return CELL_OK;
 }
 
+/* For a flag that was made with sys_event_flag_create_host. */
 void sys_event_flag_destroy_host(uint32_t flag_id)
 {
-    ppu_context c;
-    memset(&c, 0, sizeof c);
-    c.gpr[3] = flag_id;
-    (void)sys_event_flag_destroy(&c);
+    ppu_context call = {0};
+    call.gpr[3] = flag_id;
+    if (flag_id) (void)sys_event_flag_destroy(&call);
 }
 
 /* Check if wait condition is met */

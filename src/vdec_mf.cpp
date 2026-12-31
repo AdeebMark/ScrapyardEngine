@@ -20,6 +20,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -61,9 +62,13 @@ struct Slot {
     Frame           ring[RING];
     int             head, tail;     /* head = next write, tail = next read */
     long long       fed, produced;
+    int             primed, skip;   /* Wine only: see prime() */
 };
 
 Slot g_slot[MAX_SLOTS];
+struct Unit { std::vector<uint8_t> data; int64_t pts; };
+std::vector<Unit> g_first[MAX_SLOTS];      /* the units before the first picture */
+bool wine() { static const bool is = [] { const HMODULE nt = GetModuleHandleA("ntdll.dll"); return nt && GetProcAddress(nt, "wine_get_version"); }(); return is; }
 bool g_mf_started = false;
 
 /* The MFT reports its stride in the output type; NV12 rows can be padded. */
@@ -178,8 +183,11 @@ void drain_output(Slot* s, int64_t pts)
             return;
         }
 
+        /* Wine's decoder keeps a few pictures back: each has its own time, not that of the unit just fed. */
+        LONGLONG own = 0; if (wine() && SUCCEEDED(out.pSample->GetSampleTime(&own))) pts = own;
         IMFMediaBuffer* buf = nullptr;
-        if (SUCCEEDED(out.pSample->ConvertToContiguousBuffer(&buf)) && buf) {
+        if (s->skip > 0) s->skip--;
+        else if (SUCCEEDED(out.pSample->ConvertToContiguousBuffer(&buf)) && buf) {
             IMF2DBuffer* b2d = nullptr;
             BYTE* scan = nullptr; LONG pitch = 0;
             if (SUCCEEDED(buf->QueryInterface(IID_PPV_ARGS(&b2d))) && b2d) {
@@ -204,6 +212,29 @@ void drain_output(Slot* s, int64_t pts)
     }
 }
 
+/* Wine's decoder gives its first picture after some five units. The title feeds no more than four before it has one: its
+ * sound thread waits for room, which needs the first picture, and keeps the lock the next units need. It then stood still
+ * until its waits ran out after 16.8 s, more than once. So the first picture is fetched by draining the decoder, which
+ * then starts again from the same units; what comes out a second time is dropped. */
+void prime(int slot, const uint8_t* data, uint32_t size, int64_t pts)
+{
+    Slot* s = &g_slot[slot]; std::vector<Unit>& first = g_first[slot];
+    if (!wine() || s->primed) return;
+    if (s->produced) { s->primed = 1; first.clear(); return; }
+    first.push_back({ std::vector<uint8_t>(data, data + size), pts });
+    s->mft->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, 0);
+    drain_output(s, pts);
+    s->mft->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+    s->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+    s->skip = (int)s->produced;
+    for (const Unit& u : first)
+        if (IMFSample* again = make_sample(u.data.data(), (uint32_t)u.data.size(), u.pts)) { s->mft->ProcessInput(0, again, 0); again->Release(); drain_output(s, u.pts); }
+    if (s->produced || first.size() >= 8) {
+        fprintf(stderr, "[vdec] first picture after %d unit(s)\n", (int)first.size());
+        s->primed = 1; first.clear();
+    }
+}
+
 }  // namespace
 
 extern "C" int tm_vdec_open(int slot, int width, int height)
@@ -221,7 +252,7 @@ extern "C" int tm_vdec_open(int slot, int width, int height)
         g_mf_started = true;
     }
 
-    memset(s, 0, sizeof(*s));
+    memset(s, 0, sizeof(*s)); g_first[slot].clear();
     s->w = width  > 0 ? width  : 1280;
     s->h = height > 0 ? height : 720;
     s->out_w = s->w; s->out_h = s->h;
@@ -276,7 +307,7 @@ extern "C" void tm_vdec_close(int slot)
     }
     for (int i = 0; i < RING; i++) free(s->ring[i].data);
     fprintf(stderr, "[vdec] close: fed %lld AUs, produced %lld frames\n", s->fed, s->produced);
-    memset(s, 0, sizeof(*s));
+    memset(s, 0, sizeof(*s)); g_first[slot].clear();
 }
 
 /* Feed one access unit. Returns the number of frames now waiting. */
@@ -297,6 +328,7 @@ extern "C" int tm_vdec_feed(int slot, const uint8_t* data, uint32_t size, int64_
     }
     s->fed++;
     drain_output(s, pts);
+    prime(slot, data, size, pts);
     return (s->head - s->tail + RING) % RING;
 }
 

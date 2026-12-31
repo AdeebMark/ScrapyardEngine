@@ -1,10 +1,9 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Recipes: what a pipeline is made of besides the title's shader programs -- hashes of the two programs, what a draw adds
  * to them, render state. Nothing of the title is in one, so a list of them can travel with the port, and with the
  * programs read out of the player's own files every shader and pipeline can be made before the first match
  * (rsx_live_draw_prepare). Pipelines met while playing are added to <shader cache>\met.rec, for the next preparation.
- *
- * The idea, the way the programs are found, and the first list come from Calypso (MIT, docs/licenses/Calypso-MIT.txt of
- * scrapyard-engine); the record is our own renderer's. Included by rsx_live_draw.c in front of build_pso. */
+ * Included by rsx_live_draw.c in front of build_pso. */
 #ifndef RSX_RECIPES_H
 #define RSX_RECIPES_H
 
@@ -22,17 +21,25 @@ typedef struct {
     u8 gamma[16], expand[16];
     rsx_fp_shadow_desc shadow[16];
 } ld_recipe_p;
+/* Render state: every byte has its place in ld_state_fields below, except these. */
 typedef struct {
-    u8 rt[10], cull, ccw; float slope;
-    u8 z[6], front[4], back[4], mask[3], blend[3];   /* mask, blend: colour targets B..D */
-    u8 nrt, fp16, topo, smooth, bounds, zero;
-    u16 size8, w, h;                /* lines and points (ld_wide_gs) */
+    u8 fixed[12]; float slope; u8 stencil[14];
+    u8 more_mask[3], more_blend[3];             /* colour targets B, C, D: write mask, blending */
+    u8 targets, fp16, topology, smooth, bounds, zero;
+    u16 size8, w, h;                            /* lines and points (ld_wide_gs) */
 } ld_recipe_s;
 typedef struct { ld_recipe_v v; ld_recipe_p p; ld_recipe_s s; } ld_recipe;
 _Static_assert(sizeof(ld_recipe_v) == 24 && sizeof(ld_recipe_p) == 120 && sizeof(ld_recipe_s) == 48 && sizeof(ld_recipe) == 192, "tools/shader_list.py");
-/* The list: this, then nv ld_recipe_v, np ld_recipe_p, ns ld_recipe_s, nl links. */
-typedef struct { char magic[4]; u32 nv, np, ns, nl; } ld_recipe_head;     /* "SPL1" */
-typedef struct { u16 v, p, s, flags; } ld_recipe_link;                    /* flags 1: seen in play */
+/* The list file: a head, its three tables one behind the other, then which rows of them make a pipeline. */
+typedef struct {
+    char magic[4];                              /* "SPL1" */
+    u32 nv, np, ns;                             /* rows of ld_recipe_v, ld_recipe_p, ld_recipe_s */
+    u32 nl;                                     /* links */
+} ld_recipe_head;
+typedef struct {
+    u16 v; u16 p; u16 s;
+    u16 flags;                                  /* 1: seen in play */
+} ld_recipe_link;
 
 static u32 ld_recipe_ctrl(u32 c) { return c == RSX_FP_CTRL_AUTO ? c : (c & 0x40u) | (c & 0xEu ? 0xEu : 0u); }
 
@@ -68,54 +75,86 @@ static int ld_recipe_text_p(const ld_recipe_p* r, const u8* uc, u32 size, u32 n_
     return (int)strlen(out);
 }
 
-/* ---- render state <-> recipe ---- */
-static void ld_recipe_state_of(ld_recipe_s* s, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd, const render_state_t* rs)
+/* ---- render state <-> recipe ----
+ * One table for both ways, so that what is read back cannot differ from what was written: a byte of the recipe and the
+ * member of the pipeline's description it stands for. Every such value fits a byte. */
+typedef struct { u16 recipe, desc; } ld_state_field;
+#define LD_FIELD(at, member) { (u16)(at), (u16)offsetof(D3D12_GRAPHICS_PIPELINE_STATE_DESC, member) }
+#define LD_BLEND(at, member) LD_FIELD(at, BlendState.RenderTarget[0].member)
+#define LD_DEPTH(at, member) LD_FIELD(16 + (at), DepthStencilState.member)
+#define LD_FACE(at, face) LD_DEPTH(at, face.StencilFailOp), LD_DEPTH((at) + 1, face.StencilDepthFailOp), \
+                          LD_DEPTH((at) + 2, face.StencilPassOp), LD_DEPTH((at) + 3, face.StencilFunc)
+static const ld_state_field ld_state_fields[] = {
+    LD_BLEND(0, BlendEnable),    LD_BLEND(2, SrcBlend),      LD_BLEND(3, DestBlend),      LD_BLEND(4, BlendOp),
+    LD_BLEND(1, LogicOpEnable),  LD_BLEND(5, SrcBlendAlpha), LD_BLEND(6, DestBlendAlpha), LD_BLEND(7, BlendOpAlpha),
+    LD_BLEND(8, LogicOp),        LD_BLEND(9, RenderTargetWriteMask),
+    LD_FIELD(10, RasterizerState.CullMode), LD_FIELD(11, RasterizerState.FrontCounterClockwise),
+    LD_DEPTH(0, DepthEnable),    LD_DEPTH(1, DepthWriteMask), LD_DEPTH(2, DepthFunc),
+    LD_DEPTH(3, StencilEnable),  LD_DEPTH(4, StencilReadMask), LD_DEPTH(5, StencilWriteMask),
+    LD_FACE(6, FrontFace), LD_FACE(10, BackFace),
+    LD_FIELD(offsetof(ld_recipe_s, targets), NumRenderTargets),
+};
+#undef LD_FACE
+#undef LD_DEPTH
+#undef LD_BLEND
+#undef LD_FIELD
+_Static_assert(offsetof(ld_recipe_s, slope) == 12 && offsetof(ld_recipe_s, stencil) == 16 && offsetof(ld_recipe_s, targets) == 36, "ld_state_fields");
+#define LD_EACH_FIELD(f) for (const ld_state_field* f = ld_state_fields; f < ld_state_fields + sizeof ld_state_fields / sizeof *ld_state_fields; f++)
+
+static void ld_recipe_state_of(ld_recipe_s* to, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, const render_state_t* draw)
 {
-    memset(s, 0, sizeof *s);
-    const D3D12_RENDER_TARGET_BLEND_DESC* const r = pd->BlendState.RenderTarget;
-    const D3D12_DEPTH_STENCIL_DESC* const d = &pd->DepthStencilState;
-    const u8 rt[10] = { (u8)r->BlendEnable, (u8)r->LogicOpEnable, (u8)r->SrcBlend, (u8)r->DestBlend, (u8)r->BlendOp, (u8)r->SrcBlendAlpha,
-                        (u8)r->DestBlendAlpha, (u8)r->BlendOpAlpha, (u8)r->LogicOp, r->RenderTargetWriteMask };
-    const u8 z[6] = { (u8)d->DepthEnable, (u8)d->DepthWriteMask, (u8)d->DepthFunc, (u8)d->StencilEnable, d->StencilReadMask, d->StencilWriteMask };
-    memcpy(s->rt, rt, sizeof rt); memcpy(s->z, z, sizeof z);
-    for (u32 b = 0; b < 2u; b++) {
-        const D3D12_DEPTH_STENCILOP_DESC* const o = b ? &d->BackFace : &d->FrontFace; u8* const t = b ? s->back : s->front;
-        t[0] = (u8)o->StencilFailOp; t[1] = (u8)o->StencilDepthFailOp; t[2] = (u8)o->StencilPassOp; t[3] = (u8)o->StencilFunc;
-    }
-    s->cull = (u8)pd->RasterizerState.CullMode; s->ccw = pd->RasterizerState.FrontCounterClockwise != 0; s->slope = pd->RasterizerState.SlopeScaledDepthBias;
-    s->nrt = (u8)pd->NumRenderTargets; s->fp16 = rs->rt_fp16 != 0; s->bounds = rs->depth_bounds != 0;
-    for (u32 i = 1; pd->BlendState.IndependentBlendEnable && i < s->nrt && i < 4u; i++) { s->mask[i - 1u] = r[i].RenderTargetWriteMask; s->blend[i - 1u] = r[i].BlendEnable != 0; }
-    s->topo = (u8)rs->topology;
-    if (s->topo) { s->size8 = (u16)rs->wide_size8; s->smooth = rs->wide_smooth != 0; s->w = (u16)rs->wide_w; s->h = (u16)rs->wide_h; }
+    memset(to, 0, sizeof *to);
+    LD_EACH_FIELD(f) ((u8*)to)[f->recipe] = ((const u8*)desc)[f->desc];      /* the lowest byte comes first */
+    to->slope = desc->RasterizerState.SlopeScaledDepthBias;
+    if (desc->BlendState.IndependentBlendEnable)
+        for (u32 more = 0; more < 3u && more + 1u < to->targets; more++) {
+            const D3D12_RENDER_TARGET_BLEND_DESC* const own = &desc->BlendState.RenderTarget[more + 1u];
+            to->more_mask[more] = own->RenderTargetWriteMask; to->more_blend[more] = own->BlendEnable ? 1u : 0u;
+        }
+    to->fp16 = draw->rt_fp16 ? 1u : 0u; to->bounds = draw->depth_bounds ? 1u : 0u;
+    if (!(to->topology = (u8)draw->topology)) return;
+    to->smooth = draw->wide_smooth ? 1u : 0u;
+    to->size8 = (u16)draw->wide_size8; to->w = (u16)draw->wide_w; to->h = (u16)draw->wide_h;
 }
-/* As apply_render_state and build_pso make it. rs gets what ld_create_pso and ld_wide_gs read. */
-static void ld_recipe_state_to(const ld_recipe_s* s, u32 inputs, D3D12_GRAPHICS_PIPELINE_STATE_DESC* pd, D3D12_INPUT_ELEMENT_DESC il[16], render_state_t* rs)
+
+/* The description as apply_render_state and build_pso make it, and in `draw` what ld_create_pso and ld_wide_gs read.
+ * layout: room for the 16 vertex attributes, which lie packed, four floats each. */
+static void ld_recipe_state_to(const ld_recipe_s* from, u32 inputs, D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, D3D12_INPUT_ELEMENT_DESC layout[16], render_state_t* draw)
 {
-    memset(pd, 0, sizeof *pd); memset(rs, 0, sizeof *rs);
-    u32 n = 0;
-    for (u32 a = 0; a < 16u; a++) if (inputs >> a & 1u) {
-        const D3D12_INPUT_ELEMENT_DESC e = { "ATTR", a, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, n * 16u, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
-        il[n++] = e;
+    static const D3D12_PRIMITIVE_TOPOLOGY_TYPE shape[] = { D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE, D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE, D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT };
+    memset(desc, 0, sizeof *desc);
+    LD_EACH_FIELD(f) ((u8*)desc)[f->desc] = ((const u8*)from)[f->recipe];
+    desc->RasterizerState.SlopeScaledDepthBias = from->slope;
+    desc->RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
+    desc->PrimitiveTopologyType = shape[from->topology < 3u ? from->topology : 0u];
+    desc->DSVFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+    desc->SampleDesc.Count = 1; desc->SampleMask = ~0u;
+    desc->pRootSignature = g.rootsig_x;
+
+    const u32 targets = from->targets < 8u ? from->targets : 8u;
+    desc->BlendState.IndependentBlendEnable = targets > 1u;
+    for (u32 t = 0; t < targets; t++) {
+        desc->RTVFormats[t] = from->fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
+        if (!t || t > 3u) continue;
+        D3D12_RENDER_TARGET_BLEND_DESC blend = desc->BlendState.RenderTarget[0];
+        blend.BlendEnable = from->more_blend[t - 1u]; blend.RenderTargetWriteMask = from->more_mask[t - 1u];
+        desc->BlendState.RenderTarget[t] = blend;
     }
-    pd->InputLayout.pInputElementDescs = n ? il : NULL; pd->InputLayout.NumElements = n;
-    D3D12_RENDER_TARGET_BLEND_DESC* const r = pd->BlendState.RenderTarget; D3D12_DEPTH_STENCIL_DESC* const d = &pd->DepthStencilState;
-    r->BlendEnable = s->rt[0]; r->LogicOpEnable = s->rt[1]; r->SrcBlend = s->rt[2]; r->DestBlend = s->rt[3]; r->BlendOp = s->rt[4];
-    r->SrcBlendAlpha = s->rt[5]; r->DestBlendAlpha = s->rt[6]; r->BlendOpAlpha = s->rt[7]; r->LogicOp = s->rt[8]; r->RenderTargetWriteMask = s->rt[9];
-    pd->BlendState.IndependentBlendEnable = s->nrt > 1u;
-    for (u32 i = 1; i < s->nrt && i < 4u; i++) { r[i] = r[0]; r[i].RenderTargetWriteMask = s->mask[i - 1u]; r[i].BlendEnable = s->blend[i - 1u]; }
-    d->DepthEnable = s->z[0]; d->DepthWriteMask = s->z[1]; d->DepthFunc = s->z[2]; d->StencilEnable = s->z[3]; d->StencilReadMask = s->z[4]; d->StencilWriteMask = s->z[5];
-    for (u32 b = 0; b < 2u; b++) {
-        D3D12_DEPTH_STENCILOP_DESC* const o = b ? &d->BackFace : &d->FrontFace; const u8* const t = b ? s->back : s->front;
-        o->StencilFailOp = t[0]; o->StencilDepthFailOp = t[1]; o->StencilPassOp = t[2]; o->StencilFunc = t[3];
+
+    UINT used = 0;
+    for (u32 left = inputs & 0xFFFFu; left; left &= left - 1u, used++) {
+        D3D12_INPUT_ELEMENT_DESC* const one = &layout[used]; memset(one, 0, sizeof *one);
+        one->SemanticName = "ATTR"; one->SemanticIndex = (UINT)__builtin_ctz(left);
+        one->Format = DXGI_FORMAT_R32G32B32A32_FLOAT; one->AlignedByteOffset = 16u * used;
     }
-    pd->pRootSignature = g.rootsig_x; pd->SampleMask = 0xFFFFFFFFu; pd->SampleDesc.Count = 1; pd->DSVFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-    pd->RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; pd->RasterizerState.CullMode = s->cull; pd->RasterizerState.FrontCounterClockwise = s->ccw;
-    pd->RasterizerState.SlopeScaledDepthBias = s->slope;
-    pd->PrimitiveTopologyType = s->topo == 1u ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE : s->topo == 2u ? D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT : D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    pd->NumRenderTargets = s->nrt;
-    for (u32 i = 0; i < s->nrt; i++) pd->RTVFormats[i] = s->fp16 ? DXGI_FORMAT_R16G16B16A16_FLOAT : DXGI_FORMAT_R8G8B8A8_UNORM;
-    rs->topology = s->topo; rs->wide_size8 = s->size8; rs->wide_smooth = s->smooth; rs->wide_w = s->w; rs->wide_h = s->h; rs->depth_bounds = s->bounds; rs->rt_fp16 = s->fp16; rs->rt_count = s->nrt;
+    if (used) { desc->InputLayout.NumElements = used; desc->InputLayout.pInputElementDescs = layout; }
+
+    memset(draw, 0, sizeof *draw);
+    draw->rt_count = from->targets; draw->rt_fp16 = from->fp16; draw->depth_bounds = from->bounds;
+    draw->topology = from->topology; draw->wide_smooth = from->smooth;
+    draw->wide_size8 = from->size8; draw->wide_w = from->w; draw->wide_h = from->h;
 }
+#undef LD_EACH_FIELD
 
 /* ---- met while playing: <shader cache>\met.rec, one ld_recipe after the other ---- */
 #define LD_MET_MOST 16384u

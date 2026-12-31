@@ -151,6 +151,8 @@ extern "C" void ps3_vfs_ps3game_fallback(char* path, size_t cap);
 /* A title's front end can serve a guest path from another host file (a copy
  * patched on the user's machine): return its path, or NULL for the usual one. */
 extern "C" { const char* (*g_ppu_fs_override_hook)(const char* guest_path) = nullptr; }
+/* The title may look at what is opened and read (reading ahead): open = after a file was opened; read = around each cellFsAioRead, done 0 before and 1 after. */
+extern "C" { void (*g_ppu_fs_open_hook)(int fd, const char* guest, const char* host) = nullptr; void (*g_ppu_fs_read_hook)(int fd, uint64_t at, uint64_t size, int done) = nullptr; }
 
 static void host_path(char* out, size_t cap, const char* guest)
 {
@@ -385,6 +387,7 @@ static void cellFsOpen(ppu_context* ctx)
      * streaming layer opens a file and never reads it (You Don't Know Jack's
      * movies) is diagnosed from the opener: its sibling read path is the one
      * that is not running. */
+    if (g_ppu_fs_open_hook && acc == CELL_FS_O_RDONLY) g_ppu_fs_open_hook(fd, gpath, hpath);
     if (fd >= 0 && fd < FS_MAX) { strncpy(g_fd_path[fd], gpath, sizeof g_fd_path[fd]-1); g_fd_path[fd][sizeof g_fd_path[fd]-1]=0; }
     { char who[64] = "?";
       if (ps3_env_once("FS_CALLER")) { ppu_guest_caller(who, sizeof who);
@@ -1155,6 +1158,7 @@ static void fs_aio_submit(ppu_context* ctx, bool write)
          * continued from wherever the AIO stopped. Hold the stream lock across
          * seek, transfer and the seek back (stdio's own calls take the same
          * lock). */
+        if (!write && g_ppu_fs_read_hook) g_ppu_fs_read_hook(fd, offset, size, 0);
         HOST_LOCKFILE(f);
         const int64_t pos = (int64_t)HOST_FTELL64(f);
         if (HOST_FSEEK64(f, offset) == 0) {
@@ -1166,6 +1170,7 @@ static void fs_aio_submit(ppu_context* ctx, bool write)
         if (write) fflush(f);
         if (pos >= 0) HOST_FSEEK64(f, pos);
         HOST_UNLOCKFILE(f);
+        if (!write && g_ppu_fs_read_hook) g_ppu_fs_read_hook(fd, offset, size, 1);
         err = (!write || n == size) ? CELL_OK : CELL_FS_EIO;
     }
     if (ps3_env_once("PS3_FSLOG"))

@@ -32,6 +32,7 @@ void tm_rate_turn(const double* frame, double* share, double* step, double* now)
 double tm_rate_press(double add);        /* what one press of a button adds, in which the frame's length counts twice */
 double tm_rate_wander(double factor);    /* a value is multiplied by a random factor near 1 once a frame */
 uint64_t tm_rate_script(uint64_t sum, uint64_t vm, uint64_t sp); /* 0x3552CC: an addition in a script of the game; its counters of pictures go on once in 1/30 s */
+void tm_rate_rise(struct ppu_context* ctx); /* 0x13BCA0: a damage number goes up by 4 once in 1/30 s; where it is drawn in between */
 double tm_rate_real(double seconds);     /* the physics: this frame's real length ... */
 double tm_rate_even(double seconds);     /* ... and the step it takes: evened out, but in sum the real time */
 #ifdef __cplusplus

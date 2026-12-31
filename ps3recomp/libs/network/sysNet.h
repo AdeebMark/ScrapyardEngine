@@ -32,7 +32,6 @@ extern "C" {
 #define SYS_NET_ENOMEM              12
 #define SYS_NET_EFAULT              14
 #define SYS_NET_EINVAL              22
-#define SYS_NET_ENOSPC              28
 #define SYS_NET_EPIPE               32
 #define SYS_NET_EWOULDBLOCK         35
 #define SYS_NET_EINPROGRESS         36

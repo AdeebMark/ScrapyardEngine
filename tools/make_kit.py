@@ -30,6 +30,14 @@ def main():
     if os.path.exists(info): os.remove(info)
     subprocess.run([exe, os.path.join(ROOT, 'input', 'EBOOT.elf')], env=dict(os.environ, TM_KIT_INFO=info), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
     if not os.path.exists(info): raise SystemExit('The engine did not say what it needs.')
+    # the hooks in the translated code call functions of ours: each must be among those the engine hands over, or no player can link the game (a PC that builds all in one does not notice)
+    calls = {n for f in glob.glob(os.path.join(ROOT, 'src', 'recomp', '*')) for n in re.findall(r'\b(tm_\w+)\s*\(', open(f, encoding='utf-8', errors='replace').read())}
+    gives = {re.sub(r'^\?(\w+)@@.*', r'\1', l.split()[1]) for l in open(info) if l.startswith('give ')}
+    if not calls or calls - gives: raise SystemExit('The engine does not hand over: %s. See GIVES in tools/kit_link.py.' % (', '.join(sorted(calls - gives)) or 'src/recomp is missing'))
+    # the same for what our own pieces inside the translated SPU code take from the C library (0.3.0: getenv was missing, no player could have linked the game)
+    lib = set(re.findall(r'\b(\w+)\s*\([^()]*\)\s*;', ''.join(open(os.path.join(ROOT, 'src', 'code_inc', n), encoding='utf-8').read() for n in ('stdlib.h', 'stdio.h', 'string.h'))))
+    used = {n for f in glob.glob(os.path.join(ROOT, 'src', 'compat', 'spu_*.h')) for n in re.findall(r'\b(\w+)\s*\(', re.sub(r'(?s)#ifdef SPF_RECORD.*?#endif', '', open(f, encoding='utf-8').read()))}
+    if (used & lib) - gives: raise SystemExit('The engine does not hand over: %s. See LIB in tools/kit_link.py.' % ', '.join(sorted((used & lib) - gives)))
     d = fresh('clang')
     for n in ('clang-cl.exe', 'lld-link.exe'): shutil.copyfile(os.path.join(LLVM, 'bin', n), os.path.join(d, n))
     inc = glob.glob(os.path.join(LLVM, 'lib', 'clang', '*', 'include'))[-1]; probe = os.path.join(ROOT, 'build_engine', 'probe.c')
@@ -47,6 +55,7 @@ def main():
     d = fresh('python'); z = fetch(*PYTHON); z.extractall(d); [os.remove(p) for p in glob.glob(os.path.join(d, '*._pth'))]       # with that file it would not look beside a script
     lib = os.path.join(d, 'python312.zip')
     with zipfile.ZipFile(lib) as z: z.extractall(os.path.join(d, 'Lib'))
+    shutil.copyfile(os.path.join(ROOT, 'tools', 'kit_sitecustomize.py'), os.path.join(d, 'Lib', 'sitecustomize.py'))      # for Wine
     os.remove(lib)                           # unpacked, or it takes parts of another Python that is installed on the PC
     w = os.path.join(ROOT, 'build_engine', 'fetched'); subprocess.run([sys.executable, '-m', 'pip', 'download', '-q', '--no-deps', '--only-binary=:all:', '--platform', 'win_amd64', '--python-version', '312', 'pycryptodome==4.8.1', '-d', w], check=True)
     b = open(os.path.join(w, CRYPTO[0]), 'rb').read()
@@ -57,11 +66,12 @@ def main():
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'hd')); import setup_hd
     have = sorted(glob.glob(os.path.join(setup_hd.visual_studio(), 'VC', 'Redist', 'MSVC', '14.*', 'x64', 'Microsoft.VC*.CRT'))); d = fresh('redist')      # Microsoft lets these be passed on beside a program
     for n in ('msvcp140.dll', 'msvcp140_1.dll', 'msvcp140_2.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'): shutil.copyfile(os.path.join(have[-1], n), os.path.join(d, n))
+    shutil.copyfile(os.path.join(ROOT, 'sdk', 'sdl3', 'bin', 'SDL3.dll'), os.path.join(d, 'SDL3.dll'))      # the controllers; tools/player_build.py puts all of these beside the game
     at = os.path.join(ROOT, 'build_engine', 'hd'); os.makedirs(at, exist_ok=True); old = os.path.join(KIT, 'hd_make.exe')
     if os.path.exists(old): os.remove(old)
     shutil.copyfile(setup_hd.ensure_tool(at), old)
-    d = fresh('licenses'); shutil.copyfile(os.path.join(ROOT, 'docs', 'licenses', 'LLVM.txt'), os.path.join(d, 'LLVM.txt')); shutil.copyfile(os.path.join(KIT, 'python', 'LICENSE.txt'), os.path.join(d, 'Python.txt'))
-    for n, f in (('NVIDIA-DLSS-SDK.txt', 'dlss/LICENSE.txt'), ('AMD-FSR-SDK.md', 'fsr/LICENSE.md'), ('Intel-XeSS.txt', 'xess/LICENSE.txt')):       # the engine is built with them
+    d = fresh('licenses'); shutil.copyfile(os.path.join(ROOT, 'docs', 'licenses', 'LLVM.txt'), os.path.join(d, 'LLVM.txt')); [shutil.copyfile(os.path.join(ROOT, 'docs', 'licenses', n), os.path.join(d, n)) for n in ('glslang.txt', 'SPIRV-Tools.txt')]; shutil.copyfile(os.path.join(KIT, 'python', 'LICENSE.txt'), os.path.join(d, 'Python.txt'))
+    for n, f in (('NVIDIA-DLSS-SDK.txt', 'dlss/LICENSE.txt'), ('AMD-FSR-SDK.md', 'fsr/LICENSE.md'), ('Intel-XeSS.txt', 'xess/LICENSE.txt'), ('SDL3.txt', 'sdl3/LICENSE.txt')):       # the engine is built with them
         shutil.copyfile(os.path.join(ROOT, 'sdk', *f.split('/')), os.path.join(d, n))
     l = [os.path.join(a, f) for a, _, fs in os.walk(KIT) for f in fs]; print('kit: %d files, %.0f MB, engine %s' % (len(l), sum(map(os.path.getsize, l)) / 1e6, open(info).readline().split()[1]))
 if __name__ == '__main__': main()

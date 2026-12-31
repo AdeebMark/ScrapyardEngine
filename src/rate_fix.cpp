@@ -239,6 +239,14 @@ extern "C" uint64_t tm_rate_script(uint64_t sum, uint64_t vm, uint64_t sp)
                         && vm_read16(at + 8u) == 1u && vm_read16(at + 10u) == (0x4000u | n);
     return counts ? sum - 1u : sum;
 }
+/* A damage number (func_0013B708, its first list): the title draws it and then takes 4 from its height (+0x18; -1 = none of its own), here once in
+ * 1/30 s. r5, where it is drawn, goes on in the pictures between. At 30 nothing changes. */
+static double s_into;                                           /* how far into the running 1/30 s */
+extern "C" void tm_rate_rise(ppu_context* ctx)
+{
+    if (!on() || vm_read32((uint32_t)ctx->gpr[29] + 0x18u) == 0xFFFFFFFFu) return;
+    ctx->gpr[5] += (int64_t)std::lround(4.0 * ((s_count ? 0.0 : 1.0) - s_into));
+}
 /* The clock also counts in whole milliseconds (one clock for the match, one for the menus) and drops the rest of each
  * frame: 33 of 33.3 at 30, but 3 of 3.9 at 256. Here the rest is kept, and a second brings 990 as at 30. And it adds
  * the vblanks up in one float, which has no room for short frames after some hours: that sum is kept as a double. */
@@ -247,7 +255,7 @@ extern "C" void tm_rate_clock(void)
 #if defined(TM_TITLE_BCES01400)
     if (!on()) { tm_cal_clock(1, 0, 1, 0); return; }
     static double rest[2], sum, thirtieth; static float given;
-    thirtieth += part(); s_count = thirtieth >= 0.999; if (s_count) thirtieth = std::fmax(0.0, thirtieth - 1.0);
+    thirtieth += part(); s_count = thirtieth >= 0.999; if (s_count) thirtieth = std::fmax(0.0, thirtieth - 1.0); s_into = std::fmin(thirtieth, 1.0);
     tm_cal_clock(part(), 1, s_count, guest_double(FRAME));
     static const uint32_t clock[2] = { 0x017B0CF0u, 0x017B0D60u };
     for (int i = 0; i < 2; i++) {

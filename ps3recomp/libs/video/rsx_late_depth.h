@@ -1,99 +1,131 @@
-/* From Calypso (github.com/TheEvilMF/Calypso, MIT, (c) 2026 Calypso contributors), adapted for Scrapyard Engine.
- * rsx_late_depth.h: what the title draws AFTER the scene and still wants hidden by the world, while the scene is drawn smaller than the picture (an
- * upscaler's QUALITY and below; part of rsx_live_draw.c).
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
+/* The world in front of what is drawn over the finished picture, while the scene is smaller than the picture (an upscaler;
+ * part of rsx_live_draw.c).
  *
- * Twisted Metal: the shock wave of an explosion (0x5BB8C0, a ball that bends the finished picture) while the camera is outside the ball. It is drawn into the
- * finished picture with the scene's depth buffer bound. That one is smaller than the picture then, and a target larger than its depth buffer is cut off at the
- * buffer's edge, so these draws had no depth buffer at all: the wave of an explosion behind a house went over the house.
+ * A few things are drawn after the scene, straight into the picture, and still tested against the scene's depth: in Twisted
+ * Metal the shock wave of an explosion (0x5BB8C0, a ball that bends the picture behind it) seen from outside the ball. With
+ * an upscaler the scene's depth buffer has the scene's size, and a draw reaches no further than its depth buffer, so such a
+ * draw needs one of the picture's size: without it the wave of an explosion behind a house went over the house.
  *
- * Here the scene's depth is laid once a frame, when the first such draw comes, into a depth buffer of the picture's size: each pixel takes the depth of the
- * scene's pixel that lies there, with the frame's jitter taken out. For every program, by what the draw asks for, not by its name. Depth such a draw writes
- * stays in it until the frame ends. LD_LATE_DEPTH=0: not tested, as it was. */
-static struct { ID3D12Resource* tex; ID3D12PipelineState* pso; ID3D12RootSignature* rs; u32 w, h, frame; int bad; } g_late = { .frame = ~0u };
-#define LD_LATE_DEPTH (1u + MAX_SURFACES)
-static void ld_late_state(ID3D12Resource* r, D3D12_RESOURCE_STATES a, D3D12_RESOURCE_STATES b)
+ * It is made when the first such draw of a frame comes: every pixel of the picture gets the depth of the scene's pixel that
+ * covers it, the upscaler's shift of this frame taken back. What the draws write into it lasts until the next frame. This goes
+ * by what a draw asks for, not by its program. LD_LATE_DEPTH=0: such draws are not tested. */
+#define LD_LATE_DEPTH (1u + MAX_SURFACES)           /* its place among the depth views: behind the shared one and one per surface */
+
+static const char ld_over_text[] =
+    "Texture2D<float> scene : register(t0);\n"
+    "cbuffer place : register(b0) { float2 scale, shift; int2 edge; };\n"
+    "void corner(uint n : SV_VertexID, out float4 at : SV_Position) { at = float4((n & 1) * 4.0 - 1.0, 1.0 - (n >> 1) * 4.0, 0, 1); }\n"
+    "void depth(float4 at : SV_Position, out float z : SV_Depth)\n"
+    "{\n"
+    "    const int2 from = int2(max(mad(at.xy, scale, shift), 0.0));\n"
+    "    z = scene.Load(int3(min(from, edge), 0));\n"
+    "}\n";
+typedef struct { float scale[2], shift[2]; int edge[2]; } ld_over_place;      /* as in the text */
+static struct {
+    enum { LD_OVER_NEW, LD_OVER_READY, LD_OVER_OFF } state;
+    ID3D12RootSignature* inputs; ID3D12PipelineState* copy;
+    ID3D12Resource* depth; u32 w, h;
+    u32 made_in;                                    /* the frame + 1 whose depth is in it; 0 = none yet */
+    int told;
+} s_over;
+
+static ID3DBlob* ld_over_compile(const char* entry, const char* target)
 {
-    D3D12_RESOURCE_BARRIER t = {0}; t.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; t.Transition.pResource = r;
-    t.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES; t.Transition.StateBefore = a; t.Transition.StateAfter = b;
-    g.list->lpVtbl->ResourceBarrier(g.list, 1, &t);
-}
-static const char g_late_hlsl[] =
-    "cbuffer c : register(b0) { float2 to; float2 off; float2 last; float2 none; };\n"
-    "Texture2D<float> z : register(t0);\n"
-    "float4 vs(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3 : -1, i == 2 ? -3 : 1, 0, 1); }\n"
-    "float ps(float4 p : SV_Position) : SV_Depth { return z.Load(int3(clamp(p.xy * to + off, 0, last), 0)); }\n";
-static int ld_late_make(void)
-{
-    if (g_late.pso) return 1;
-    if (g_late.bad) return 0;
-    g_late.bad = 1;
-    D3D12_DESCRIPTOR_RANGE range = {0}; range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; range.NumDescriptors = 1;
-    D3D12_ROOT_PARAMETER p[2] = {0};
-    p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[0].Constants.Num32BitValues = 8;
-    p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE; p[1].DescriptorTable.NumDescriptorRanges = 1; p[1].DescriptorTable.pDescriptorRanges = &range;
-    p[0].ShaderVisibility = p[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-    D3D12_ROOT_SIGNATURE_DESC rsd = {0}; rsd.NumParameters = 2; rsd.pParameters = p;
-    ID3DBlob *sig = NULL, *err = NULL, *vs = NULL, *ps = NULL;
-    if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err))) { if (err) err->lpVtbl->Release(err); return 0; }
-    HRESULT hr = g.dev->lpVtbl->CreateRootSignature(g.dev, 0, sig->lpVtbl->GetBufferPointer(sig), sig->lpVtbl->GetBufferSize(sig), &IID_ID3D12RootSignature, (void**)&g_late.rs);
-    sig->lpVtbl->Release(sig); if (FAILED(hr)) { g_late.rs = NULL; return 0; }
-    if (SUCCEEDED(D3DCompile(g_late_hlsl, sizeof g_late_hlsl - 1u, "late_depth", NULL, NULL, "vs", "vs_5_0", 0, 0, &vs, &err)) &&
-        SUCCEEDED(D3DCompile(g_late_hlsl, sizeof g_late_hlsl - 1u, "late_depth", NULL, NULL, "ps", "ps_5_0", 0, 0, &ps, &err))) {
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = {0};
-        pd.pRootSignature = g_late.rs;
-        pd.VS.pShaderBytecode = vs->lpVtbl->GetBufferPointer(vs); pd.VS.BytecodeLength = vs->lpVtbl->GetBufferSize(vs);
-        pd.PS.pShaderBytecode = ps->lpVtbl->GetBufferPointer(ps); pd.PS.BytecodeLength = ps->lpVtbl->GetBufferSize(ps);
-        pd.SampleMask = ~0u; pd.SampleDesc.Count = 1;
-        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pd.DepthStencilState.DepthEnable = TRUE; pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL; pd.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE; pd.DSVFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
-        hr = g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &pd, &IID_ID3D12PipelineState, (void**)&g_late.pso);
-        if (FAILED(hr)) { g_late.pso = NULL; fprintf(stderr, "[scale] no pipeline for the depth of the picture's size: 0x%08lX\n", (unsigned long)hr); }
-    } else fprintf(stderr, "[scale] the depth of the picture's size: %s\n", err ? (const char*)err->lpVtbl->GetBufferPointer(err) : "does not compile");
-    if (err) err->lpVtbl->Release(err);
-    if (vs) vs->lpVtbl->Release(vs);
-    if (ps) ps->lpVtbl->Release(ps);
-    return g_late.pso != NULL;
-}
-/* The scene's depth (zslot as zdepth_get gives it) at the size of the picture s, ready in dsv_handle(LD_LATE_DEPTH); 0: there is none. It binds things of its
- * own: before anything of the draw in hand is bound. */
-static int ld_late_depth(u32 zslot, const surface_t* s)
-{
-    static int on = -1; if (on < 0) { const char* e = getenv("LD_LATE_DEPTH"); on = !(e && e[0] == '0'); }
-    if (!on || !ld_late_make()) return 0;
-    zdepth_t* z = &g.zdepths[zslot - 1u]; const u32 w = s->w * s->k, h = s->h * s->k;
-    if (g_late.tex && (g_late.w != w || g_late.h != h)) { retire_texture(g_late.tex); g_late.tex = NULL; }
-    if (!g_late.tex) {
-        D3D12_HEAP_PROPERTIES hp = {0}; hp.Type = D3D12_HEAP_TYPE_DEFAULT;
-        D3D12_RESOURCE_DESC rd = {0}; rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = w; rd.Height = h; rd.DepthOrArraySize = 1; rd.MipLevels = 1;
-        rd.Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT; rd.SampleDesc.Count = 1; rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
-        D3D12_CLEAR_VALUE cv = {0}; cv.Format = rd.Format; cv.DepthStencil.Depth = 1.0f;
-        if (FAILED(g.dev->lpVtbl->CreateCommittedResource(g.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_DEPTH_WRITE, &cv, &IID_ID3D12Resource, (void**)&g_late.tex))) {
-            g_late.tex = NULL; g_late.bad = 1; g_late.pso = NULL; return 0; }
-        g_late.w = w; g_late.h = h; g_late.frame = ~0u;
-        const D3D12_DEPTH_STENCIL_VIEW_DESC vd = { DXGI_FORMAT_D32_FLOAT_S8X24_UINT, D3D12_DSV_DIMENSION_TEXTURE2D };
-        g.dev->lpVtbl->CreateDepthStencilView(g.dev, g_late.tex, &vd, dsv_handle(LD_LATE_DEPTH));
+    ID3DBlob *code = NULL, *said = NULL;
+    if (D3DCompile(ld_over_text, strlen(ld_over_text), "depth over the picture", NULL, NULL, entry, target, 0, 0, &code, &said) < 0) {
+        fprintf(stderr, "[scale] depth for the picture, %s: %s\n", entry, said ? (const char*)said->lpVtbl->GetBufferPointer(said) : "does not compile");
+        code = NULL;
     }
-    if (g_late.frame == g_ld_frames) return 1;
-    D3D12_GPU_DESCRIPTOR_HANDLE from, to; if (!depth_snapshot_descriptors(zslot - 1u, &from, &to)) return 0;
-    const D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_handle(LD_LATE_DEPTH);
-    float gx = 0.0f, gy = 0.0f; ups_offset(&gx, &gy);          /* the scene's pixels lie that much aside, in the title's pixels */
-    const float kz = (float)z->k, k = (float)z->k / (float)s->k;
-    const float c[8] = { k, k, gx * kz, gy * kz, (float)(z->w * z->k) - 1.0f, (float)(z->h * z->k) - 1.0f, 0.0f, 0.0f };
-    ld_late_state(z->tex, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    g_ld_list_epoch++;
-    g.list->lpVtbl->ClearDepthStencilView(g.list, dsv, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, NULL);
-    g.list->lpVtbl->OMSetRenderTargets(g.list, 0, NULL, FALSE, &dsv);
-    ID3D12DescriptorHeap* heaps[] = { g.srv_heap, g.smp_heap }; g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
-    g.list->lpVtbl->SetPipelineState(g.list, g_late.pso);
-    g.list->lpVtbl->SetGraphicsRootSignature(g.list, g_late.rs);
-    g.list->lpVtbl->SetGraphicsRoot32BitConstants(g.list, 0, 8, c, 0);
-    g.list->lpVtbl->SetGraphicsRootDescriptorTable(g.list, 1, from);
-    const D3D12_VIEWPORT vp = { 0.0f, 0.0f, (float)w, (float)h, 0.0f, 1.0f }; const D3D12_RECT sc = { 0, 0, (LONG)w, (LONG)h };
-    g.list->lpVtbl->RSSetViewports(g.list, 1, &vp); g.list->lpVtbl->RSSetScissorRects(g.list, 1, &sc);
-    g.list->lpVtbl->IASetPrimitiveTopology(g.list, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    g.list->lpVtbl->DrawInstanced(g.list, 3, 1, 0, 0);
-    ld_late_state(z->tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    g_late.frame = g_ld_frames;
+    if (said) said->lpVtbl->Release(said);
+    return code;
+}
+static int ld_over_inputs(void)
+{
+    D3D12_DESCRIPTOR_RANGE scene = { .RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV, .NumDescriptors = 1 };
+    const D3D12_ROOT_PARAMETER in[] = {
+        { .ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE, .DescriptorTable = { 1, &scene }, .ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL },
+        { .ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, .Constants = { 0, 0, sizeof(ld_over_place) / 4u }, .ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL } };
+    const D3D12_ROOT_SIGNATURE_DESC all = { .NumParameters = 2, .pParameters = in };
+    ID3DBlob *packed = NULL, *said = NULL; int ok = 0;
+    if (D3D12SerializeRootSignature(&all, D3D_ROOT_SIGNATURE_VERSION_1, &packed, &said) >= 0) {
+        ok = g.dev->lpVtbl->CreateRootSignature(g.dev, 0, packed->lpVtbl->GetBufferPointer(packed), packed->lpVtbl->GetBufferSize(packed),
+                                                &IID_ID3D12RootSignature, (void**)&s_over.inputs) >= 0;
+        packed->lpVtbl->Release(packed);
+    }
+    if (said) said->lpVtbl->Release(said);
+    return ok;
+}
+static int ld_over_pipeline(void)
+{
+    ID3DBlob* const corner = ld_over_compile("corner", "vs_5_0"); ID3DBlob* const depth = corner ? ld_over_compile("depth", "ps_5_0") : NULL; HRESULT made = E_FAIL;
+    if (depth) {
+        const D3D12_GRAPHICS_PIPELINE_STATE_DESC what = {
+            .pRootSignature = s_over.inputs,
+            .VS = { corner->lpVtbl->GetBufferPointer(corner), corner->lpVtbl->GetBufferSize(corner) },
+            .PS = { depth->lpVtbl->GetBufferPointer(depth), depth->lpVtbl->GetBufferSize(depth) },
+            .RasterizerState = { .FillMode = D3D12_FILL_MODE_SOLID, .CullMode = D3D12_CULL_MODE_NONE },
+            .DepthStencilState = { .DepthEnable = TRUE, .DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL, .DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS },
+            .PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE, .DSVFormat = DXGI_FORMAT_D32_FLOAT_S8X24_UINT,
+            .SampleMask = UINT_MAX, .SampleDesc = { 1, 0 } };
+        made = g.dev->lpVtbl->CreateGraphicsPipelineState(g.dev, &what, &IID_ID3D12PipelineState, (void**)&s_over.copy);
+        if (made < 0) fprintf(stderr, "[scale] no pipeline for the picture's depth: 0x%08lX\n", (unsigned long)made);
+        depth->lpVtbl->Release(depth);
+    }
+    if (corner) corner->lpVtbl->Release(corner);
+    return made >= 0;
+}
+/* The buffer, as large as the picture; it is made again when that changes. */
+static int ld_over_buffer(u32 w, u32 h)
+{
+    if (s_over.depth && s_over.w == w && s_over.h == h) return 1;
+    if (s_over.depth) retire_texture(s_over.depth);
+    s_over.depth = NULL; s_over.made_in = 0; s_over.w = w; s_over.h = h;
+    const D3D12_HEAP_PROPERTIES card = { .Type = D3D12_HEAP_TYPE_DEFAULT };
+    const D3D12_CLEAR_VALUE far_away = { .Format = DXGI_FORMAT_D32_FLOAT_S8X24_UINT, .DepthStencil = { 1.0f, 0 } };
+    const D3D12_RESOURCE_DESC what = { .Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D, .Width = w, .Height = h, .DepthOrArraySize = 1, .MipLevels = 1,
+        .Format = far_away.Format, .SampleDesc = { 1, 0 }, .Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL };
+    if (g.dev->lpVtbl->CreateCommittedResource(g.dev, &card, D3D12_HEAP_FLAG_NONE, &what, D3D12_RESOURCE_STATE_DEPTH_WRITE, &far_away, &IID_ID3D12Resource, (void**)&s_over.depth) < 0) {
+        s_over.depth = NULL; return 0;
+    }
+    g.dev->lpVtbl->CreateDepthStencilView(g.dev, s_over.depth, NULL, dsv_handle(LD_LATE_DEPTH));      /* NULL: the whole of it, in its own format */
     return 1;
+}
+static int ld_over_fill(u32 scene_index, const surface_t* picture)
+{
+    const zdepth_t* const scene = &g.zdepths[scene_index]; D3D12_GPU_DESCRIPTOR_HANDLE read, unused; float jx = 0.0f, jy = 0.0f;
+    if (!depth_snapshot_descriptors(scene_index, &read, &unused)) return 0;
+    ups_offset(&jx, &jy);                           /* in the title's pixels, of which one is scene->k of the scene's */
+    const float ratio = (float)scene->k / (float)picture->k;
+    const ld_over_place place = { { ratio, ratio }, { jx * (float)scene->k, jy * (float)scene->k }, { (int)(scene->w * scene->k) - 1, (int)(scene->h * scene->k) - 1 } };
+    const D3D12_CPU_DESCRIPTOR_HANDLE into = dsv_handle(LD_LATE_DEPTH);
+    const D3D12_RECT whole = { 0, 0, (LONG)s_over.w, (LONG)s_over.h }; const D3D12_VIEWPORT view = { .Width = (float)s_over.w, .Height = (float)s_over.h, .MaxDepth = 1.0f };
+    ID3D12DescriptorHeap* const heaps[2] = { g.srv_heap, g.smp_heap }; ID3D12GraphicsCommandList* const l = g.list;
+
+    ld_barrier(scene->tex, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    l->lpVtbl->SetDescriptorHeaps(l, 2, heaps);
+    l->lpVtbl->SetGraphicsRootSignature(l, s_over.inputs); l->lpVtbl->SetPipelineState(l, s_over.copy);
+    l->lpVtbl->SetGraphicsRootDescriptorTable(l, 0, read); l->lpVtbl->SetGraphicsRoot32BitConstants(l, 1, sizeof place / 4u, &place, 0);
+    l->lpVtbl->OMSetRenderTargets(l, 0, NULL, FALSE, &into);
+    l->lpVtbl->ClearDepthStencilView(l, into, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, 1.0f, 0, 0, NULL);      /* the stencil part too: the scene's is not carried over */
+    l->lpVtbl->RSSetScissorRects(l, 1, &whole); l->lpVtbl->RSSetViewports(l, 1, &view);
+    l->lpVtbl->IASetPrimitiveTopology(l, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    l->lpVtbl->DrawInstanced(l, 3, 1, 0, 0);
+    ld_barrier(scene->tex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    g_ld_list_epoch++;                              /* what the list had bound is not bound any more */
+    if (!s_over.told) { s_over.told = 1; fprintf(stderr, "[live-draw] frame %u: the first draw over the finished picture that the scene's depth hides (%ux%u from %ux%u)\n", (unsigned)g_ld_frames, s_over.w, s_over.h, scene->w * scene->k, scene->h * scene->k); }
+    s_over.made_in = g_ld_frames + 1u;
+    return 1;
+}
+/* The scene's depth (zslot as zdepth_get gives it) in the size of the picture, ready in dsv_handle(LD_LATE_DEPTH); 0 = there
+ * is none. To be called before anything of the draw is bound. */
+static int ld_late_depth(u32 zslot, const surface_t* picture)
+{
+    if (s_over.state == LD_OVER_NEW) {
+        const char* const set = getenv("LD_LATE_DEPTH");
+        s_over.state = !(set && *set == '0') && ld_over_inputs() && ld_over_pipeline() ? LD_OVER_READY : LD_OVER_OFF;
+    }
+    if (s_over.state == LD_OVER_OFF) return 0;
+    if (!ld_over_buffer(picture->w * picture->k, picture->h * picture->k)) { s_over.state = LD_OVER_OFF; return 0; }
+    return s_over.made_in == g_ld_frames + 1u || ld_over_fill(zslot - 1u, picture);
 }

@@ -181,6 +181,17 @@ def unsigned_elf(path, want):
 FETCH = {'rpcs3.7z': ('https://github.com/RPCS3/rpcs3-binaries-win/releases/download/build-127867be7ace3eb40b2bdc0ac0b2e75bfedce18b/rpcs3-v0.0.44-20783-127867be_win64_msvc.7z', 36659823,
                       '86704603ad1889da591bed5cfa05b57631681e931db2b3482f176e7be6fde79d'),
          '7zr.exe': ('https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe', 600064, 'e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc')}
+ICU = 'cbFromUWriteUChars cbToUWriteUChars close countAvailable fromUCountPending fromUnicode getAvailableName getFromUCallBack getMaxCharSize getName getStandardName getToUCallBack reset setFromUCallBack setToUCallBack toUCountPending toUnicode'.split()
+def icu(folder):
+    """Wine has no icuuc.dll, a part of Windows that RPCS3's libraries do not start without. They take rare text encodings from it and nothing else; this one, made here, says that it knows none."""
+    import player_build
+    c = os.path.join(folder, 'icuuc.c'); clang = os.path.join(player_build.KIT, 'clang'); names = ['ucnv_' + n for n in ICU] + ['ucnv_open', 'UCNV_FROM_U_CALLBACK_SUBSTITUTE', 'UCNV_TO_U_CALLBACK_SUBSTITUTE']
+    with open(c, 'w') as f:
+        f.write('void *ucnv_open(const char *n, int *e) { *e = 4; return 0; }\n' + ''.join('long long %s(void) { return 0; }\n' % n for n in names if n != 'ucnv_open'))
+    for cmd in ([player_build.clang(), '-nologo', '-c', '/X', '/GS-', '/Zl', '-w', '-TC', '-Fo' + c + '.obj', '--', c],
+                [os.path.join(clang, 'lld-link.exe'), '/nologo', '/DLL', '/NOENTRY', '/NODEFAULTLIB', '/MACHINE:X64', *('/EXPORT:' + n for n in names), '/OUT:' + os.path.join(folder, 'icuuc.dll'), c + '.obj']):
+        x = subprocess.run(cmd, capture_output=True, text=True, errors='replace', env=player_build.env(), creationflags=NO_WINDOW)
+        if x.returncode: say((x.stdout + x.stderr)[-800:]); return
 def by_rpcs3(path, to):
     """Lets RPCS3 decrypt the program at `path` into `to`. It needs no window and no firmware for that; everything of it is deleted afterwards."""
     d = os.path.join(ROOT, 'meta', 'rpcs3'); by_hand = ' Choose the decrypted EBOOT.elf yourself, or use a decrypted copy.'
@@ -207,6 +218,7 @@ def by_rpcs3(path, to):
                 subprocess.run(['taskkill', '/F', '/T', '/PID', str(p.pid)], capture_output=True, creationflags=NO_WINDOW); return 'no end after 2 minutes'
         said = quiet(os.path.join(d, '7zr.exe'), 'x', '-y', '-oapp', 'rpcs3.7z')
         if os.path.isfile(exe):
+            if KIT and not os.path.isfile(os.path.join(system, 'icuuc.dll')): icu(app)
             said = quiet(exe, '--allow-any-location', '--decrypt', 'EBOOT.BIN')        # by its name: letters of another script in the path get lost on the way
         out = os.path.join(d, 'EBOOT.elf')
         if not os.path.isfile(out): say(said); raise Failed('RPCS3 could not decrypt the game program.' + by_hand, 'eboot')
@@ -329,6 +341,9 @@ def step_build_game(a):
     import player_build
     try: player_build.build(part, say, a.jobs); player_build.engine(say)
     except player_build.Stopped as e: raise Failed(str(e))
+def step_cars(a):
+    try: own('dev/car_model.py', 'all', os.path.join('build', 'vehicles'), title='our vehicles')
+    except Failed as e: say('Our own vehicles could not be made (%s): the game is without them.' % e)
 def step_shaders(a):
     exe = r'build\twistedmetal.exe'; phases = {'programs': 0, 'text': 1, 'shaders': 1, 'pipelines': 2}
     def show(line):
@@ -369,7 +384,7 @@ def main():
     steps = [('Game files', step_files, None, None), ('Game program', step_eboot, None, None), ('Runtime source', step_runtime, None, None),
              ('Translate the game code', step_ppu, lambda: lifters('ppu_lifter.py', 'find_functions.py', 'ppu_loader.py', 'elf_parser.py') + ['tools/seed_gaps.py', 'tools/post_lift.py', 'tools/region_uk.json'], r'src\recomp\ppu_recomp.h'),
              ('Translate the SPU programs', step_spu, lambda: lifters('spu_lifter.py', 'wrap_spu_elf.py', 'build_spu_workloads.py') + ['tools/spu_programs_uk.json'] + dev('lift_sound.py', 'spu_localize.py', 'spu_fastloop.py', 'spu_expr.py'), r'src\spu_gen\spu_workloads.c'),
-             ('Build the runtime', step_build_runtime, None, None), ('Build the game', step_build_game, None, None), ('Prepare the shaders', step_shaders, None, None)]
+             ('Build the runtime', step_build_runtime, None, None), ('Build the game', step_build_game, None, None), ('Make our vehicles', step_cars, None, None), ('Prepare the shaders', step_shaders, None, None)]
     if a.build_only: steps = steps[2:3] + steps[5:]
     ups = [n for n in ('dlss', 'fsr', 'xess') if getattr(a, n)]
     if ups: steps.insert(0, ('Get the upscaler', lambda a: own('get_dlss.py', *ups), None, None))

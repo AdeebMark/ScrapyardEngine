@@ -19,6 +19,9 @@ std::string  jstr(const std::string& s);              /* a JSON string */
 namespace backend {
 void        init();                                      /* finds the game folder; writes the first settings.ini */
 std::string state();
+struct Screen { std::string id, name; int x = 0, y = 0, w = 0, h = 0, hz = 0; bool main = false; };
+std::vector<Screen> screens();      /* the connected ones, from left to right */
+std::string language();     /* of the pages: en, ar, fr, es, de, tr */
 std::string set(const std::string& name, const std::string& value);     /* "" = back to the default */
 std::string saves();
 std::string save_keep(const std::string& name);

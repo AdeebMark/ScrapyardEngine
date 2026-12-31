@@ -6,8 +6,7 @@
 #define _DEFAULT_SOURCE /* tm_gmtoff on glibc */
 #endif
 #include "sys_timer.h"
-#include "../../libs/audio/audio_chain.h"
-#include "../../libs/audio/audio_trace.h"
+#include "../platform/sound_first.h"
 #include "sys_ppu_thread.h"   /* ppu_thread_note_block */
 #include <time.h>
 #include "sys_event.h"
@@ -503,47 +502,40 @@ static uint64_t timer_now_us(void)
 }
 
 #ifdef _WIN32
-/* The waits at exact times are from Calypso (MIT, see libs/audio/audio_chain.h). LV2_TIMER_EXACT=0: whole
- * milliseconds from one expiry to the next, as before. */
+/* LV2_TIMER_EXACT=0: a wait of whole milliseconds between one event and the next, as it was once. */
+static void timer_run_coarse(sys_timer_info* t)
+{
+    const DWORD ms = t->period_usec >= 2000u ? (DWORD)(t->period_usec / 1000u) : 1u;
+    while (WaitForSingleObject(t->stop_event, ms) == WAIT_TIMEOUT && t->running) timer_send_event(t);
+}
+/* Sleeps until `when` (timer_now_us) or until the timer is stopped, which gives 0. */
+static int timer_sleep_until(sys_timer_info* t, HANDLE clock, uint64_t when)
+{
+    for (uint64_t now; (now = timer_now_us()) < when;) {
+        const uint64_t us = when - now; const LARGE_INTEGER from_now = { .QuadPart = -10ll * (LONGLONG)us };
+        const HANDLE ends[2] = { t->stop_event, clock };
+        const int fine = clock && SetWaitableTimer(clock, &from_now, 0, NULL, NULL, FALSE);
+        if (WaitForMultipleObjects(fine ? 2u : 1u, ends, FALSE, fine ? INFINITE : (DWORD)(us / 1000u) + 1u) == WAIT_OBJECT_0) return 0;
+    }
+    return t->running != 0;
+}
+/* A title's audio driver asks for an event every 5.333 ms and counts on it, so every expiry has its own time, reckoned from the
+ * one before and not from when this thread happened to wake. lv2 sends from an interrupt, ahead of all threads. */
 static DWORD WINAPI timer_thread_proc(LPVOID param)
 {
-    sys_timer_info* t = (sys_timer_info*)param;
+    sys_timer_info* const t = (sys_timer_info*)param; const char* const exact = getenv("LV2_TIMER_EXACT");
     ps3_thread_name("lv2 timer");
-    const char* e = getenv("LV2_TIMER_EXACT");
-    if (e && e[0] == '0') {
-        while (t->running) {
-            DWORD ms = (DWORD)(t->period_usec / 1000);
-            if (WaitForSingleObject(t->stop_event, ms ? ms : 1) == WAIT_OBJECT_0) break;
-            if (t->running) timer_send_event(t);
-        }
-        return 0;
-    }
-    /* lv2 sends these events from an interrupt: ahead of any thread */
+    if (exact && *exact == '0') { timer_run_coarse(t); return 0; }
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-    audio_chain_join(NULL);   /* a title's audio driver waits for them */
-
-    /* Every expiry at its own time. Whole milliseconds made 5 ms of the 5.333 an audio driver asks for, and up to
-     * 15.6 while Windows had its clock at its own pace. */
-    const HANDLE due = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    const HANDLE either[2] = { t->stop_event, due };
-    while (t->running) {
-        const uint64_t now = timer_now_us(), at = t->next_expire;
-        if (now < at) {
-            LARGE_INTEGER in; in.QuadPart = -(LONGLONG)((at - now) * 10);
-            const DWORD r = due && SetWaitableTimer(due, &in, 0, NULL, NULL, FALSE)
-                          ? WaitForMultipleObjects(2, either, FALSE, INFINITE)
-                          : WaitForSingleObject(t->stop_event, (DWORD)((at - now) / 1000) + 1);
-            if (r == WAIT_OBJECT_0) break;   /* stop signaled */
-            continue;
-        }
-        /* Behind by whole periods (the host stood still): one event for all of them. */
-        const uint64_t last = at + (now - at) / t->period_usec * t->period_usec;
-        AUDIO_TRACE(AT_TICK, now - at, (now - at) / t->period_usec);
-        t->next_expire = last;
+    sound_first(NULL);
+    const HANDLE clock = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    while (timer_sleep_until(t, clock, t->next_expire)) {
+        const uint64_t late = timer_now_us() - t->next_expire, missed = late / t->period_usec;
+        const uint64_t expiry = t->next_expire += missed * t->period_usec;      /* this PC stood still: one event for all that time */
         timer_send_event(t);
-        t->next_expire = last + t->period_usec;   /* with no queue connected too */
+        t->next_expire = expiry + t->period_usec;                               /* the send does it only with a queue connected */
     }
-    if (due) CloseHandle(due);
+    if (clock) CloseHandle(clock);
     return 0;
 }
 #else

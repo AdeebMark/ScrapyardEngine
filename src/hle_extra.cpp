@@ -29,6 +29,7 @@
 #include <map>
 #include <thread>
 #include <chrono>
+#include <string_view>
 
 /* 1: the lift comes from BCUS98106 and this file's by-address hooks apply.
  * CMakeLists.txt sets it from TM_TITLE; without it, the original behaviour is
@@ -113,7 +114,9 @@ static void sceNp2Init_hook(ppu_context* ctx);
 static void sceNpManagerGetNpId_hook(ppu_context* ctx);
 static void ucs2_to_utf8(ppu_context* ctx);
 static void utf8_to_ucs2(ppu_context* ctx);
-extern "C" void psnr_set_version(const char* version);
+#include "net/players_net.h"
+static void net_dialog_over(ppu_context* ctx);
+static void net_user_name(ppu_context* ctx);
 static void cellSpursTaskAttribute2Initialize(ppu_context* ctx);
 static void cellSpursCreateTask2(ppu_context* ctx);
 static void cellSpursJoinTask2(ppu_context* ctx);
@@ -218,7 +221,8 @@ extern "C" void tm_hle_register_extra(void)
     ps3_hle_register_ctx(0xFE37A7F4u, "sceNpManagerGetNpId", sceNpManagerGetNpId_hook);
     ps3_hle_register_ctx(0x2AD091C6u, "UCS2stoUTF8s", ucs2_to_utf8);
     ps3_hle_register_ctx(0xFDBF6AC5u, "UTF8stoUCS2s", utf8_to_ucs2);
-    psnr_set_version("scrapyard " SCRAPYARD_VERSION);   /* the online server lets only one version in */
+    pnet::version("scrapyard " SCRAPYARD_VERSION);      /* the online server lets only one version in */
+    if (pnet::on()) { pnet::title_register(); ps3_hle_register_ctx(0x0F1F13D3u, "cellNetCtlNetStartDialogUnloadAsync", net_dialog_over); ps3_hle_register_ctx(0x938013A0u, "cellSysutilGetSystemParamString", net_user_name); }
 
     ps3_hle_register_ctx(0x8ADADF65u, "_cellSpursTaskAttribute2Initialize",
                          cellSpursTaskAttribute2Initialize);
@@ -333,36 +337,36 @@ static void cellSpursTasksetAttribute2Initialize(ppu_context* ctx)
     ctx->gpr[3] = 0;
 }
 
-/* cellSpursJoinTask2(taskset, taskId, s32* exitCode): block until the task has exited. It was not
- * implemented and answered CELL_OK at once, so Havok's PPU side went on while the SPU task it thought it
- * had joined was still at work on the same job queue and agent tracks. Found by Calypso
- * (MIT), as was the next one. */
-extern "C" int spu_taskset2_join(uint32_t taskset_ea, uint32_t task, uint32_t timeout_ms, uint32_t* code);
+/* cellSpursJoinTask2(taskset, task, s32* exitCode): comes back when the task has exited. Havok's PPU side joins its SPU
+ * task before it goes on with the job queue and the agent tracks the two share, so an answer that comes too early lets
+ * both write there at once. */
+extern "C" int spu_taskset2_await(uint32_t taskset_ea, uint32_t task, uint32_t wait_ms, uint32_t* code);   /* ps3recomp spu_workload.c */
 static void cellSpursJoinTask2(ppu_context* ctx)
 {
-    const uint32_t ts = (uint32_t)ctx->gpr[3], id = (uint32_t)ctx->gpr[4], out = (uint32_t)ctx->gpr[5];
-    static std::atomic<unsigned> n_all{0}, n_late{0}, n_wait{0}, n_none{0};
+    const uint32_t taskset = (uint32_t)ctx->gpr[3], task = (uint32_t)ctx->gpr[4], exit_code = (uint32_t)ctx->gpr[5];
+    static std::atomic<int> s_given_up{0};
     uint32_t code = 0;
-    const auto t0 = std::chrono::steady_clock::now();
-    const int r = spu_taskset2_join(ts, id, 2000, &code);
-    if (std::chrono::steady_clock::now() - t0 > std::chrono::microseconds(20)) n_wait++;
-    if (r == 0 && n_late++ < 8) fprintf(stderr, "[cellSpurs] JoinTask2(taskset=0x%08X, id=%u): not exited after 2 s\n", ts, id);
-    if (r < 0) n_none++;
-    const unsigned n = ++n_all;
-    if ((n & (n - 1)) == 0)
-        fprintf(stderr, "[cellSpurs] JoinTask2: %u joins, %u had to wait, %u timed out, %u no such task\n", n, n_wait.load(), n_late.load(), n_none.load());
-    if (out && r == 1) vm_write32(out, code);
-    ctx->gpr[3] = r == -2 ? 0x80410905u : 0;       /* CELL_SPURS_TASK_ERROR_SRCH */
+    ctx->gpr[3] = 0;
+    switch (spu_taskset2_await(taskset, task, 2000, &code)) {
+    case 1:
+        if (exit_code) vm_write32(exit_code, code);
+        break;
+    case -2:
+        ctx->gpr[3] = 0x80410905u;                 /* CELL_SPURS_TASK_ERROR_SRCH */
+        break;
+    case 0:
+        if (s_given_up++ < 8) fprintf(stderr, "[cellSpurs] JoinTask2: task %u of taskset 0x%08X has not exited after 2 s, no longer waited for\n", task, taskset);
+        break;
+    }
 }
-/* cellSpursDestroyTaskset2(taskset): the end of every level, after all tasks are joined. Without it the
- * runtime's lists filled up: 16 of these tasksets, 64 SPURS ports, 128 queues in one session. */
+/* cellSpursDestroyTaskset2(taskset): the title calls it at the end of every level. What the runtime keeps about a taskset
+ * goes with it, or the tables are full after a few levels: 16 of these tasksets, 64 SPURS ports, 128 queues. */
 extern "C" int32_t cellSpursDestroyTaskset2(void* taskset);
 extern "C" void spurs_taskset2_made(uint32_t taskset_ea);   /* cellSpurs.c: gives back what the last level left open */
 static void cellSpursDestroyTaskset2_guest(ppu_context* ctx)
 {
     const uint32_t taskset = (uint32_t)ctx->gpr[3];
-    for (int i = 0; i < g_ntasksets; i++) if (g_tasksets[i] == taskset)
-        for (g_ntasksets--; i < g_ntasksets; i++) g_tasksets[i] = g_tasksets[i + 1];   /* the newest stays the last */
+    g_ntasksets = (int)(std::remove(g_tasksets, g_tasksets + g_ntasksets, taskset) - g_tasksets);   /* the order stays: the newest is the last */
     ctx->gpr[3] = (uint64_t)(int64_t)cellSpursDestroyTaskset2((void*)(uintptr_t)taskset);
 }
 /* cellSpursCreateTaskset2(spurs, taskset, attr) */
@@ -853,10 +857,11 @@ extern "C" int tm_world_load(int match);       /* src/replay_world.cpp: 1 = the 
 extern "C" void tm_replay_load(int match);     /* src/replay.cpp */
 extern "C" void tm_arena_load(void);           /* src/arena.cpp */
 extern "C" void tm_draw_distance_load(void);   /* src/draw_distance.cpp */
-extern "C" void cellAudio_report(const char* next);   /* one log line about the sound of what is over now */
+#include "sound_out.h"   /* sound_part: one log line about the sound of what is over now */
 extern "C" volatile int tm_match_loaded = 0;   /* menu_mouse.cpp: a controller that goes missing pauses a match */
-void func_0020C26C(ppu_context* ctx) { tm_match_loaded = 1; cellAudio_report("match"); tm_draw_distance_load(); const int again = tm_world_load(1); tm_records_load(again); if (!again) tm_arena_load(); tm_replay_load(again ? 2 : 1); tm_trace("WorldLoader::loadGame", func_0020C26C_lifted, ctx); }
-void func_0020C33C(ppu_context* ctx) { tm_match_loaded = 0; tm_world_load(0); tm_replay_load(0); cellAudio_report("menus"); tm_trace("WorldLoader::loadUi", func_0020C33C_lifted, ctx); }
+extern "C" void tm_roam_load(int match); extern "C" int tm_roam_on(void);      /* src/free_roam.cpp */
+void func_0020C26C(ppu_context* ctx) { tm_match_loaded = 1; tm_roam_load(1); sound_part("match"); tm_draw_distance_load(); const int again = tm_world_load(1); tm_records_load(again); if (!again) tm_arena_load(); tm_replay_load(again ? 2 : !tm_roam_on()); tm_trace("WorldLoader::loadGame", func_0020C26C_lifted, ctx); }
+void func_0020C33C(ppu_context* ctx) { tm_match_loaded = 0; tm_roam_load(0); tm_world_load(0); tm_replay_load(0); sound_part("menus"); tm_trace("WorldLoader::loadUi", func_0020C33C_lifted, ctx); }
 void func_0020C478(ppu_context* ctx) { tm_trace("WorldLoader::loadCinema", func_0020C478_lifted, ctx); }
 void func_0035FBFC(ppu_context* ctx) { tm_trace("ArchiveLoader::waitIO", func_0035FBFC_lifted, ctx); }
 void func_0035FD84(ppu_context* ctx) { tm_trace("ArchiveLoader::load", func_0035FD84_lifted, ctx); }
@@ -1221,6 +1226,7 @@ extern "C" uint32_t tm_key_prompt_text(uint32_t ea);   /* src/key_prompts.cpp */
 void func_0034F060_lifted(ppu_context* ctx);
 uint32_t tm_online_room_text(ppu_context* ctx);   /* src/online_people.cpp */
 uint32_t tm_main_menu_text(ppu_context* ctx);     /* src/main_menu.cpp */
+uint32_t tm_our_car_text(uint32_t table, uint32_t id);      /* src/our_cars.cpp */
 /* stringTable::get(table, id). IntroMovie::onEnter asks it for ids 0x400 and
  * 0x401 and hands both to Movie::c, which is what would name the file to play.
  * Both come back empty, so print the id, the returned pointer and its first
@@ -1231,6 +1237,7 @@ void func_0034F060(ppu_context* ctx)
 #if defined(_WIN32) && defined(TM_TITLE_BCES01400)
     if (const uint32_t t = tm_online_room_text(ctx)) { ctx->gpr[3] = t; return; }      /* place and ping in a room */
     if (const uint32_t t = tm_main_menu_text(ctx)) { ctx->gpr[3] = t; return; }
+    if (const uint32_t t = tm_our_car_text(tbl, id)) { ctx->gpr[3] = t; return; }
 #endif
     func_0034F060_lifted(ctx);
     ctx->gpr[3] = tm_key_prompt_text((uint32_t)ctx->gpr[3]);   /* key names while the keyboard plays */
@@ -1530,7 +1537,7 @@ void func_003F1AF0(ppu_context* ctx) { tm_trace("avi::003F1AF0", func_003F1AF0_l
 void func_003F33D0_lifted(ppu_context* ctx);
 void func_003F33D0(ppu_context* ctx) { tm_trace("avi::003F33D0", func_003F33D0_lifted, ctx); }
 void func_0066DD48_lifted(ppu_context* ctx);
-extern "C" void tm_camera_lens(uint32_t cam);      /* src/camera.cpp */
+extern "C" void tm_camera_lens(uint32_t cam);      /* src/wide_view.cpp */
 void func_0066DD48(ppu_context* ctx) { const uint32_t cam = (uint32_t)ctx->gpr[3]; tm_trace("avi::0066DD48", func_0066DD48_lifted, ctx); tm_camera_lens(cam); }
 void func_002997B8_lifted(ppu_context* ctx);
 void func_002997B8(ppu_context* ctx) { tm_trace("avi::002997B8", func_002997B8_lifted, ctx); }
@@ -1693,7 +1700,21 @@ static void cellNetCtlGetInfo_hook(ppu_context* ctx)
         ctx->gpr[3] = 0;
         return;
     }
+    if (info && code >= 16 && code <= 18 && pnet::on()) {      /* on the players' network: address, mask, router */
+        const uint32_t a = pnet::address(3000); char s[16] = "255.255.0.0"; if (code == 16) snprintf(s, sizeof s, "%u.%u.%u.%u", a >> 24, a >> 16 & 255, a >> 8 & 255, a & 255); if (code == 18) strcpy(s, "10.77.0.1");
+        for (uint32_t i = 0; i < 16; i++) vm_write8(info + i, i < strlen(s) ? (uint8_t)s[i] : 0); ctx->gpr[3] = 0; return; }
     ctx->gpr[3] = (uint64_t)(int64_t)cellNetCtlGetInfo(code, (void*)(uintptr_t)info);
+}
+
+/* The console's "connect to PSN" page, on the players' network: given up, there is no PSN. { size, result } */
+static void net_dialog_over(ppu_context* ctx) { if (const uint32_t r = (uint32_t)ctx->gpr[3]) vm_write32(r + 4, 0x80130190u); ctx->gpr[3] = 0; }
+extern "C" int32_t cellSysutilGetSystemParamString(int32_t id, uint32_t buf_ea, uint32_t bufsize);
+/* The user's name (the title shows it to the others): on the players' network the one the server has given him. */
+static void net_user_name(ppu_context* ctx)
+{
+    const int32_t id = (int32_t)ctx->gpr[3]; const uint32_t to = (uint32_t)ctx->gpr[4], size = (uint32_t)ctx->gpr[5];
+    if (id != 0x131 || !to || !size) { ctx->gpr[3] = (uint64_t)(int64_t)cellSysutilGetSystemParamString(id, to, size); return; }
+    const std::string s = pnet::name(3000); for (uint32_t i = 0; i < size; i++) { vm_write8(to + i, i < s.size() && i + 1 < size ? (uint8_t)s[i] : 0); if (i >= s.size()) break; } ctx->gpr[3] = 0;
 }
 
 /* sceNpManagerGetStatus (0xA7BFF757): report the player signed in to PSN.
@@ -1731,42 +1752,75 @@ static void sceNp2Init_hook(ppu_context* ctx)
     ctx->gpr[3] = 0;
 }
 
-/* cellL10n's two conversions of a string (source, its length, destination, its length; both lengths in units, in and out): the
- * names of players and games are typed in UTF-16 and sent in UTF-8. Up to the end of the string or of the room. */
-/* The PS3's functions convert as many characters as they are told to, the zeros behind a text included. The title
- * counts on it: its chat hands the two lengths of the first conversion straight to the second one, and a length that
- * ended with the text left no room for the closing zero (boxes behind every message). What lies behind the first zero
- * is not read: zeros are written for it. */
+/* cellL10n's UCS2stoUTF8s and UTF8stoUCS2s (source, its length, destination, its length; both lengths in units, in and out):
+ * the title takes names and chat in from the keyboard in one form and sends them in the other.
+ * They convert as many units as they are told to, the zeros behind a text included, and the title counts on that: its
+ * chat hands the two lengths of the first conversion on to the second, and lengths that ended with the text left no room
+ * for the closing zero there (boxes behind every message). What stands behind the first zero is nobody's text; it is not
+ * read, zeros are written in its place. */
+enum { L10N_OK = 0, L10N_BAD_SOURCE = 1, L10N_SOURCE_CUT = 2, L10N_NO_ROOM = 3 };
+struct TmText                                      /* one conversion: the place read, the place written, the units left */
+{
+    ppu_context* ctx;
+    const uint32_t src = (uint32_t)ctx->gpr[3], src_len = (uint32_t)ctx->gpr[4], dst = (uint32_t)ctx->gpr[5], dst_len = (uint32_t)ctx->gpr[6];
+    const uint32_t have = src_len ? vm_read32(src_len) : 0, room = dst_len ? vm_read32(dst_len) : 0;
+    const uint32_t unit;                           /* bytes of a unit of the destination */
+    uint32_t taken = 0, given = 0;
+    TmText(ppu_context* c, uint32_t dst_unit) : ctx(c), unit(dst_unit) {}
+    void put(uint32_t v)
+    {
+        if (dst && unit == 2) vm_write16(dst + 2 * given, (uint16_t)v);
+        else if (dst) vm_write8(dst + given, (uint8_t)v);
+        given++;
+    }
+    void finish(uint32_t result)
+    {
+        if (result == L10N_OK && taken < have) {   /* the text ended before the length did */
+            for (uint32_t left = std::min(have - taken, room - given); left; left--) put(0);
+            taken = have;
+        } else if (given < room) { put(0); given--; }        /* closed, but not counted */
+        if (src_len) vm_write32(src_len, taken);
+        if (dst_len) vm_write32(dst_len, given);
+        ctx->gpr[3] = result;
+    }
+};
 static void ucs2_to_utf8(ppu_context* ctx)
 {
-    const uint32_t s = (uint32_t)ctx->gpr[3], sn = (uint32_t)ctx->gpr[4], d = (uint32_t)ctx->gpr[5], dn = (uint32_t)ctx->gpr[6];
-    const uint32_t have = sn ? vm_read32(sn) : 0, room = dn ? vm_read32(dn) : 0; uint32_t i = 0, o = 0; uint64_t r = 0;
-    for (; s && i < have; i++) {
-        const uint32_t c = vm_read16(s + 2 * i); if (!c) break;
-        const uint32_t n = c < 0x80 ? 1 : c < 0x800 ? 2 : 3; if (o + n > room) { r = 3; break; }      /* DSTExhausted */
-        if (d) { if (n == 1) vm_write8(d + o, (uint8_t)c);
-            else if (n == 2) { vm_write8(d + o, (uint8_t)(0xC0 | c >> 6)); vm_write8(d + o + 1, (uint8_t)(0x80 | (c & 63))); }
-            else { vm_write8(d + o, (uint8_t)(0xE0 | c >> 12)); vm_write8(d + o + 1, (uint8_t)(0x80 | (c >> 6 & 63))); vm_write8(d + o + 2, (uint8_t)(0x80 | (c & 63))); } }
-        o += n; }
-    if (!r && i < have) { for (; i < have && o < room; i++, o++) if (d) vm_write8(d + o, 0); i = have; }
-    else if (d && o < room) vm_write8(d + o, 0);
-    if (sn) vm_write32(sn, i); if (dn) vm_write32(dn, o); ctx->gpr[3] = r;
+    TmText t(ctx, 1);
+    uint32_t result = L10N_OK;
+    while (t.src && t.taken < t.have) {
+        const uint32_t c = vm_read16(t.src + 2 * t.taken);
+        if (!c) break;
+        const uint32_t more = (c >= 0x80) + (c >= 0x800);                    /* bytes behind the first one */
+        if (t.room - t.given <= more) { result = L10N_NO_ROOM; break; }
+        static const uint8_t lead[3] = { 0x00, 0xC0, 0xE0 };
+        t.put(lead[more] | c >> 6 * more);
+        for (uint32_t k = more; k-- > 0;) t.put(0x80 | (c >> 6 * k & 0x3F));
+        t.taken++;
+    }
+    t.finish(result);
 }
 static void utf8_to_ucs2(ppu_context* ctx)
 {
-    const uint32_t s = (uint32_t)ctx->gpr[3], sn = (uint32_t)ctx->gpr[4], d = (uint32_t)ctx->gpr[5], dn = (uint32_t)ctx->gpr[6];
-    const uint32_t have = sn ? vm_read32(sn) : 0, room = dn ? vm_read32(dn) : 0; uint32_t i = 0, o = 0; uint64_t r = 0;
-    while (s && i < have) {
-        const uint32_t b = vm_read8(s + i); if (!b) break;
-        const uint32_t n = b < 0x80 ? 1 : (b & 0xE0) == 0xC0 ? 2 : (b & 0xF0) == 0xE0 ? 3 : 0; if (!n || i + n > have) { r = n ? 2 : 1; break; }      /* SRCIllegal, 2: cut off */
-        if (o >= room) { r = 3; break; }
-        uint32_t c = n == 1 ? b : b & (n == 2 ? 31u : 15u); for (uint32_t k = 1; k < n; k++) c = c << 6 | (vm_read8(s + i + k) & 63u);
-        if (d) vm_write16(d + 2 * o, (uint16_t)c); o++; i += n; }
-    if (!r && i < have) { for (; i < have && o < room; i++, o++) if (d) vm_write16(d + 2 * o, 0); i = have; }
-    else if (d && o < room) vm_write16(d + 2 * o, 0);
-    if (sn) vm_write32(sn, i); if (dn) vm_write32(dn, o); ctx->gpr[3] = r;
+    TmText t(ctx, 2);
+    uint32_t result = L10N_OK;
+    while (t.src && t.taken < t.have) {
+        const uint32_t first = vm_read8(t.src + t.taken);
+        if (!first) break;
+        uint32_t more = 0, c = first;
+        if (first >= 0x80) {
+            if (first < 0xC0 || first >= 0xF0) { result = L10N_BAD_SOURCE; break; }   /* no first byte, or no UCS-2 */
+            more = first < 0xE0 ? 1 : 2;
+            c = first & (0x3Fu >> more);
+        }
+        if (more >= t.have - t.taken) { result = L10N_SOURCE_CUT; break; }
+        if (t.given == t.room) { result = L10N_NO_ROOM; break; }
+        for (uint32_t k = 1; k <= more; k++) c = c << 6 | (vm_read8(t.src + t.taken + k) & 0x3F);
+        t.put(c);
+        t.taken += more + 1;
+    }
+    t.finish(result);
 }
-/* (The two above are from Calypso, MIT.) */
 
 /* sceNpManagerGetNpId (0xFE37A7F4): the runtime's version writes through the
  * guest address as if it were a host pointer, so fill the 36-byte SceNpId in
@@ -1778,7 +1832,8 @@ static void sceNpManagerGetNpId_hook(ppu_context* ctx)
     const uint32_t id = (uint32_t)ctx->gpr[3];
     if (!id) { ctx->gpr[3] = (uint64_t)(int64_t)(int32_t)0x8002AA03; return; }
     const char* own = getenv("PS3_NP_ONLINE_ID") ? np_psnr_identity() : nullptr;
-    const char* name = own && *own ? own : "Player";
+    const std::string net = pnet::on() ? pnet::name(1500) : std::string();      /* there the server has the last word */
+    const char* name = !net.empty() ? net.c_str() : own && *own ? own : "Player";
     for (uint32_t i = 0; i < 36; i++) vm_write8(id + i, 0);
     for (uint32_t i = 0; i < 16 && name[i]; i++) vm_write8(id + i, (uint8_t)name[i]);
     static long long n = 0;
@@ -3617,40 +3672,38 @@ static bool tm_jq_port_idle(uint64_t port);
  * makes 500 or more: wait for the end of a job instead. */
 extern "C" int (*g_sys_usleep_hook)(ppu_context* ctx, uint64_t usec);
 
-/* The way of the sound (idea and parts from Calypso, MIT).
- * Which of the title's threads belong to it: the driver and client of its audio engine, Sony's mixer for
- * the films, and the ones that read songs and speech. They go before the frame's work, as on the console
- * (AUDIO_CHAIN_PRIO=0: they do not). */
+/* What the player hears goes through these threads of the title: the driver and the client of its audio engine, Sony's
+ * mixer for the films, and the readers of songs and speech. Late once, they are heard, while a frame that is a little
+ * later is not seen; so they go before the frame's work (SOUND_FIRST=0: they do not). */
 extern "C" int (*g_ppu_sound_thread)(const char* name);   /* ps3recomp sys_ppu_thread.c */
 static int tm_sound_thread(const char* name)
 {
-    return !strncmp(name, "brb", 3) || !strncmp(name, "_cellsurMixer", 13) || !strncmp(name, "_sys_Mixer", 10) ||
-           !strncmp(name, "_sys_mixer", 10) || !strncmp(name, "snd_stream_parsing", 18) ||
-           !strncmp(name, "fios scheduler", 14) || !strncmp(name, "fios mediathread", 16);
+    static const std::string_view starts[] = { "brb", "_cellsurMixer", "_sys_Mixer", "_sys_mixer",
+                                               "snd_stream_parsing", "fios scheduler", "fios mediathread" };
+    const std::string_view is(name);
+    return std::any_of(std::begin(starts), std::end(starts), [&](std::string_view s) { return is.substr(0, s.size()) == s; });
 }
-/* The driver looks every 1000 us whether the mixer is through, and only then hands it the next blocks: that
- * left the mixer without work for up to 1.5 ms a round. It now looks again as soon as a run of the mixer has
- * ended. TM_SOUND_WAKE=0: every 1000 us. */
+/* The engine's driver asks every 1000 us whether the mixer is through and gives it the next blocks then, so the mixer
+ * stands still for the rest of that time, up to 1.5 ms a round. Its sleep ends with the mixer's run instead. The event
+ * stays set until the driver comes: a run that ended while it was busy is not missed. TM_SOUND_WAKE=0: every 1000 us. */
 extern "C" void (*g_spurs_sound_ran)(void);               /* ps3recomp cellSpurs.c */
 extern "C" int ppu_prof_snapshot(int idx, unsigned* tid, unsigned* cia, const char** name);
-#pragma comment(lib, "synchronization.lib")
-static volatile LONG s_mixer_runs;
-static bool s_sound_wake = true;
-static void tm_mixer_ran(void) { InterlockedIncrement(&s_mixer_runs); WakeByAddressAll((void*)&s_mixer_runs); }
+static HANDLE s_mixer_done;                               /* none: TM_SOUND_WAKE=0 */
+static void tm_mixer_ran(void) { SetEvent(s_mixer_done); }
+static bool tm_is_sound_driver(const ppu_context* ctx)
+{
+    unsigned tid, cia;
+    const char* name = nullptr;
+    if (!ppu_prof_snapshot((int)ctx->thread_id - 1, &tid, &cia, &name) || !name || strncmp(name, "brbDriver", 9)) return false;
+    fprintf(stderr, "[sound] the driver is thread %u, woken by the mixer\n", tid);
+    return true;
+}
 static bool tm_sound_driver_wait(ppu_context* ctx)
 {
-    static thread_local int driver = -1;
-    if (driver < 0) {
-        unsigned tid, cia; const char* name = nullptr;
-        driver = ppu_prof_snapshot((int)ctx->thread_id - 1, &tid, &cia, &name) && name && !strncmp(name, "brbDriver", 9);
-        if (driver) fprintf(stderr, "[sound] the driver is thread %u, woken by the mixer: %s\n", tid, s_sound_wake ? "yes" : "no");
-    }
-    if (!driver || !s_sound_wake) return false;
-    static thread_local LONG seen;
-    LONG now = s_mixer_runs;
-    if (now == seen) { WaitOnAddress((volatile void*)&s_mixer_runs, &now, sizeof now, 1); now = s_mixer_runs; }
-    seen = now;      /* a run that ended since the driver's last look: it looks again without a wait */
-    return true;
+    if (!s_mixer_done) return false;
+    static thread_local const bool driver = tm_is_sound_driver(ctx);
+    if (driver) WaitForSingleObject(s_mixer_done, 1);
+    return driver;
 }
 static int tm_usleep(ppu_context* ctx, uint64_t usec)
 {
@@ -3672,9 +3725,9 @@ static int tm_usleep(ppu_context* ctx, uint64_t usec)
 extern "C" void tm_sound_install(void)
 {
     const char* e = getenv("TM_SOUND_WAKE");
-    s_sound_wake = !(e && e[0] == '0');
     g_ppu_sound_thread = tm_sound_thread;
-    g_spurs_sound_ran = tm_mixer_ran;
+    if (!e || *e != '0') s_mixer_done = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (s_mixer_done) g_spurs_sound_ran = tm_mixer_ran;
     g_sys_usleep_hook = tm_usleep;
 }
 static void tm_jq_sync(ppu_context* ctx)

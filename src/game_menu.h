@@ -19,4 +19,5 @@ extern "C" {
 void tm_game_menu_boot(void);          /* first thing in main(): the environment as it came, and the wait for the copy that started this one */
 void tm_game_menu_init(void);          /* after every other user of the window's and the controller's hooks */
 int  tm_game_menu_open(void);
+void tm_game_menu_show(void);
 }

@@ -23,7 +23,7 @@ async function take_invitation() {
   const n = await ask('invited').catch(() => ''); if (!n || S.setup) return; const t = T.online; if (page !== 'online') go('online');
   if (await dialog(t.invited(n), '', t.join)) join(n);
 }
-host.addEventListener('message', e => { if (e.data.event === 'invited') take_invitation(); if (e.data.event === 'game' && !e.data.running) setTimeout(() => { send_week(); boards = {}; if (page === 'online') load_board(); }, 3000); });
+host.addEventListener('message', e => { if (e.data.event === 'invited') take_invitation(); if (e.data.event === 'game' && !e.data.running) setTimeout(() => { send_week(); boards = {}; if (page === 'ranking') load_board(); }, 3000); });
 
 // ---- rooms ----
 function room_row(r) {
@@ -107,4 +107,4 @@ function fill_reports() {
 }
 function admin_card() { server_says('admin', { do: 'list' }).then(r => { if (r.ok) { reports = r.ok; fill_reports(); } }); queueMicrotask(fill_reports); return card(T.online.admin, h('div', { id: 'reports' })); }
 
-setInterval(() => { if (document.hidden || S.running || page !== 'online') return; if (online_on()) load_rooms(); if (me) load_friends(); }, 15000);
+setInterval(() => { if (document.hidden || S.running || !['online', 'friends'].includes(page)) return; if (online_on()) load_rooms(); if (me) load_friends(); }, 15000);

@@ -20,5 +20,8 @@ struct ReplayMatch {
 std::string replay_write(const std::wstring& path, const ReplayMatch& m);
 std::string replay_read(const std::wstring& path, ReplayMatch& m);
 std::string replay_read(const std::vector<uint8_t>& all, ReplayMatch& m);
+/* The replays of a folder, newest first; only their readable lines are read. bad: cut short or not a replay. */
+struct ReplayItem { std::wstring path; bool kept = false, bad = false; std::map<std::string, std::string> head; };
+void replay_list(const std::wstring& folder, bool kept, std::vector<ReplayItem>& to);
 /* Leaves the newest `most` of the files the game named itself in this folder (0: all of them); how many are gone. */
 int replay_thin(const std::wstring& folder, int most);

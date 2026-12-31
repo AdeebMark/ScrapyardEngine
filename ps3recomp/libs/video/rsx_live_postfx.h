@@ -188,8 +188,10 @@ static int pf_setup_layout(void)
                 g.dev->lpVtbl->CreateShaderResourceView(g.dev, t ? t->r : NULL, &sd, at);
             } else {
                 D3D12_UNORDERED_ACCESS_VIEW_DESC ud = {0};
+                const int sums = k == 4 && (q->shader == PF_MIX || q->shader == PF_MIX_LIT);      /* the brightness of the tiles */
                 ud.Format = fmt; ud.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
-                g.dev->lpVtbl->CreateUnorderedAccessView(g.dev, t ? t->r : NULL, NULL, &ud, at);
+                if (sums) { ud.Format = DXGI_FORMAT_R32_UINT; ud.ViewDimension = D3D12_UAV_DIMENSION_BUFFER; ud.Buffer.NumElements = 64; }
+                g.dev->lpVtbl->CreateUnorderedAccessView(g.dev, sums ? s_pf.log : t ? t->r : NULL, NULL, &ud, at);
             }
         }
     }
@@ -203,14 +205,13 @@ static int pf_setup(void)
     range[1].OffsetInDescriptorsFromTableStart = 2;
     range[2].RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; range[2].NumDescriptors = 1; range[2].BaseShaderRegister = 4;
     range[2].OffsetInDescriptorsFromTableStart = 5;
-    D3D12_ROOT_PARAMETER p[5] = {0};
+    D3D12_ROOT_PARAMETER p[4] = {0};
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS; p[0].Constants.Num32BitValues = 48;
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
     p[1].DescriptorTable.NumDescriptorRanges = 3; p[1].DescriptorTable.pDescriptorRanges = range;
     p[2].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; p[2].Descriptor.ShaderRegister = 2;
     p[3].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV; p[3].Descriptor.ShaderRegister = 3;
-    p[4].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV; p[4].Descriptor.ShaderRegister = 3;
-    D3D12_ROOT_SIGNATURE_DESC rsd = {0}; rsd.NumParameters = 5; rsd.pParameters = p;
+    D3D12_ROOT_SIGNATURE_DESC rsd = {0}; rsd.NumParameters = 4; rsd.pParameters = p;
     ID3DBlob *sig = NULL, *err = NULL;
     if (FAILED(D3D12SerializeRootSignature(&rsd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err))) return 0;
     HRESULT hr = g.dev->lpVtbl->CreateRootSignature(g.dev, 0, sig->lpVtbl->GetBufferPointer(sig),
@@ -402,26 +403,17 @@ static void pf_bind(int k, ID3D12Resource* layers)
     g.list->lpVtbl->SetDescriptorHeaps(g.list, 1, &pf_l->heap);
     g_ld_list_epoch++;
     g.list->lpVtbl->SetComputeRootSignature(g.list, s_pf.rs);
-    g.list->lpVtbl->SetComputeRootUnorderedAccessView(g.list, 4, s_pf.log->lpVtbl->GetGPUVirtualAddress(s_pf.log));
     g.list->lpVtbl->SetComputeRootShaderResourceView(g.list, 2, layers->lpVtbl->GetGPUVirtualAddress(layers));
 }
-/* light through DLSS into lit. 0: there is no picture of it. The list's state is gone either way. */
-static int pf_dlss(float exposure)
+/* light through the upscaler into lit. 0: there is no picture of it, the enlarging makes it. The list's state is gone either way. */
+static int pf_upscale(float exposure)
 {
-    D3D12_RESOURCE_BARRIER b[2]; ID3D12Resource* const depth = ld_ups_depth();
-    if (pf_to(b, pf_l->light, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)) g.list->lpVtbl->ResourceBarrier(g.list, 1, b);
-    if (depth) pf_barrier(depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    ID3D12Resource* const light = pf_l->tex[pf_l->light].r;
-    ups_opaque(g.list, light);
-    ups_exposure(exposure);
-    ID3D12Resource* out = ups_picture(g.list, light, depth);
-    if (depth) pf_barrier(depth, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
-    if (!out) return 0;                                    /* enlarge copies it as it is */
-    if (pf_to(b, pf_l->lit, D3D12_RESOURCE_STATE_COPY_DEST)) g.list->lpVtbl->ResourceBarrier(g.list, 1, b);
-    pf_barrier(out, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_SOURCE);
-    g.list->lpVtbl->CopyResource(g.list, pf_l->tex[pf_l->lit].r, out);
-    pf_barrier(out, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-    return 1;
+    D3D12_RESOURCE_BARRIER b[3]; ID3D12Resource* const depth = ld_ups_depth(); u32 n = pf_to(b, pf_l->light, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE); n += pf_to(b + n, pf_l->lit, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    if (n) g.list->lpVtbl->ResourceBarrier(g.list, n, b);
+    if (depth) pf_barrier(depth, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    const int done = ups_run(g.list, pf_l->tex[pf_l->light].r, depth, pf_l->tex[pf_l->lit].r, exposure);
+    if (depth) pf_barrier(depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+    return done;
 }
 /* A view of the picture has come from guest address src_ea to x, y of surface si: run the passes on it. */
 static void pf_run(u32 si, u32 x, u32 y, u32 h, u32 src_ea)
@@ -443,7 +435,7 @@ static void pf_run(u32 si, u32 x, u32 y, u32 h, u32 src_ea)
     const int k = s_pf.cur;
     const int ups = pf_l->light >= 0 && pf_l->views == 1u && g_ups_on, lit = pf_l->light >= 0 && (ups || PF_K != PF_KO);
     s_pf.p.motion[v][26] = ups ? 1.0f : 0.0f;                                 /* numbers of ours in the stencil: */
-    if (ups) ups_blur_matrices(s_pf.slot[k].px + PF_MATS_AT, s_pf.slot[k].px + PF_MATS_AT);
+    if (ups) ups_blur_matrices(s_pf.slot[k].px + PF_MATS_AT);
     D3D12_RESOURCE_BARRIER b[8];
     pf_barrier(s->tex, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
     if (first && s_pf.p_from < 0 && !now) g.list->lpVtbl->CopyBufferRegion(g.list, s_pf.layers, 0, s_pf.slot[k].up, 0, PF_LAYERS);
@@ -462,7 +454,7 @@ static void pf_run(u32 si, u32 x, u32 y, u32 h, u32 src_ea)
         const pf_pass* q = &pf_l->pass[i];
         if ((q->only & 3) && (q->only & 3) != (p->flare_on >> v & 1u ? 1 : 2)) continue;
         if ((q->only & 12) && !(q->only & 4) == lit) continue;
-        if (q->shader == PF_ENLARGE && ups && pf_dlss(p->mix[v][0])) { pf_bind(k, layers); continue; }
+        if (q->shader == PF_ENLARGE && ups) { const int done = pf_upscale(p->mix[v][0]); pf_bind(k, layers); if (done) continue; }
         u32 n = 0;
         n += pf_to(b + n, q->t0, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
         n += pf_to(b + n, q->t1, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
@@ -491,7 +483,6 @@ static void pf_run(u32 si, u32 x, u32 y, u32 h, u32 src_ea)
     if (pf_l->extra >= 0) hdr_light(&pf_l->tex[pf_l->extra], si);
     pf_barrier(s->tex, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_RENDER_TARGET);
     pf_barrier(layers, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COPY_DEST);
-    if (ups) ups_picture_done(g.list, rtv_handle(LD_SWAP_BUFFERS + si), pf_l->w * PF_KO, pf_l->h * PF_KO);
     if (g_ups_on) ups_scene_over();
     ID3D12DescriptorHeap* heaps[] = {g.srv_heap, g.smp_heap};
     g.list->lpVtbl->SetDescriptorHeaps(g.list, 2, heaps);
@@ -512,7 +503,7 @@ static void pf_layer_put(ID3D12Resource* to, u32 l, ID3D12Resource* res, D3D12_R
     g.list->lpVtbl->CopyTextureRegion(g.list, &dst, dx * k, dy * k, 0, &src, &box);
     if (state != D3D12_RESOURCE_STATE_COPY_SOURCE) pf_barrier(res, D3D12_RESOURCE_STATE_COPY_SOURCE, state);
 }
-/* With DLSS the passes work on the scene that has just been drawn, as Calypso does, not on the title's copies: those are of
+/* With DLSS the passes work on the scene that has just been drawn, not on the title's copies: those are of
  * the frame before (A and the depth go out only after the picture is up), and DLSS needs picture, depth and motion of one
  * frame. Called when the title is about to put its finished picture over the scene. */
 static void pf_take_now(u32 src_ea)

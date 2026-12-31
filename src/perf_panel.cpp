@@ -409,11 +409,28 @@ PerfPicture talk_draw(const TalkView& v, int screen_w, int screen_h)
     return o;
 }
 
+/* What a page over the whole picture begins and ends with: its ground, and its form for the card. */
+static void page_back(Canvas& cv)
+{
+    const int w = cv.w, h = cv.h; const float k = h / 720.f; auto S = [k](float v) { return (int)std::lround(v * k); };
+    for (int y = 0; y < h; y++) { const float t = (float)y / h; const Rgb c = mix(hex(0x0b0c0e), mix(hex(0x1a1310), hex(0x2a1509), t), t * t); for (int x = 0; x < w; x++) { const float side = 2.f * x / w - 1; cv.put(x, y, mix(c, hex(0x060607), side * side * .7f), 1); } }
+    for (int y = h - S(4); y < h; y++) for (int x = 0; x < w; x++) cv.put(x, y, fire((float)x / w), 1);
+}
+static std::vector<uint8_t> page_nv12(const Canvas& cv)
+{
+    const int w = cv.w, h = cv.h;
+    std::vector<uint8_t> o((size_t)w * h * 3 / 2);      /* BT.709, 16 to 235 */
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { const float* c = &cv.px[((size_t)y * w + x) * 4]; o[(size_t)y * w + x] = (uint8_t)std::lround(16 + 219 * std::clamp(.2126f * c[0] + .7152f * c[1] + .0722f * c[2], 0.f, 1.f)); }
+    for (int y = 0; y < h / 2; y++) for (int x = 0; x < w / 2; x++) {
+        float c[3] = {}; for (int j = 0; j < 4; j++) { const float* q = &cv.px[((size_t)(y * 2 + j / 2) * w + x * 2 + j % 2) * 4]; for (int i = 0; i < 3; i++) c[i] += q[i] / 4; }
+        const float l = .2126f * c[0] + .7152f * c[1] + .0722f * c[2]; uint8_t* u = &o[(size_t)w * h + (size_t)y * w + x * 2]; u[0] = (uint8_t)std::lround(128 + 224 * std::clamp((c[2] - l) / 1.8556f, -.5f, .5f)); u[1] = (uint8_t)std::lround(128 + 224 * std::clamp((c[0] - l) / 1.5748f, -.5f, .5f));
+    }
+    return o;
+}
 std::vector<uint8_t> replay_page_draw(const ReplayPage& p, int w, int h)
 {
     Canvas cv(w, h); const float k = h / 720.f; auto S = [k](float v) { return (int)std::lround(v * k); };
-    for (int y = 0; y < h; y++) { const float t = (float)y / h; const Rgb c = mix(hex(0x0b0c0e), mix(hex(0x1a1310), hex(0x2a1509), t), t * t); for (int x = 0; x < w; x++) { const float side = 2.f * x / w - 1; cv.put(x, y, mix(c, hex(0x060607), side * side * .7f), 1); } }
-    for (int y = h - S(4); y < h; y++) for (int x = 0; x < w; x++) cv.put(x, y, fire((float)x / w), 1);
+    page_back(cv);
     const auto middle = [&](const std::string& s, int base, int px, bool bold, auto colour) { Canvas probe(1, 1); const int wide = text(probe, s, 0, 0, px, bold, false, WHITE); text(cv, s, (w - wide) / 2, base, px, bold, false, colour); return wide; };
     const bool list = !p.items.empty(); const int top = list ? S(215) : S(345);
     middle(p.title, top, S(58), true, [](float t) { return fire(t); });
@@ -426,13 +443,27 @@ std::vector<uint8_t> replay_page_draw(const ReplayPage& p, int w, int h)
     }
     const std::string foot = !p.note.empty() ? p.note : list ? p.keys ? "UP DOWN  CHOOSE      ENTER  OK" : p.xbox ? "UP DOWN  CHOOSE      A  OK" : "UP DOWN  CHOOSE      CROSS  OK" : p.keys ? "ESC  CANCEL" : p.xbox ? "B  CANCEL" : "CIRCLE  CANCEL";
     middle(foot, h - S(38), S(15), false, [](float) { return SOFT; });
-    std::vector<uint8_t> o((size_t)w * h * 3 / 2);      /* BT.709, 16 to 235 */
-    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) { const float* c = &cv.px[((size_t)y * w + x) * 4]; o[(size_t)y * w + x] = (uint8_t)std::lround(16 + 219 * std::clamp(.2126f * c[0] + .7152f * c[1] + .0722f * c[2], 0.f, 1.f)); }
-    for (int y = 0; y < h / 2; y++) for (int x = 0; x < w / 2; x++) {
-        float c[3] = {}; for (int j = 0; j < 4; j++) { const float* q = &cv.px[((size_t)(y * 2 + j / 2) * w + x * 2 + j % 2) * 4]; for (int i = 0; i < 3; i++) c[i] += q[i] / 4; }
-        const float l = .2126f * c[0] + .7152f * c[1] + .0722f * c[2]; uint8_t* u = &o[(size_t)w * h + (size_t)y * w + x * 2]; u[0] = (uint8_t)std::lround(128 + 224 * std::clamp((c[2] - l) / 1.8556f, -.5f, .5f)); u[1] = (uint8_t)std::lround(128 + 224 * std::clamp((c[0] - l) / 1.5748f, -.5f, .5f));
-    }
-    return o;
+    return page_nv12(cv);
+}
+std::vector<uint8_t> replay_list_draw(const ReplayListPage& p, int w, int h)
+{
+    Canvas cv(w, h); page_back(cv); const float k = h / 720.f; auto S = [k](float v) { return (int)std::lround(v * k); };
+    const auto wide = [](const std::string& s, int px, bool bold) { Canvas probe(1, 1); return text(probe, s, 0, 0, px, bold, false, WHITE); }; const auto middle = [&](const std::string& s, int base, int px, bool bold, auto colour) { text(cv, s, (w - wide(s, px, bold)) / 2, base, px, bold, false, colour); };
+    middle("REPLAYS", S(100), S(52), true, [](float t) { return fire(t); });
+    const int all = (int)p.lines.size(); if (!all) middle("NO REPLAYS YET. EVERY CHALLENGE MATCH YOU PLAY IS KEPT HERE.", S(345), S(22), false, [](float) { return WHITE; });
+    const int bw = (int)(w * REPLAY_LINE_WIDE), bh = (int)(h * REPLAY_LINE_HIGH), x0 = (w - bw) / 2;
+    for (int i = p.first; i < std::min(all, p.first + REPLAY_LINES); i++) {
+        const ReplayLine& l = p.lines[i]; const int y0 = (int)(h * (REPLAY_LINE_TOP + REPLAY_LINE_STEP * (i - p.first))); const bool on = i == p.focus;
+        for (int y = 0; y < bh; y++) for (int x = 0; x < bw; x++) { const float t = (float)y / bh, out = cut_box(x + .5f, y + .5f, 0, 0, (float)bw, (float)bh, 10 * k); cv.put(x0 + x, y0 + y, on ? fire(t) : mix(hex(0x3a4047), hex(0x1c2024), t), out); if (y < std::max(1, S(1))) cv.put(x0 + x, y0 + y, WHITE, out * .25f); }
+        const int base = y0 + bh / 2 + S(8); const auto ink = [on](Rgb c) { return [on, c](float) { return on ? hex(0x140a04) : c; }; };
+        text(cv, l.map, x0 + S(24), base, S(21), true, false, ink(WHITE));
+        if (!l.result.empty()) text(cv, l.result, x0 + bw * 40 / 100, base, S(19), true, false, ink(l.bad ? SOFT : l.result == "WON" ? FIRE0 : WHITE));
+        text(cv, l.about, x0 + bw / 2, base, S(17), false, false, ink(WHITE)); if (l.kept) text(cv, "KEPT", x0 + bw * 73 / 100, base, S(16), true, false, ink(FIRE0));
+        text(cv, l.made, x0 + bw - S(24) - wide(l.made, S(17), false), base, S(17), false, false, ink(SOFT)); }
+    if (all > REPLAY_LINES) { const int y0 = (int)(h * REPLAY_LINE_TOP), high = (int)(h * (REPLAY_LINE_STEP * (REPLAY_LINES - 1) + REPLAY_LINE_HIGH)), at = high * p.first / all, len = std::max(S(12), high * REPLAY_LINES / all);      /* where in the list */
+        for (int y = 0; y < high; y++) for (int x = 0; x < S(5); x++) cv.put(x0 + bw + S(12) + x, y0 + y, y >= at && y < at + len ? FIRE0 : hex(0x2a2e33), 1); }
+    middle(!p.note.empty() ? p.note : p.keys ? "ENTER  WATCH      K  KEEP      DEL  DELETE      ESC  BACK" : p.xbox ? "A  WATCH      X  KEEP      Y  DELETE      B  BACK" : "CROSS  WATCH      SQUARE  KEEP      TRIANGLE  DELETE      CIRCLE  BACK", h - S(38), S(16), false, [&](float) { return p.note.empty() ? SOFT : WHITE; });
+    return page_nv12(cv);
 }
 
 #ifndef PERF_PANEL_TEST

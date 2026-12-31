@@ -3,7 +3,7 @@
 </p>
 <p align="center"><a href="#features"><img src="docs/images/readme/badge_features.webp" alt="Features" width="16%"></a><a href="#play-online-under-your-own-name"><img src="docs/images/readme/badge_online.webp" alt="Online" width="16%"></a><a href="#install"><img src="docs/images/readme/badge_install.webp" alt="Install" width="16%"></a><a href="#controls"><img src="docs/images/readme/badge_controls.webp" alt="Controls" width="16%"></a><a href="#found-a-problem"><img src="docs/images/readme/badge_report.webp" alt="Report a problem" width="16%"></a><a href="https://discord.gg/f2k4etQpSM"><img src="docs/images/readme/badge_discord.webp" alt="Discord" width="16%"></a></p>
 
-**Scrapyard Engine runs Twisted Metal (2012, PS3) as a native Windows program.** It turns your own copy of the
+**Scrapyard Engine runs Twisted Metal (2012, PS3) as a native Windows program, and on Linux as a first, experimental version.** It turns your own copy of the
 game into a PC game, on your PC, with a launcher that sets everything up. It is not an emulator.
 
 ### [Download the latest version](https://github.com/AdeebMark/ScrapyardEngine/releases/latest)
@@ -36,6 +36,18 @@ The game's original servers are closed, so Scrapyard Engine has a server of its 
 Everybody in a match needs the same version of Scrapyard Engine. *(The names in the picture are examples.)*
 
 ## Features
+
+### Five new vehicles
+
+Built by us for this game, each with its own model, paint, sounds, numbers and special weapon. Switch them on or off one by one in the launcher.
+
+| Vehicle | Special weapon |
+|---|---|
+| **Brimstone**: the Preacher's white pickup | A man with dynamite flies out, clings to his target and goes off |
+| **Spectre**: a light, fast white sports car | A ghost missile that hunts through walls |
+| **Crazy 8**: the orange coupe with the 8 on its doors | An electric arc that grabs the nearest vehicle and holds it |
+| **Trapper**: a safari truck on three axles | A red monkey that splits into four hunting ones |
+| **Manslaughter**: a dump truck, the heaviest and slowest | Ten glowing rocks, thrown ahead or tipped out behind |
 
 ### Your own crosshair
 
@@ -72,24 +84,33 @@ Keyboard and mouse, Xbox, DualShock 4, DualSense and Switch Pro controllers. Cha
 | Part | What it does |
 |---|---|
 | **HUD** | Hide, resize, fade and move its parts |
-| **Replays** | Watch your match again as a film, or in 3D from any vehicle or a free camera, and share it |
+| **Match settings** | Choose which vehicles a match allows, and in CHALLENGE what each opponent drives |
+| **Replays** | Watch your match again as a film, or in 3D from any vehicle or a free camera, and share it. Also in the main menu: EXTRAS |
+| **Free roam** | Any map on your own, without opponents and without an end: SINGLE PLAYER, FREE ROAM. Damage, time and weather, endless turbo and weapons, traffic, pedestrians |
 | **Photo mode** | Stop the match and fly the camera (`F5`) |
-| **Picture** | 1440p and 4K, wide screens, HDR, HD textures made from your own copy, DLSS, FSR and XeSS |
+| **Picture** | 1440p and 4K, wide screens, HDR, HD textures made from your own copy, DLSS, FSR and XeSS, DirectX or Vulkan |
 | **Trophies** | The game's own set, platinum included, with a message in the game and a page in the launcher; online matches count for the ranked ones |
 | **Saves** | Back up, swap and edit saves, unlock everything |
 | **Benchmark** | One press plays three matches, shows what holds your PC back, and recommends settings |
 | **Settings profiles** | Save your settings, switch between them, share them as a code or a file |
 | **Mods and cheats** | Your own files, numbers and textures; cheats for you only, never online |
 | **Settings in the game** | `F1` opens them during a match |
+| **Languages** | The launcher speaks English, Arabic, French, Spanish, German and Turkish |
 
 **Many more features are on the way.**
+
+## Roadmap
+
+<p align="center">
+  <img src="docs/images/readme/roadmap.webp" alt="Done: foundation, frame rate, graphics fixes, launcher, PC upgrades, HD textures, multiplayer, mods and beyond. In progress: full game testing, DLC. Planned: other platforms." width="100%">
+</p>
 
 ## Platforms
 
 | Platform | Status |
 |---|---|
 | **Windows 10 and 11** (64-bit) | Available now |
-| **Linux** | Being looked into; no download yet |
+| **Linux** (64-bit) | Experimental: in the same zip, see [below](#on-linux-experimental) |
 | **Android** | Planned for the future |
 
 ## Install
@@ -110,6 +131,12 @@ Use a short folder path in English letters, outside OneDrive, for example `D:\Sc
 it can be stopped and goes on later. Everything it needs is in the download: no other programs, no administrator rights.
 
 **3. Press Play.** The launcher tells you when there is a new version.
+
+### On Linux (experimental)
+
+Unpack the zip and start `Start on Linux.sh`, in a terminal the first time. It says if your system misses something, and gets Wine, DXVK, vkd3d-proton and
+Microsoft's WebView2 from their makers into a folder beside the game; nothing is installed in your system. Then the launcher opens, and it goes on as on Windows.
+You need a graphics card with Vulkan 1.3 and 25 GB of free space. So far it has been tried on one PC: please [tell us](#found-a-problem) how it runs on yours.
 
 > Windows may say that it does not know the program, because it is new and not signed: *More info*, then *Run anyway*.
 > Download it only from this page.
@@ -161,16 +188,19 @@ in `bug-tracker` on [Discord](https://discord.gg/f2k4etQpSM). Ideas are welcome 
   runs on.
 - **Kurtisone** and **pclapida**: upstream PRs #1 and #2, and pclapida's
   ps3recomp live-draw branch.
-- **Calypso** (MIT, `docs/licenses/Calypso-MIT.txt`): parts of the sound, controller, network, HD texture and picture code, named in those files; the places in `tools/rate_places_calypso_uk.txt` are mostly the work of **Simon SAR**.
+- **Simon SAR**: most of the places in `tools/rate_places_calypso_uk.txt`, for any frame rate (licence in the file).
 - **NVIDIA**: [DLSS](https://github.com/NVIDIA/DLSS), under NVIDIA's own licence. Not part
   of this repository. The ready-built engine in the download holds the small part of NVIDIA's SDK that starts it (© NVIDIA Corporation, licence in
   `engine/kit/licenses`); DLSS itself is fetched from NVIDIA onto your PC by `tools/get_dlss.py`, only when you ask for it.
   The Reflex structures are those of NVIDIA's NVAPI headers (MIT).
 - **AMD** [FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) (FSR) and **Intel** [XeSS](https://github.com/intel/xess),
   under their makers' licences: fetched onto your PC by the same tool, not part of this repository.
+- **[libplum](https://github.com/paullouisageneau/libplum)** 0.6.0 (Paul-Louis Ageneau, MPL 2.0, `docs/licenses/libplum.txt`), unchanged: asks your router for an open port in online play.
 - **Real-ESRGAN** (BSD): makes the HD textures; also fetched on your PC only.
 - **[LLVM](https://llvm.org)** (clang and lld, Apache 2.0 with LLVM exceptions), **[Python](https://www.python.org)** (PSF licence) with
   [PyCryptodome](https://www.pycryptodome.org) (BSD / public domain), and Microsoft's C++ runtime: in the download, to build the game on your PC.
+- **Khronos**: [glslang](https://github.com/KhronosGroup/glslang) and [SPIRV-Tools](https://github.com/KhronosGroup/SPIRV-Tools) make the shaders for Vulkan
+  (their licences: `docs/licenses/glslang.txt`, `SPIRV-Tools.txt`).
 - **AMD**: [FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT).
 
 Scrapyard Engine is now developed independently of the original project.
@@ -183,8 +213,8 @@ artwork. The repository contains no Sony code, game binaries, encryption keys or
 copyrighted assets; everything derived from the game is generated on your
 machine from a copy you own.
 
-The launcher (`launcher/`) shows its pages with Microsoft's WebView2 and uses the Oswald font (SIL Open Font
-License); both licences are in `docs/licenses/`.
+The launcher (`launcher/`) shows its pages with Microsoft's WebView2 and uses the fonts Oswald and, for
+Arabic, Cairo (both SIL Open Font License); the licences are in `docs/licenses/`.
 
 Two licences: what we wrote ourselves (the same game at any frame rate, the launcher, My Arena, the replays, photo mode, the crosshair, the HUD
 options, the online part, the pictures on this page and more) is **all rights reserved. To use any of it elsewhere, ask us first on

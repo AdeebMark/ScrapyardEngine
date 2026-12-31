@@ -132,7 +132,6 @@
 08DD30 smooth share 0.05, step 0.001
 08DD58 smooth share 0.05, step 0.001
 090158 smooth share 0.1, step 0.01
-0B9EC8 smooth share from memory
 0C5730 smooth share 0.25, step 0.25
 0C5C54 smooth share 0.25, step 0.25
 0C6870 smooth share 0.25, step 0.25
@@ -149,11 +148,6 @@
 0D66A8 smooth share 0.25, step 0.01
 0D66D8 smooth share 0.25, step 0.01
 0D6874 smooth share 0.05, step 0.01
-0DF1D4 smooth share from memory
-0DF208 smooth share from memory
-0DF23C smooth share from memory
-0DF34C smooth share from memory
-0DF384 smooth share from memory
 0E3074 smooth share 0.05, step 0.001
 0E3448 smooth share 0.05, step 0.001
 0E38A0 smooth share 0.01, step 0.01
@@ -168,13 +162,6 @@
 12FF5C smooth share 0.05, step 0.0001
 132A48 smooth share 0.05, step 0.0001
 132C68 smooth share 0.05, step 0.0001
-13BB88 smooth share from memory
-13CD14 smooth share from memory
-13C340 smooth share from memory
-13CAAC smooth share from memory
-13CFB8 smooth share from memory
-13D0C4 smooth share from memory
-13D114 smooth share from memory
 1F6244 smooth share from memory
 28483C smooth share 0.15, step 0.01
 284864 smooth share 0.15, step 0.01
@@ -226,10 +213,9 @@
 1CED44 step f3
 0C1FD8 step f2
 0D6E50 step f9
-# Texts on the screen
-527D58 keep f2
-528104 keep f2
-5282B0 keep f2
+# Texts on the screen. NOT to be corrected: 13BB88, 13C340, 13CAAC, 13CD14, 13CFB8, 13D0C4, 13D114 (messages) and 0B9EC8, 0DF1D4 to 0DF384 (a pulse in the display) call the smoothing
+# with the share of their time that has passed, always from the same start: right at any rate. Corrected, size and place shook with the length of each frame.
+13BCA0 rise the damage numbers over the cars: between two steps of 4 up
 # Loose parts of a car (antenna, the head on Sweet Tooth): a weight on a spring. 089118: its step in time; 08914C: it then goes on by its whole speed
 089118 step f2
 08914C way v3

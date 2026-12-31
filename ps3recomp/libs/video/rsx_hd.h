@@ -1,188 +1,219 @@
+/* Copyright (c) 2026 AdeebMark (Scrapyard Engine). All rights reserved: no copying without permission, which must be asked for first on our Discord (https://discord.gg/f2k4etQpSM), see LICENSE-SCRAPYARD.md */
 /* Pictures from a folder in the place of the title's own textures (HD textures). Part of rsx_live_draw.c.
  *
- * The file format, the names, the reading of the DDS files and the way small pictures stand for full ones (alias.txt) come from Calypso
- * (rsx_hd.h, rsx_evil_pack.h; MIT, (c) 2026 Calypso contributors). The loading is our own: always on threads, so no frame waits.
- *
- * LD_HD_TEXTURES=<folder>: files <hash>_<w>x<h>.dds (BC7, BC5 = normal map, BC1, BC3, all levels in the file), named after the title's
- * texture they stand for: hd_name_hash of its bytes, its width and height. alias.txt: "<name of a small one> <name of the full one>";
- * the title keeps a level's textures at half size and streams the full ones in for what is near.
+ * LD_HD_TEXTURES=<folder>: files <name>_<w>x<h>.dds (BC7, BC5 = normal map, BC1, BC3, all levels in the file) that stand for the title's
+ * texture of that name (hd_name of its bytes, 16 hex digits) and that width and height. alias.txt, "<name>_<w>x<h> <name>_<w>x<h>" a line:
+ * the first is shown by the second's picture; the title keeps a level's textures at half size and streams the full ones in for what is near.
  *
  * LD_MOD_TEXTURES=<folder>|<folder>: the same from mods (src/mods.cpp of the game); they go before the pack, the first one wins, and they
  * work without it.
  *
- * The title's texture is shown until its picture has been read. Only flat DXT textures have one. */
+ * The title's texture is shown until its picture has been read, on threads, so no frame waits. Only flat DXT textures have one. */
 #ifndef RSX_HD_H
 #define RSX_HD_H
 
-/* The name of a texture: FNV-1a over 64-bit words of all its levels; over 2 MB 64 bytes out of each 1024. tools/hd/hd_from_files.py has
- * the same. Not texture_content_hash, which only has to notice changes. */
-static u64 hd_name_hash(const u8* src, u32 span)
+/* The name of a texture: FNV-1a, in steps of 8 bytes, over all its levels. Over 2 MB that takes too long, so of every KiB 64 bytes count, at a
+ * place that moves on by 200 from one to the next, and the last 64 of all. tools/hd makes the same names. texture_content_hash is another
+ * thing: it only has to notice changes, and may be changed; this may not, packs are made with it. */
+static u64 hd_name_on(u64 name, const u8* b, u32 n)
 {
-    u64 h = 1469598103934665603ull, w;
-    u32 i = 0;
-#define HD_WORD(at) (memcpy(&w, src + (at), 8), h = (h ^ w) * 1099511628211ull)
-    if (span > 2097152u) {
-        for (u32 b = 0; b + 1024u <= span; b += 1024u) {
-            const u32 at = b + ((b >> 10) * 200u) % 960u / 8u * 8u;
-            for (u32 k = 0; k < 64u; k += 8u) HD_WORD(at + k);
-        }
-        for (u32 k = span - 64u; k + 8u <= span; k += 8u) HD_WORD(k);
-        return h;
-    }
-    for (; i + 8u <= span; i += 8u) HD_WORD(i);
-#undef HD_WORD
-    for (; i < span; i++) h = (h ^ src[i]) * 1099511628211ull;
-    return h;
+    for (; n >= 8u; b += 8, n -= 8u) { u64 step; memcpy(&step, b, 8); name = (name ^ step) * 1099511628211ull; }
+    while (n--) name = (name ^ *b++) * 1099511628211ull;
+    return name;
+}
+static u64 hd_name(const u8* b, u32 n)
+{
+    u64 name = 1469598103934665603ull;
+    if (n <= 2u << 20) return hd_name_on(name, b, n);
+    for (u32 kib = 0; kib < n >> 10; kib++) name = hd_name_on(name, b + (kib << 10) + kib * 200u % 960u, 64u);
+    return hd_name_on(name, b + n - 64u, 64u);
 }
 
-/* ---- what the folder holds ---- */
-typedef struct { u64 hash; u32 size, dir; } hd_name;              /* size = w << 16 | h; dir: its folder, s_hd.dir[] */
-typedef struct { hd_name half, full; } hd_alias;                 /* `half` first: hd_order compares both kinds */
-static struct { hd_name* pic; hd_alias* al; u32 n, n_al, n_dir; char dir[17][MAX_PATH]; volatile LONG flip; } s_hd;
-/* What is on the card, one place for each of s_hd.pic. The title moves its streamed textures about all the time, and each new address is a
+/* ---- what the folders hold ---- */
+typedef struct { u64 name; u32 size; } hd_key;                   /* size = w << 16 | h */
+typedef struct { hd_key key; u32 from, pic; } hd_known;          /* what is shown by which picture; from: of two for one key the lower goes */
+enum { HD_FOLDERS = 17, HD_ALIASES = 1000 };                     /* sixteen mods and the pack; an alias goes after every picture of that key */
+static struct {
+    struct { hd_key key; u32 folder; } *pic; u32 n;              /* the files */
+    hd_known* known; u32 n_known, room;                          /* sorted by key, each key once */
+    char folder[HD_FOLDERS][MAX_PATH]; u32 n_folder;
+    volatile LONG flip;
+} s_hd;
+/* What is on the card, one place for each file of s_hd.pic. The title moves its streamed textures about all the time, and each new address is a
  * new entry of the texture table: with a picture for each entry one story match filled 8 GB (2026-12-27). So a picture is there once.
  * The table here holds one reference, each entry that shows it another one. RSX thread, but for `there`. */
 static struct hd_card { ID3D12Resource* tex; u32 users; ULONGLONG since; volatile LONG there; u8 kind; } *s_hd_card;
 static int s_hd_on = -1;                                          /* -1 = the folder has not been looked at */
 
-static int hd_order(const void* a, const void* b)
+static int hd_order(const hd_key* a, const hd_key* b)
 {
-    const hd_name *x = a, *y = b;
-    return x->hash != y->hash ? (x->hash < y->hash ? -1 : 1) : x->size < y->size ? -1 : x->size > y->size;
+    if (a->name != b->name) return a->name < b->name ? -1 : 1;
+    return (a->size > b->size) - (a->size < b->size);
 }
-static int hd_order_dir(const void* a, const void* b) { const int o = hd_order(a, b); return o ? o : (int)((const hd_name*)a)->dir - (int)((const hd_name*)b)->dir; }
-static const hd_name* hd_picture_of(const hd_name* k)
+static int hd_order_known(const void* a, const void* b)
 {
-    const hd_name* p = s_hd.n ? bsearch(k, s_hd.pic, s_hd.n, sizeof *k, hd_order) : NULL;
-    if (p || !s_hd.n_al) return p;
-    const hd_alias* a = bsearch(k, s_hd.al, s_hd.n_al, sizeof *a, hd_order);
-    return a ? bsearch(&a->full, s_hd.pic, s_hd.n, sizeof *k, hd_order) : NULL;
+    const hd_known *x = a, *y = b; const int o = hd_order(&x->key, &y->key);
+    return o ? o : (x->from > y->from) - (x->from < y->from);
 }
-static int hd_room(void** v, u32 n, u32* cap, size_t each)
+/* The picture for a key, looked for in the first n that are known: its place in s_hd.pic + 1; 0 = none. */
+static u32 hd_picture_of(const hd_key* key, u32 n)
 {
-    if (n < *cap) return 1;
-    void* p = realloc(*v, (*cap ? *cap * 2u : 4096u) * each);
-    if (!p) return 0;
-    *v = p; *cap = *cap ? *cap * 2u : 4096u;
+    u32 low = 0, high = n;
+    while (low < high) {
+        const u32 mid = (low + high) / 2u; const int o = hd_order(key, &s_hd.known[mid].key);
+        if (!o) return s_hd.known[mid].pic + 1u;
+        if (o < 0) high = mid; else low = mid + 1u;
+    }
+    return 0;
+}
+/* "0123456789ABCDEF_512x256" -> the key, and where the text goes on; NULL: not a key. */
+static const char* hd_key_read(const char* s, hd_key* key)
+{
+    u32 side[2]; char* end;
+    key->name = 0;
+    for (int i = 0; i < 16; i++, s++) {
+        const char c = *s; const int v = c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1;
+        if (v < 0) return NULL;
+        key->name = key->name << 4 | (u64)v;
+    }
+    for (int i = 0; i < 2; i++, s = end) {
+        if (*s++ != "_x"[i] || *s < '1' || *s > '9') return NULL;
+        side[i] = (u32)strtoul(s, &end, 10);
+        if (side[i] > 4096u) return NULL;
+    }
+    key->size = side[0] << 16 | side[1];
+    return s;
+}
+static int hd_know(const hd_key* key, u32 from, u32 pic)
+{
+    if (s_hd.n_known == s_hd.room) {
+        const u32 room = s_hd.room ? s_hd.room * 2u : 8192u; void* more = realloc(s_hd.known, room * sizeof *s_hd.known);
+        if (!more) return 0;
+        s_hd.known = more; s_hd.room = room;
+    }
+    s_hd.known[s_hd.n_known++] = (hd_known){ *key, from, pic };
     return 1;
+}
+static void hd_sort(void)                                         /* and of each key only the first */
+{
+    if (!s_hd.n_known) return;
+    qsort(s_hd.known, s_hd.n_known, sizeof *s_hd.known, hd_order_known);
+    u32 last = 0;
+    for (u32 i = 1; i < s_hd.n_known; i++) if (hd_order(&s_hd.known[i].key, &s_hd.known[last].key)) s_hd.known[++last] = s_hd.known[i];
+    s_hd.n_known = last + 1u;
+}
+static void hd_folder(const char* path, size_t len)
+{
+    if (!len || len >= MAX_PATH - 48u || s_hd.n_folder == HD_FOLDERS) return;
+    memcpy(s_hd.folder[s_hd.n_folder], path, len); s_hd.folder[s_hd.n_folder++][len] = 0;
+}
+static u32 hd_folder_files(u32 folder)
+{
+    char what[MAX_PATH + 8]; WIN32_FIND_DATAA file; u32 n = 0;
+    snprintf(what, sizeof what, "%s\\*.dds", s_hd.folder[folder]);
+    const HANDLE look = FindFirstFileExA(what, FindExInfoBasic, &file, FindExSearchNameMatch, NULL, FIND_FIRST_EX_LARGE_FETCH);
+    if (look == INVALID_HANDLE_VALUE) return 0;
+    do {
+        hd_key key; const char* rest = hd_key_read(file.cFileName, &key);
+        if (rest && !_stricmp(rest, ".dds") && hd_know(&key, folder, 0)) n++;
+    } while (FindNextFileA(look, &file));
+    FindClose(look);
+    return n;
+}
+static void hd_folder_aliases(u32 folder)
+{
+    char line[MAX_PATH + 16]; hd_key half, full;
+    snprintf(line, sizeof line, "%s\\alias.txt", s_hd.folder[folder]);
+    FILE* const f = fopen(line, "r");
+    while (f && fgets(line, sizeof line, f)) {
+        const char* rest = hd_key_read(line, &half);
+        while (rest && (*rest == ' ' || *rest == '\t')) rest++;
+        if (!rest || !hd_key_read(rest, &full)) continue;
+        const u32 pic = hd_picture_of(&full, s_hd.n);             /* the files are the first s_hd.n, and in order */
+        if (pic && !hd_know(&half, HD_ALIASES + folder, pic - 1u)) break;
+    }
+    if (f) fclose(f);
 }
 static void hd_list(void)
 {
     s_hd_on = 0;
-    for (int k = 0; k < 2; k++) {                                 /* the mods' folders, then the pack */
-        const char* e = getenv(k ? "LD_HD_TEXTURES" : "LD_MOD_TEXTURES");
-        while (e && *e && strcmp(e, "0") && s_hd.n_dir < 17u - (u32)!k) {
-            const char* z = k ? NULL : strchr(e, '|'); const size_t l = z ? (size_t)(z - e) : strlen(e);
-            if (l && l < MAX_PATH - 48) { memcpy(s_hd.dir[s_hd.n_dir], e, l); s_hd.dir[s_hd.n_dir++][l] = 0; }
-            e = z ? z + 1 : NULL;
-        }
-    }
-    if (!s_hd.n_dir) return;
-    char path[MAX_PATH + 48], line[128];
-    unsigned long long a, b; unsigned w, h, fw, fh;
-    u32 cap = 0;
-    WIN32_FIND_DATAA fd;
-    for (u32 d = 0; d < s_hd.n_dir; d++) {
-        const u32 had = s_hd.n;
-        snprintf(path, sizeof path, "%s\\*.dds", s_hd.dir[d]);
-        HANDLE f = FindFirstFileA(path, &fd);
-        if (f != INVALID_HANDLE_VALUE) {
-            do {
-                if (sscanf(fd.cFileName, "%16llX_%ux%u.dds", &a, &w, &h) != 3 || !w || !h || w > 4096 || h > 4096) continue;
-                if (!hd_room((void**)&s_hd.pic, s_hd.n, &cap, sizeof *s_hd.pic)) break;
-                const hd_name n = { a, w << 16 | h, d };
-                s_hd.pic[s_hd.n++] = n;
-            } while (FindNextFileA(f, &fd));
-            FindClose(f);
-        }
-        fprintf(stderr, "[hd] %u pictures in %s\n", s_hd.n - had, s_hd.dir[d]);
-    }
-    if (!s_hd.n) return;
-    qsort(s_hd.pic, s_hd.n, sizeof *s_hd.pic, hd_order_dir);
-    u32 kept = 1;                                                 /* of two with one name the first folder's */
-    for (u32 i = 1; i < s_hd.n; i++) if (hd_order(&s_hd.pic[i], &s_hd.pic[kept - 1u])) s_hd.pic[kept++] = s_hd.pic[i];
-    s_hd.n = kept;
-    cap = 0;
-    for (u32 d = 0; d < s_hd.n_dir; d++) {
-        snprintf(path, sizeof path, "%s\\alias.txt", s_hd.dir[d]);
-        FILE* t = fopen(path, "r");
-        while (t && fgets(line, sizeof line, t)) {
-            if (sscanf(line, "%16llX_%ux%u %16llX_%ux%u", &a, &w, &h, &b, &fw, &fh) != 6 || w > 4096 || h > 4096 || fw > 4096 || fh > 4096) continue;
-            const hd_alias n = { { a, w << 16 | h, 0 }, { b, fw << 16 | fh, 0 } };
-            if (!bsearch(&n.full, s_hd.pic, s_hd.n, sizeof n.full, hd_order)) continue;
-            if (!hd_room((void**)&s_hd.al, s_hd.n_al, &cap, sizeof *s_hd.al)) break;
-            s_hd.al[s_hd.n_al++] = n;
-        }
-        if (t) fclose(t);
-    }
-    if (s_hd.n_al) qsort(s_hd.al, s_hd.n_al, sizeof *s_hd.al, hd_order);
-    s_hd_card = calloc(s_hd.n, sizeof *s_hd_card);
-    if (!s_hd_card) { s_hd.n = 0; return; }
+    const char *mods = getenv("LD_MOD_TEXTURES"), *pack = getenv("LD_HD_TEXTURES");
+    for (; mods && *mods && s_hd.n_folder < HD_FOLDERS - 1; mods += *mods == '|') { const size_t len = strcspn(mods, "|"); if (strncmp(mods, "0", len) || len != 1) hd_folder(mods, len); mods += len; }
+    if (pack && strcmp(pack, "0")) hd_folder(pack, strlen(pack));
+    for (u32 i = 0; i < s_hd.n_folder; i++) fprintf(stderr, "[hd] %u pictures in %s\n", hd_folder_files(i), s_hd.folder[i]);
+    hd_sort();
+    s_hd.n = s_hd.n_known;
+    if (!s_hd.n || !(s_hd.pic = malloc(s_hd.n * sizeof *s_hd.pic)) || !(s_hd_card = calloc(s_hd.n, sizeof *s_hd_card))) { s_hd.n = s_hd.n_known = 0; return; }
+    for (u32 i = 0; i < s_hd.n; i++) { s_hd.pic[i].key = s_hd.known[i].key; s_hd.pic[i].folder = s_hd.known[i].from; s_hd.known[i].pic = i; }
+    for (u32 i = 0; i < s_hd.n_folder; i++) hd_folder_aliases(i);
+    hd_sort();
     s_hd_on = 1;
-    fprintf(stderr, "[hd] %u pictures, %u smaller ones that show them (F7 switches)\n", s_hd.n, s_hd.n_al);
+    fprintf(stderr, "[hd] %u pictures, %u smaller ones that show them (F7 switches)\n", s_hd.n, s_hd.n_known - s_hd.n);
 }
-
 /* ---- reading one (any thread) ---- */
+enum { HD_LEVELS = 14 };
 typedef struct {
-    ID3D12Resource* up;                                           /* all levels, one after another (hd_level) */
-    struct { u32 w, h, row, rows; } lv[14];
-    u32 pic;                                                      /* its place in s_hd.pic + 1; without `up`: it was on the card already */
-    u32 n; DXGI_FORMAT fmt; u8 kind;                              /* kind (texcache_t.hd): 1 = BC7, 2 = BC5, 3 = BC1, 4 = BC3 */
+    ID3D12Resource* up;                                           /* the picture as the card wants to copy it, a level at each `at` */
+    struct { u32 w, h, row, rows, pitch; UINT64 at; } lv[HD_LEVELS];      /* row: bytes of a row of blocks in the file, pitch: in `up` */
+    u32 n, pic;                                                   /* levels; its place in s_hd.pic + 1; without `up`: it was on the card already */
+    const struct hd_kind* kind;
     UINT64 bytes;
 } hd_read_pic;
-
-static UINT64 hd_level(const hd_read_pic* p, u32 m, UINT64* end, u32* pitch)
+/* The kinds of picture there are: what DDS calls them, bytes of a block of 4x4, and what the shaders are told (texcache_t.hd). */
+static const struct hd_kind { DXGI_FORMAT fmt; char old_name[5]; u8 block, hd; } hd_kinds[] = {
+    { DXGI_FORMAT_BC7_UNORM, "", 16, 1 }, { DXGI_FORMAT_BC5_UNORM, "", 16, 2 }, { DXGI_FORMAT_BC1_UNORM, "DXT1", 8, 3 }, { DXGI_FORMAT_BC3_UNORM, "DXT5", 16, 4 },
+};
+/* The head of a DDS file: its words are 0 "DDS ", 3 height, 4 width, 7 levels, 21 the kind, or "DX10" and then 32 the kind's DXGI number and
+ * 20 bytes more before the picture. Where the picture begins; 0 = none that can be shown. */
+static u32 hd_head(const u32 word[37], u32 len, hd_read_pic* p)
 {
-    *pitch = (p->lv[m].row + 255u) & ~255u;
-    const UINT64 at = (*end + 511u) & ~(UINT64)511u;
-    *end = at + (UINT64)*pitch * p->lv[m].rows;
-    return at;
+    const u32 w = word[4], h = word[3]; const int new_head = !memcmp(&word[21], "DX10", 4); const u32 begin = new_head ? 148u : 128u;
+    if (len <= 148u || memcmp(word, "DDS ", 4) || !w || !h || (w | h) % 4u || w > 8192u || h > 8192u) return 0;
+    for (u32 i = 0; i < sizeof hd_kinds / sizeof *hd_kinds && !p->kind; i++)
+        if (new_head ? word[32] == (u32)hd_kinds[i].fmt : hd_kinds[i].old_name[0] && !memcmp(&word[21], hd_kinds[i].old_name, 4)) p->kind = &hd_kinds[i];
+    if (!p->kind) return 0;
+    UINT64 file = begin;
+    for (u32 left = max(word[7], 1u), lw = w, lh = h; left && p->n < HD_LEVELS; left--, lw = max(lw / 2u, 1u), lh = max(lh / 2u, 1u)) {
+        const u32 row = (lw + 3u) / 4u * p->kind->block, rows = (lh + 3u) / 4u, pitch = (row + D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u) & ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u);
+        file += (UINT64)row * rows;
+        if (file > len) break;                                    /* a file cut short: the levels that are whole */
+        const UINT64 at = (p->bytes + D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1u) & ~(UINT64)(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT - 1u);
+        p->lv[p->n].w = lw; p->lv[p->n].h = lh; p->lv[p->n].row = row; p->lv[p->n].rows = rows; p->lv[p->n].pitch = pitch; p->lv[p->n].at = at;
+        p->n++; p->bytes = at + (UINT64)pitch * rows;
+        if (lw == 1u && lh == 1u) break;
+    }
+    return p->n ? begin : 0;
+}
+static int hd_bytes(HANDLE f, void* to, u32 n) { DWORD got = 0; return ReadFile(f, to, n, &got, NULL) && got == n; }
+/* The levels go from the file straight to where the card copies them from. Only one whose rows want a gap behind them (narrower than 64 texels, or an
+ * odd width) goes through memory of its own: that place is slow to read back. */
+static int hd_levels(HANDLE f, const hd_read_pic* p, u8* to)
+{
+    int ok = 1;
+    for (u32 m = 0; m < p->n && ok; m++) {
+        const u32 row = p->lv[m].row, rows = p->lv[m].rows; u8 *at = to + p->lv[m].at, *own;
+        if (row == p->lv[m].pitch) { ok = hd_bytes(f, at, row * rows); continue; }
+        ok = (own = malloc((size_t)row * rows)) != NULL && hd_bytes(f, own, row * rows);
+        for (u32 y = 0; ok && y < rows; y++) memcpy(at + (size_t)y * p->lv[m].pitch, own + (size_t)y * row, row);
+        free(own);
+    }
+    return ok;
 }
 static int hd_read(const char* path, hd_read_pic* p)
 {
+    u32 head[37]; u8* to = NULL; int ok = 0; LARGE_INTEGER len;
     memset(p, 0, sizeof *p);
-    FILE* f = fopen(path, "rb");
-    if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    const long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    u8* b = len > 148 && len < (64 << 20) ? (u8*)malloc((size_t)len) : NULL;
-    const int whole = b && fread(b, 1, (size_t)len, f) == (size_t)len;
-    fclose(f);
-    if (!whole || memcmp(b, "DDS ", 4)) { free(b); return 0; }
-    u32 h, w, mips, dx = 0, cell = 16;
-    memcpy(&h, b + 12, 4); memcpy(&w, b + 16, 4); memcpy(&mips, b + 28, 4);
-    if (!memcmp(b + 84, "DX10", 4)) memcpy(&dx, b + 128, 4);
-    if (dx == 98u) { p->fmt = DXGI_FORMAT_BC7_UNORM; p->kind = 1; }
-    else if (dx == 83u) { p->fmt = DXGI_FORMAT_BC5_UNORM; p->kind = 2; }
-    else if (dx == 71u || !memcmp(b + 84, "DXT1", 4)) { p->fmt = DXGI_FORMAT_BC1_UNORM; p->kind = 3; cell = 8; }
-    else if (dx == 77u || !memcmp(b + 84, "DXT5", 4)) { p->fmt = DXGI_FORMAT_BC3_UNORM; p->kind = 4; }
-    if (!p->kind || !w || !h || w > 8192 || h > 8192 || ((w | h) & 3u)) { free(b); return 0; }
-    mips = mips ? mips > 14 ? 14 : mips : 1;
-    const size_t first = dx ? 148u : 128u;
-    size_t off = first;
-    UINT64 end = 0; u32 pitch;
-    for (u32 m = 0; m < mips && (m == 0 || w >> (m - 1) > 1 || h >> (m - 1) > 1); m++) {
-        const u32 mw = w >> m ? w >> m : 1u, mh = h >> m ? h >> m : 1u, row = (mw + 3u) / 4u * cell, rows = (mh + 3u) / 4u;
-        if (off + (size_t)row * rows > (size_t)len) break;
-        p->lv[m].w = mw; p->lv[m].h = mh; p->lv[m].row = row; p->lv[m].rows = rows;
-        p->n = m + 1u; off += (size_t)row * rows;
-        hd_level(p, m, &end, &pitch);
+    const HANDLE f = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    if (f == INVALID_HANDLE_VALUE) return 0;
+    if (GetFileSizeEx(f, &len) && len.QuadPart < 64 << 20 && hd_bytes(f, head, sizeof head)) {
+        const u32 begin = hd_head(head, (u32)len.QuadPart, p);
+        if (begin && SetFilePointer(f, (LONG)begin, NULL, FILE_BEGIN) == begin && (p->up = ld_guest_buffer(D3D12_HEAP_TYPE_UPLOAD, p->bytes)) != NULL) {
+            if (SUCCEEDED(p->up->lpVtbl->Map(p->up, 0, &(D3D12_RANGE){ 0, 0 }, (void**)&to))) { ok = hd_levels(f, p, to); p->up->lpVtbl->Unmap(p->up, 0, NULL); }
+            if (!ok) { p->up->lpVtbl->Release(p->up); p->up = NULL; }
+        }
     }
-    u8* px = NULL; const D3D12_RANGE none = { 0, 0 };
-    if (p->n && (p->up = ld_guest_buffer(D3D12_HEAP_TYPE_UPLOAD, end)) != NULL) {
-        if (SUCCEEDED(p->up->lpVtbl->Map(p->up, 0, &none, (void**)&px))) {
-            off = first; end = 0;
-            for (u32 m = 0; m < p->n; m++) {
-                const UINT64 at = hd_level(p, m, &end, &pitch);
-                for (u32 y = 0; y < p->lv[m].rows; y++, off += p->lv[m].row) memcpy(px + at + (size_t)y * pitch, b + off, p->lv[m].row);
-            }
-            p->up->lpVtbl->Unmap(p->up, 0, NULL);
-            p->bytes = end;
-        } else { p->up->lpVtbl->Release(p->up); p->up = NULL; }
-    }
-    free(b);
-    return p->up != NULL;
+    CloseHandle(f);
+    return ok;
 }
 
 /* ---- the threads ---- */
@@ -211,16 +242,15 @@ static DWORD WINAPI hd_thread(LPVOID unused)
         const u32 span = texture_source_span(t);
         const u8* src = span ? guest_ptr(t->location, t->offset, span) : NULL;
         if (src) {
-            const hd_name key = { hd_name_hash(src, span), t->width << 16 | t->height, 0 };
-            const hd_name* pic = hd_picture_of(&key);
-            char path[MAX_PATH + 48];
+            const hd_key key = { hd_name(src, span), t->width << 16 | t->height };
+            const u32 pic = hd_picture_of(&key, s_hd.n_known);
             static int lg = -1;                                   /* LD_HD_LOG=1: every texture asked for, by its name */
             if (lg < 0) lg = getenv("LD_HD_LOG") ? 1 : 0;
-            if (lg) fprintf(stderr, "[hd] %s %016llX_%ux%u at %u:%08X format %02X, %u levels\n", pic ? "has" : "no ", (unsigned long long)key.hash, t->width, t->height, t->location, t->offset, t->format, t->mipmaps);
+            if (lg) fprintf(stderr, "[hd] %s %016llX_%ux%u at %u:%08X format %02X, %u levels\n", pic ? "has" : "no ", (unsigned long long)key.name, t->width, t->height, t->location, t->offset, t->format, t->mipmaps);
             if (pic) {
-                snprintf(path, sizeof path, "%s\\%016llX_%ux%u.dds", s_hd.dir[pic->dir], (unsigned long long)pic->hash, pic->size >> 16, pic->size & 0xFFFFu);
-                const u32 at = (u32)(pic - s_hd.pic);
-                if (s_hd_card[at].there || hd_read(path, p)) p->pic = at + 1u;
+                char path[MAX_PATH + 48]; const hd_key* const file = &s_hd.pic[pic - 1u].key;
+                snprintf(path, sizeof path, "%s\\%016llX_%ux%u.dds", s_hd.folder[s_hd.pic[pic - 1u].folder], (unsigned long long)file->name, file->size >> 16, file->size & 0xFFFFu);
+                if (s_hd_card[pic - 1u].there || hd_read(path, p)) p->pic = pic;
             }
         }
         InterlockedExchange(&s_hdj.j[k].state, HD_DONE);
@@ -302,32 +332,22 @@ static int hd_card_clear(void)
     for (u32 i = 0; i < s_hd.n; i++) if (s_hd_card[i].tex && !s_hd_card[i].users) { hd_card_drop(&s_hd_card[i]); n++; }
     return n;
 }
-static ID3D12Resource* hd_make(hd_read_pic* p)
+/* The picture on the card, filled from what a thread has read. In memory of its own, not ld_tex_place: that gives 16 MB back only when all in it is gone. */
+static ID3D12Resource* hd_make(const hd_read_pic* p)
 {
-    D3D12_RESOURCE_DESC rd = {0};
-    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = p->lv[0].w; rd.Height = p->lv[0].h; rd.DepthOrArraySize = 1;
-    rd.MipLevels = (u16)p->n; rd.Format = p->fmt; rd.SampleDesc.Count = 1;
-    const D3D12_HEAP_PROPERTIES hp = { D3D12_HEAP_TYPE_DEFAULT };
-    ID3D12Resource* r = NULL;                                     /* memory of its own, not ld_tex_place: that gives 16 MB back only when all in it is gone */
-    if (FAILED(g.dev->lpVtbl->CreateCommittedResource(g.dev, &hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, NULL,
-                                                            &IID_ID3D12Resource, (void**)&r))) return NULL;
-    UINT64 end = 0; u32 pitch;
+    ID3D12Resource* made = NULL; ID3D12GraphicsCommandList* const l = g.list;
+    const D3D12_HEAP_PROPERTIES card = { .Type = D3D12_HEAP_TYPE_DEFAULT };
+    const D3D12_RESOURCE_DESC what = { .Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D, .Width = p->lv[0].w, .Height = p->lv[0].h, .DepthOrArraySize = 1,
+                                       .MipLevels = (u16)p->n, .Format = p->kind->fmt, .SampleDesc.Count = 1 };
+    if (g.dev->lpVtbl->CreateCommittedResource(g.dev, &card, D3D12_HEAP_FLAG_NONE, &what, D3D12_RESOURCE_STATE_COPY_DEST, NULL, &IID_ID3D12Resource, (void**)&made) < 0) return NULL;
     for (u32 m = 0; m < p->n; m++) {
-        D3D12_TEXTURE_COPY_LOCATION src = {0}, dst = {0};
-        src.pResource = p->up; src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-        src.PlacedFootprint.Offset = hd_level(p, m, &end, &pitch);
-        src.PlacedFootprint.Footprint.Format = p->fmt;            /* whole blocks */
-        src.PlacedFootprint.Footprint.Width = (p->lv[m].w + 3u) & ~3u; src.PlacedFootprint.Footprint.Height = (p->lv[m].h + 3u) & ~3u;
-        src.PlacedFootprint.Footprint.Depth = 1; src.PlacedFootprint.Footprint.RowPitch = pitch;
-        dst.pResource = r; dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; dst.SubresourceIndex = m;
-        g.list->lpVtbl->CopyTextureRegion(g.list, &dst, 0, 0, 0, &src, NULL);
+        const D3D12_TEXTURE_COPY_LOCATION level = { .pResource = made, .Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, .SubresourceIndex = m };
+        const D3D12_TEXTURE_COPY_LOCATION from = { .pResource = p->up, .Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, .PlacedFootprint = { p->lv[m].at,
+            { p->kind->fmt, (p->lv[m].w + 3u) & ~3u, (p->lv[m].h + 3u) & ~3u, 1, p->lv[m].pitch } } };      /* whole blocks */
+        l->lpVtbl->CopyTextureRegion(l, &level, 0, 0, 0, &from, NULL);
     }
-    D3D12_RESOURCE_BARRIER b = {0};
-    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION; b.Transition.pResource = r;
-    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-    b.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_DEST; b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-    g.list->lpVtbl->ResourceBarrier(g.list, 1, &b);
-    return r;
+    ld_barrier(made, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+    return made;
 }
 /* Once a frame for a texture in use with a job: its picture, if it is there now. A few a frame, so that a new place in a level costs
  * no long frame. The caller has just seen that the title's texture is still the one that was asked for. */
@@ -352,7 +372,7 @@ static void hd_take(u32 index, const rsx_dsp_texture* t)
             made += p->bytes;
             retire_texture(p->up); p->up = NULL;                  /* once the card has copied from it */
             /* retire_texture may have had to flush: that is fine, the copy is then done */
-            c->kind = p->kind; c->users = 0; InterlockedExchange(&c->there, 1);
+            c->kind = p->kind->hd; c->users = 0; InterlockedExchange(&c->there, 1);
             s_hd_count.bytes += p->bytes;
         }
     } else s_hd_count.shared++;
@@ -365,8 +385,7 @@ static void hd_take(u32 index, const rsx_dsp_texture* t)
         write_texture_srv(index, e);
         retire_texture(old);
         if (first) s_hd_count.shown++;
-        if (first)
-        if (s_hd_count.shown <= 2 || (s_hd_count.shown & (s_hd_count.shown - 1u)) == 0)
+        if (first && (s_hd_count.shown <= 2 || (s_hd_count.shown & (s_hd_count.shown - 1u)) == 0))
             fprintf(stderr, "[hd] %u shown (%llu MB read), %u textures without a picture, frame %u\n", s_hd_count.shown, (unsigned long long)(s_hd_count.bytes >> 20), s_hd_count.none, g_ld_frames);
     } else if (!s_hd_count.no_room++) fprintf(stderr, "[hd] the graphics card is full: further textures stay as the game has them\n");
     hd_free_place(k);
@@ -431,6 +450,11 @@ static void hd_frame(void)
     if (s_hdj.j[k].state == HD_DONE && g_ld_frames - s_hdj.j[k].frame > 1200u) hd_free_place(k);
     if (InterlockedExchange(&s_hd.flip, 0)) {
         s_hd_on = !s_hd_on;
+        /* What was being read is wanted by nobody now, and its places are given back at once: else nothing is read for 1200 frames. */
+        for (u32 i = 0; i < HD_JOBS; i++) {
+            if (s_hdj.j[i].state == HD_DONE) hd_free_place(i);
+            else if (s_hdj.j[i].state != HD_FREE) s_hdj.j[i].frame = g_ld_frames - 1201u;
+        }
         for (u32 i = 0; i < g.n_textures; i++) {
             texcache_t* e = &g.textures[i];
             if (s_hd_on && e->tex && !e->hd && !e->cubemap && !e->depth) e->job = HD_LATER;

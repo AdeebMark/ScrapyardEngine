@@ -108,17 +108,6 @@ s32 cellAudioGetPortBlockTag(u32 portNum, u64 blockNo, u64* tag);
 /* NID: 0xFF3626FD */
 s32 cellAudioGetPortTimestamp(u32 portNum, u64 tag, u64* stamp);
 
-/* For the title's own layer: something new begins, `next` ("match", "menus"; a string that stays). The log gets one
- * line about the sound of what is over now: its gaps, and how close it came to one. (Windows; elsewhere nothing.) */
-void cellAudio_report(const char* next);
-
-/* The program calls this when it starts, long before the title asks for sound: Windows needs up to ten seconds for a headset that was asleep. */
-void cellAudio_open_early(void);
-
-/* Something of the program's own that is heard with the title's sound: mix is called by the mixing thread with every block of 48 kHz
- * stereo (front: the same for the two front speakers when there are more, or NULL) and adds to it. It must not wait. It stays. */
-void cellAudio_beside(void (*mix)(float* stereo, float* front, unsigned frames));
-
 /* NID: 0x5676F81C */
 s32 cellAudioGetPortBlockTag(u32 portNum, u64 blockNo, u64* tag);
 s32 cellAudioSetPersonalDevice(s32 iPersonalStream, s32 iDevice);

@@ -149,8 +149,6 @@ int np_psnr_connect(const char* comm_id)
     else if (psnr_connect_error() == PSNR_E_NAME_TAKEN)
         printf("[psnr] %s:%u: another player there is already \"%s\" -- pick another "
                "with --username. NP stays offline\n", host, port, np_psnr_online_id());
-    else if (psnr_connect_error() == PSNR_E_VERSION)
-        printf("[psnr] %s:%u wants another version of this program. NP stays offline\n", host, port);
     else
         printf("[psnr] could not reach %s:%u -- NP stays offline\n", host, port);
     return s_client ? 0 : -1;

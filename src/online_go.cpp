@@ -31,7 +31,7 @@
 #include <string>
 #include <thread>
 #include "ppu_recomp.h"
-#include "np_vlan.h"
+#include "net/players_net.h"
 #include "perf_panel.h"
 #include "rsx_live_draw.h"
 #include "../launcher/version.h"
@@ -70,13 +70,13 @@ void press(uint16_t* b, uint32_t k)
     static const struct { uint32_t k; int at; } force[] = { { RIGHT, 8 }, { LEFT, 9 }, { UP, 10 }, { DOWN, 11 }, { TRIANGLE, 12 }, { CIRCLE, 13 }, { CROSS, 14 } };
     b[2] = (uint16_t)(k & 255); b[3] = (uint16_t)(k >> 8); for (const auto& f : force) if (f.k == k) b[f.at] = 255;
 }
-uint32_t me() { uint8_t ip[4]; np_vlan_ip(ip, 0); return (uint32_t)ip[0] << 24 | ip[1] << 16 | ip[2] << 8 | ip[3]; }
+uint32_t me() { return pnet::address(); }
 
 /* How it stands with the server: words() goes on from ASKING. While online play is off nothing is connected; the server is only asked whether it is there. */
 std::string server() { const char* e = getenv("TM_ONLINE_SERVER"); return e && *e ? e : SCRAPYARD_SERVER; }
 bool answers()
 {
-    std::string host = server(), port = "36100"; if (const size_t c = host.rfind(':'); c != std::string::npos) { port = host.substr(c + 1); host.resize(c); }
+    std::string host = server(), port = "36110"; if (const size_t c = host.rfind(':'); c != std::string::npos) { port = host.substr(c + 1); host.resize(c); }
     WSADATA w; if (WSAStartup(MAKEWORD(2, 2), &w)) return false; addrinfo want = {}, *all = nullptr; want.ai_socktype = SOCK_STREAM; bool yes = false;
     if (!getaddrinfo(host.c_str(), port.c_str(), &want, &all)) for (addrinfo* a = all; a && !yes; a = a->ai_next) {
         const SOCKET s = socket(a->ai_family, SOCK_STREAM, 0); if (s == INVALID_SOCKET) continue; u_long on = 1; ioctlsocket(s, FIONBIO, &on); connect(s, a->ai_addr, (int)a->ai_addrlen);
@@ -112,9 +112,9 @@ uint32_t lobby(double here)
     if (n - last > 5 || search != s_began) { came = n; search = s_began; } last = n; const double since = n - came;      /* the page is gone for a moment whenever the list is asked for: still the same visit */
     if (s_out && here > .6) {      /* CIRCLE leaves the list, a second one the page; an empty list is never left, so its last row is shown again */
         if (!vm_read32(COUNT)) { vm_write32(COUNT, 1); vm_write8(SORT, 1); } last = 0; return CIRCLE; }
-    if (since < .6) { asked = n; wait = 4 + chance(3); told = pressed = 0; joining = 0; asked_at = np_vlan_lists(); return 0; }
+    if (since < .6) { asked = n; wait = 4 + chance(3); told = pressed = 0; joining = 0; asked_at = pnet::lists(); return 0; }
     if (here < .6 || n < joining) return 0;      /* another button now would break off the joining */
-    if (np_vlan_state() != NP_VLAN_JOINED) { if (since > 15) stop(NO_SERVER, 8); return 0; }
+    if (pnet::state() != pnet::JOINED) { if (since > 15) stop(NO_SERVER, 8); return 0; }
     const int f = tm_menu_mouse_focus(); if (f < 0) return 0;      /* one of the four words at the top */
     if (pressed > 6) { pressed = 0; s_not[s_here] = n + 60; s_out = true; return CIRCLE; }      /* it does not let us in */
     if (s_want == QUICK && tried && n - tried_at > 10) { const bool late = n - tried_at < 90; if (late) s_not[tried] = n + 90; tried = 0; if (late) { fprintf(stderr, "[go] this room does not open\n"); s_out = true; return CIRCLE; } }
@@ -131,7 +131,7 @@ uint32_t lobby(double here)
         s_here = vm_read32(LIST + row * SIZE + G_IP); only(row); if (!(++pressed & 1)) {
             tried = s_here; tried_at = n; joining = n + 8; } s_creating = s_mine = false; return CROSS;      /* into the list, then into the room */
     }
-    if (s_want != HOST && (np_vlan_lists() == asked_at || since < wait) && since < 12) { if (n - asked < 2.5) return 0; asked = n; return TRIANGLE; }
+    if (s_want != HOST && (pnet::lists() == asked_at || since < wait) && since < 12) { if (n - asked < 2.5) return 0; asked = n; return TRIANGLE; }
     if (s_want == JOIN) { stop(GONE, 8); return 0; }
     if (told != 2) { told = 2; fprintf(stderr, "[go] %u rooms, none is taken: a room of our own\n", count); }
     s_creating = f == 1; s_mine = false; return f < 1 ? RIGHT : f > 1 ? LEFT : CROSS;
@@ -232,8 +232,8 @@ void words()
     int was = -1; for (;; Sleep(100)) {
         static bool kept; if (s_results && !kept) { kept = true; Sleep(500); keep(); } else if (!s_results) kept = false;
         if (s_say == ASKING) {
-            const int is = np_vlan_state(); if (is == NP_VLAN_JOINED) { if (s_quick) { s_say = SILENT; go(QUICK); } else say(CONNECTED, 6); } else if (is == NP_VLAN_WRONG_VERSION) say(OLD, 8); else if (now() - s_asked > (is == NP_VLAN_CONNECTING ? 8 : 3)) say(NO_SERVER, 6);
-            if (s_say != ASKING) fprintf(stderr, "[go] the server: %s\n", is == NP_VLAN_JOINED ? "connected" : is == NP_VLAN_WRONG_VERSION ? "wants another version" : "does not answer"); }
+            const int is = pnet::state(); if (is == pnet::JOINED) { if (s_quick) { s_say = SILENT; go(QUICK); } else say(CONNECTED, 6); } else if (is == pnet::WRONG_VERSION) say(OLD, 8); else if (now() - s_asked > (is == pnet::CONNECTING ? 8 : 3)) say(NO_SERVER, 6);
+            if (s_say != ASKING) fprintf(stderr, "[go] the server: %s\n", is == pnet::JOINED ? "connected" : is == pnet::WRONG_VERSION ? "wants another version" : "does not answer"); }
         if (s_want || tm_replay_covered()) { was = -1; continue; }      /* the whole page says it (tm_online_page) */
         int what = now() < s_say_until ? (int)s_say : SILENT; if (what >= LOOKING && what <= JOINING) what = SILENT; if (s_results && !s_want) what = AGAIN; if (tm_match_loaded && !s_want && what != AGAIN) what = SILENT;
         const int key = what * 1000 + (what == STARTS ? (int)s_left * 2 : 0) + (cellPad_keyboard_active() ? 1 : 0); if (what ? key == was : was <= 0) continue; was = what ? key : 0;

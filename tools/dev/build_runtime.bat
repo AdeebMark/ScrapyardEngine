@@ -26,10 +26,15 @@ set FSR=%FSR:\=/%
 set XESS=
 if exist "%~dp0..\..\sdk\xess\include\xess\xess_d3d12.h" set XESS=%~dp0..\..\sdk\xess
 set XESS=%XESS:\=/%
+rem SDL 3 for the controllers (tools\get_sdl3.py); without it only Xbox ones work.
+python "%~dp0..\get_sdl3.py" || echo SDL 3 is missing: only Xbox controllers will work.
+set SDL3=
+if exist "%~dp0..\..\sdk\sdl3\include\SDL3\SDL.h" set SDL3=%~dp0..\..\sdk\sdl3
+set SDL3=%SDL3:\=/%
 set RT=%~dp0..\..\..\ps3recomp
 if exist "%~dp0..\..\ps3recomp\tools" set RT=%~dp0..\..\ps3recomp
 cd /d "%RT%" || exit /b 1
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2 -ffp-contract=off%PGO_FLAGS%" "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2 -ffp-contract=off%PGO_FLAGS%" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl "-DDLSS_SDK=%DLSS%" "-DFSR_SDK=%FSR%" "-DXESS_SDK=%XESS%" %* || exit /b 1
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_C_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2 -ffp-contract=off%PGO_FLAGS%" "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /arch:AVX2 -ffp-contract=off%PGO_FLAGS%" -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl "-DDLSS_SDK=%DLSS%" "-DFSR_SDK=%FSR%" "-DXESS_SDK=%XESS%" "-DSDL3_SDK=%SDL3%" %* || exit /b 1
 rem TM_JOBS=<n>: at most n compilers at a time (little memory).
 set J=
 if defined TM_JOBS set J=-j %TM_JOBS%

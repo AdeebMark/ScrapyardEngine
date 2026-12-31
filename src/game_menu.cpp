@@ -26,13 +26,15 @@
 #include "hud.h"
 #include "crosshair.h"
 #include "game_menu.h"
+#include "game_options.h"
+#include "renderer.h"
 #include "settings_file.h"
 #include "voice.h"
 
 extern "C" {
 void tm_trophy_note(int how);      /* trophies.cpp */
 extern int (*g_rsx_window_key_hook)(int key); extern void (*g_rsx_window_mouse_hook)(unsigned msg, int x, int y, int w, int h, int wheel);      /* rsx_null_backend.c */
-extern volatile int g_rsx_window_menu; void rsx_null_ask_borderless(int on); int rsx_null_borderless(void);
+extern volatile int g_rsx_window_menu; void rsx_null_ask_borderless(int on); int rsx_null_borderless(void); int rsx_null_screen(int n, char* id, unsigned size, int* w, int* h, int* is_main); void rsx_null_ask_screen(const char* id);
 extern void (*cellPad_taken_hook)(uint32_t port, uint16_t* button); int cellPad_keyboard_active(void); int cellPad_port_on_keyboard(uint32_t port); void cellPad_settings_changed(void);      /* cellPad.c */
 void rsx_live_draw_output_size(uint32_t* w, uint32_t* h); int rsx_live_draw_menu_set(const void* rgba, uint32_t w, uint32_t h, float shade); void rsx_live_draw_menu_on(int on);
 int rsx_live_draw_fsr_enabled(void); void rsx_live_draw_set_fsr(int on); void rsx_live_draw_set_fsr_sharpness(float stops);
@@ -58,7 +60,7 @@ struct Item {
     bool action = false;
 };
 struct Page { const char* name; std::vector<Item> items; };
-std::vector<Page> s_pages; constexpr int MENU_PAGE = 7;
+std::vector<Page> s_pages; constexpr int MENU_PAGE = 8;
 
 const std::vector<Choice> SWITCH = { { "0", "OFF" }, { "1", "ON" } };
 std::vector<Choice> percent(std::initializer_list<int> n) { std::vector<Choice> v; for (int i : n) v.push_back({ std::to_string(i), i ? std::to_string(i) + "%" : "OFF" }); return v; }
@@ -94,6 +96,15 @@ void read_shapes(bool use)
     const std::string now = value_of(i); if (use && !now.empty()) tm_crosshair_set(now.c_str());
 }
 
+/* The line SCREEN of the page DISPLAY, read again whenever the menu is opened: screens come and go. */
+void read_screens()
+{
+    for (auto& i : s_pages[0].items) if (!strcmp(i.var, "PS3_SCREEN")) {
+        i.choices = { { "", "AUTOMATIC" } }; char id[96]; int w, h, first;
+        for (int n = 0; rsx_null_screen(n, id, sizeof id, &w, &h, &first); n++) i.choices.push_back({ id, std::to_string(n + 1) + ": " + std::to_string(w) + " X " + std::to_string(h) + (first ? " (MAIN)" : "") });
+        const std::string now = value_of(i); if (place(i, now) < 0) i.choices.push_back({ now, "NOT CONNECTED" }); }
+}
+
 void make_pages()
 {
     static std::string dlss_before = env("TM_DLSS", ""); if (dlss_before == "off" || dlss_before == "0") dlss_before.clear(); if (dlss_before == "1") dlss_before = "native";      /* the setting of older versions */
@@ -102,10 +113,13 @@ void make_pages()
     Item fps{ "FRAME LIMIT", "Without a limit the game draws as many frames as this PC can. It runs at the same speed with all of them.", "TM_FPS", "0", rates, [](const std::string& v) { rsx_live_draw_set_fps_limit(atof(v.c_str())); }, [] { return !tm_fps_mode(); } };
     Item show{ "PERFORMANCE DISPLAY", "Frames a second, or everything. Also F10.", "RSX_SHOW_FPS", "0", { { "0", "OFF" }, { "1", "FRAMES A SECOND" }, { "2", "EVERYTHING" } }, [](const std::string& v) { rsx_live_draw_overlay_set_level(atoi(v.c_str())); } }; show.read = [] { return std::to_string(rsx_live_draw_overlay_level()); };
     Item fsr{ "FSR 1", "A sharper picture when it is enlarged to the screen. Also F9.", "RSX_FSR", "1", SWITCH, [](const std::string& v) { rsx_live_draw_set_fsr(v == "1"); } }; fsr.read = [] { return yes(rsx_live_draw_fsr_enabled()); };
+    static const std::string vulkan_not = std::string("Vulkan was not possible at this start, so DirectX is used. ") + tm_renderer_why_not();
     s_pages.push_back({ "DISPLAY", {
-        border, { "WINDOW SIZE", "When full screen is off.", "PS3_WINDOW", "1280x720", { { "1280x720", "1280 X 720" }, { "1600x900", "1600 X 900" }, { "1920x1080", "1920 X 1080" }, { "2560x1440", "2560 X 1440" }, { "3840x2160", "3840 X 2160" } } },
+        border, { "SCREEN", "Which connected screen the game is on, numbered from left to right. Automatic leaves it to Windows, from the next start.", "PS3_SCREEN", "", {}, [](const std::string& v) { rsx_null_ask_screen(v.c_str()); } },
+        { "WINDOW SIZE", "When full screen is off.", "PS3_WINDOW", "1280x720", { { "1280x720", "1280 X 720" }, { "1600x900", "1600 X 900" }, { "1920x1080", "1920 X 1080" }, { "2560x1440", "2560 X 1440" }, { "3840x2160", "3840 X 2160" } } },
         fps, { "V-SYNC", "G-Sync and FreeSync need a screen that has it, switched on in Windows or the driver. Other screens show torn pictures with it.", "RSX_VSYNC", "off", { { "off", "OFF (WHOLE PICTURES)" }, { "on", "ON" }, { "half", "EVERY SECOND STEP" }, { "vrr", "G-SYNC / FREESYNC" } }, [](const std::string& v) { rsx_live_draw_set_vsync(v.c_str()); } },
         { "LOW LATENCY", "NVIDIA Reflex, on GeForce cards. Boost also keeps the card at full speed.", "RSX_REFLEX", "0", { { "0", "OFF" }, { "1", "ON" }, { "2", "ON + BOOST" } } },
+        { "GRAPHICS SYSTEM", *tm_renderer_why_not() ? vulkan_not.c_str() : "Vulkan can run better on some cards.", "TM_RENDERER", "directx", { { "directx", "DIRECTX 12 (STANDARD)" }, { "vulkan", "VULKAN" } } },
         fsr, { "FSR SHARPNESS", "How strongly FSR 1 sharpens.", "RSX_FSR_SHARPNESS", "0.2", { { "0", "STRONGEST" }, { "0.2", "STRONG (STANDARD)" }, { "0.5", "MEDIUM" }, { "1", "LIGHT" }, { "2", "SOFT" } }, [](const std::string& v) { rsx_live_draw_set_fsr_sharpness((float)atof(v.c_str())); } },
         show, { "ITS PLACE", "The corner of the performance display.", "RSX_PERF_CORNER", "tl", { { "tl", "TOP LEFT" }, { "tr", "TOP RIGHT" }, { "bl", "BOTTOM LEFT" }, { "br", "BOTTOM RIGHT" } }, [](const std::string& v) { tm_perf_panel_corner(v.c_str()); } } } });
     static const bool hdr_can = env("TM_HDR", "auto") != "off" && env("TM_HDR", "auto") != "0";      /* the light is only kept when it was on at the start */
@@ -124,7 +138,7 @@ void make_pages()
         { "HDR", "Brighter fire, lamps and sun on an HDR screen. Switch HDR on in Windows first (Windows key + Alt + B).", "TM_HDR", "auto", { { "off", "OFF" }, { "auto", "WHEN WINDOWS SHOWS HDR" } }, hdr, [] { return hdr_can; } },
         { "HDR BRIGHTNESS", "How bright white is: menus, letters and the picture as a whole.", "TM_HDR_WHITE", "200", { { "100", "100 NITS" }, { "150", "150 NITS" }, { "200", "200 NITS (STANDARD)" }, { "250", "250 NITS" }, { "300", "300 NITS" }, { "400", "400 NITS" } }, hdr, [] { return hdr_can; } },
         { "HDR HIGHLIGHTS", "How far fire, lamps and sun go beyond white.", "TM_HDR_HIGHLIGHTS", "100", percent({ 0, 50, 75, 100, 125, 150, 200 }), hdr, [] { return hdr_can; } } } });
-    Item dlc{ "EXTRA CONTENT (DLC)", "Axel, the extra paint packs and what later versions add. Best before vehicle select.", "TM_DLC", "1", SWITCH, [](const std::string& v) { tm_dlc_set(v == "1"); } }; dlc.read = [] { return yes(tm_dlc_get()); };
+    Item dlc{ "EXTRA CONTENT (DLC)", "Axel, the extra paint packs, our own Trapper and Spectre, and what later versions add. Best before vehicle select.", "TM_DLC", "1", SWITCH, [](const std::string& v) { tm_dlc_set(v == "1"); } }; dlc.read = [] { return yes(tm_dlc_get()); };
     Item photo{ "PHOTO MODE", "In a match with one player's view: it stands still and the camera flies. Also F5.", "", "", { { "", "START" } }, [](const std::string&) {} }; photo.action = true;
     Item editor{ "MAP EDITOR", "In a challenge match: take things, pick-ups and start places and put them elsewhere. Also F12.", "", "", { { "", "START" } }, [](const std::string&) {} }; editor.action = true;
     s_pages.push_back({ "GAME", {
@@ -147,12 +161,15 @@ void make_pages()
         { "KEYBOARD AND CONTROLLER", "Two players: split screen on one PC.", "PAD_PLAYERS", "shared", { { "shared", "THE SAME PLAYER" }, { "keyboard1", "KEYBOARD IS PLAYER 1" }, { "keyboard2", "KEYBOARD IS PLAYER 2" } } } } });
     const auto hud = [](int option, const char* name, const char* about, const char* var, const char* def, std::vector<Choice> c) {      /* src/hud.cpp; F2 can change the first one too */
         Item i{ name, about, var, def, std::move(c), [option](const std::string& v) { tm_hud_set(option, atoi(v.c_str())); } }; i.read = [option] { return std::to_string(tm_hud_get(option)); }; return i; };
+    /* two settings in one line: whether the map is there, and how it looks (keep) */
+    Item radar{ "RADAR", "The map with the opponents: how much of it, or none.", "TM_HUD_RADAR", "0", { { "off", "OFF" }, { "0", "CLOSE" }, { "1", "PARTIAL" }, { "2", "MEDIUM" }, { "3", "FULL" }, { "4", "LARGE MAP" } },
+        [](const std::string& v) { tm_hud_set(TM_HUD_MAP, v != "off"); if (v != "off") tm_game_option_set(TM_HUD_RADAR, atoi(v.c_str())); } }; radar.read = [] { return tm_hud_get(TM_HUD_MAP) ? std::to_string(tm_game_option_get(TM_HUD_RADAR)) : std::string("off"); };
     s_pages.push_back({ "HUD", {
         hud(TM_HUD_ALL, "ALL OF IT", "What lies over the picture in a match. Also F2.", "TM_HUD", "1", SWITCH),
         hud(TM_HUD_SIZE, "SIZE", "With one player's view on the screen.", "TM_HUD_SIZE", "100", percent({ 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150 })),
         hud(TM_HUD_ALPHA, "OPACITY", "Less: you see the match through it.", "TM_HUD_ALPHA", "100", percent({ 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 })),
         hud(TM_HUD_EDGE, "FROM THE EDGES", "More: closer to the middle. With one player's view on the screen.", "TM_HUD_EDGE", "0", { { "0", "AS THE GAME HAS IT" }, { "3", "3%" }, { "6", "6%" }, { "10", "10%" }, { "15", "15%" }, { "20", "20%" }, { "25", "25%" } }),
-        hud(TM_HUD_MAP, "MAP", "The map with the opponents.", "TM_HUD_MAP", "1", SWITCH), hud(TM_HUD_HEALTH, "HEALTH AND TURBO", "The two gauges.", "TM_HUD_HEALTH", "1", SWITCH),
+        radar, hud(TM_HUD_HEALTH, "HEALTH AND TURBO", "The two gauges.", "TM_HUD_HEALTH", "1", SWITCH),
         hud(TM_HUD_WEAPONS, "WEAPONS", "What you carry, and the special weapon.", "TM_HUD_WEAPONS", "1", SWITCH), hud(TM_HUD_SCORES, "SCORES AND CLOCK", "Opponents left, time, and the energy for shield, mine and freeze.", "TM_HUD_SCORES", "1", SWITCH),
         hud(TM_HUD_AIM, "CROSSHAIR", "And the red marks where a hit came from.", "TM_HUD_AIM", "1", SWITCH), hud(TM_HUD_NAMES, "OPPONENTS", "Their names, health and arrows, and the marks on pick-ups.", "TM_HUD_NAMES", "1", SWITCH),
         hud(TM_HUD_MESSAGES, "MESSAGES", "Kills, pick-ups and other texts.", "TM_HUD_MESSAGES", "1", SWITCH), hud(TM_HUD_BUTTONS, "BUTTON NAMES", "The key or button drawn on the weapons.", "TM_HUD_BUTTONS", "1", SWITCH) } });
@@ -163,6 +180,14 @@ void make_pages()
             { "SIZE", "Of the shapes here, not of the game's own.", "TM_CROSSHAIR_SIZE", "100", percent({ 50, 75, 100, 125, 150, 200, 250, 300 }), [](const std::string& v) { tm_crosshair_size(atoi(v.c_str())); } } } });
         read_shapes(false);
     }
+    read_screens();
+    const auto own = [](int option, const char* name, const char* about, const char* var, const char* def, std::vector<Choice> c) {      /* src/game_options.cpp */
+        Item i{ name, about, var, def, std::move(c), [option](const std::string& v) { tm_game_option_set(option, atoi(v.c_str())); } }; i.read = [option] { return std::to_string(tm_game_option_get(option)); }; return i; };
+    const auto volume = percent({ 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 });
+    s_pages.push_back({ "SOUND", { own(TM_SOUND_MUSIC, "MUSIC", "Off: only the match is heard.", "TM_SOUND_MUSIC", "100", volume), own(TM_SOUND_EFFECTS, "EFFECTS", "Weapons, engines, explosions.", "TM_SOUND_EFFECTS", "100", volume),
+        own(TM_SOUND_VOICES, "VOICES", "What is spoken in the game and its films.", "TM_SOUND_VOICES", "100", volume),
+        own(TM_SOUND_FORMAT, "SOUND FORMAT", "What the game mixes its sound for.", "TM_SOUND_FORMAT", "3", { { "0", "STEREO SPEAKERS" }, { "1", "HEADPHONES" }, { "2", "DOLBY PRO LOGIC II" }, { "3", "5.1 SURROUND" } }),
+        own(TM_SUBTITLES, "SUBTITLES", "The words under what is spoken.", "TM_SUBTITLES", "0", SWITCH) } });
     const auto none = [](const std::string&) {};
     s_pages.push_back({ "MENU", { { "BACKGROUND", "How much of the game shows through this menu.", "TM_MENU_OPACITY", "90", { { "100", "SOLID" }, { "90", "90%" }, { "80", "80%" }, { "70", "70%" }, { "60", "60%" }, { "50", "50%" }, { "40", "40%" }, { "25", "25%" } }, none },
         { "SIZE", "Smaller or larger, on every screen.", "TM_MENU_SIZE", "100", percent({ 75, 90, 100, 115, 130, 150 }), none }, { "OVER THE WHOLE SCREEN", "Darkens the rest of the picture too.", "TM_MENU_FULL", "0", SWITCH, none } } });
@@ -178,6 +203,7 @@ void tell(int what, int x = 0, int y = 0, int w = 0, int h = 0) { { std::lock_gu
 
 void keep(const Item& i, const std::string& v)
 {
+    if (!strcmp(i.var, "TM_HUD_RADAR")) { const char* on = v == "off" ? "0" : "1"; s_now["TM_HUD_MAP"] = on; s_changed.insert("TM_HUD_MAP"); tm_setting_keep("TM_HUD_MAP", on); _putenv_s("TM_HUD_MAP", on); if (v == "off") return; }
     std::string store = v; if (!strcmp(i.var, "TM_CHEATS")) store = s_now["TM_CHEATS"]; else s_now[i.var] = v;
     s_changed.insert(i.var); if (!tm_setting_keep(i.var, store.c_str())) fprintf(stderr, "[menu] settings.ini could not be written\n");
     if (!strcmp(i.var, "TM_FPS")) { s_changed.insert("RSX_FPS_LIMIT"); tm_setting_drop("RSX_FPS_LIMIT"); }      /* the older second setting: it would hold the smaller of the two */
@@ -230,7 +256,7 @@ void handle(const Event& e)
 {
     const int rows = (int)s_pages[s_tab].items.size();
     switch (e.what) {
-    case TOGGLE: if (s_open) close_menu(); else { read_shapes(true); s_open = true; g_rsx_window_menu = 1; s_ask = 0; if (s_row < 0) s_row = 0; } break;
+    case TOGGLE: if (s_open) close_menu(); else { read_shapes(true); read_screens(); s_open = true; g_rsx_window_menu = 1; s_ask = 0; if (s_row < 0) s_row = 0; } break;
     case UP: if (s_ask) break; if (s_row < 0) s_row = rows - 1; else if (s_row) s_row--; else { s_row = -1; s_button = 0; } break;
     case DOWN: if (s_ask) break; if (s_row < 0) s_row = 0; else if (s_row + 1 < rows) s_row++; else { s_row = -1; s_button = 0; } break;
     case LESS: case MORE: { const int by = e.what == LESS ? -1 : 1; if (s_ask || s_row < 0) s_button = std::clamp(s_button + by, 0, s_ask ? 1 : 2); else change(by); break; }
@@ -319,6 +345,7 @@ void on_mouse(unsigned msg, int x, int y, int w, int h, int wheel)
 }
 
 extern "C" int tm_game_menu_open(void) { return s_open; }
+extern "C" void tm_game_menu_show(void) { if (s_wake && !s_open) tell(TOGGLE); }      /* the row GAME SETTINGS of the title's page OPTIONS (main_menu.cpp) */
 /* These settings are written down and the game starts again; go = where it goes by itself (TM_ONLINE_GO, online_go.cpp). false = it could not. */
 bool tm_game_restart(const char* const (*settings)[2], int n, const char* go)
 {
